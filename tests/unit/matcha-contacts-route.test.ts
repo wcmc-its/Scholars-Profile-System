@@ -232,4 +232,11 @@ describe("POST /api/edit/matcha/contacts", () => {
     mockSubFindMany.mockResolvedValue([]);
     expect((await POST(req(devSession, { submissionId: "s1", cwids: ["a"] }))).status).toBe(409);
   });
+
+  it("never reads a hidden (deleted_at) search: the lookup and the stored answer both skip it", async () => {
+    await POST(req(devSession, { submissionId: "s1", cwids: ["a"] }));
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", deletedAt: null });
+    const keys = mockSubFindMany.mock.calls.find((c) => c[0].select.resultKey)!;
+    expect(keys[0].where).toMatchObject({ descriptionHash: "h1", deletedAt: null });
+  });
 });

@@ -35,6 +35,7 @@ import {
   showsResearcherType,
   type BriefRowProps,
 } from "@/components/edit/matcha-panel";
+import { FeedbackLine, type MatchaFeedback } from "@/components/edit/matcha/feedback";
 import {
   DISCLOSURE,
   HEAD,
@@ -344,6 +345,8 @@ type DetailProps = {
   /** The purpose's per-person facts (leadership, honors, sees patients). Absent: the purpose
    *  shows none; null: not loaded (yet). */
   facts?: MatchaPersonFacts | null;
+  /** Feedback is on and this person is in the list: the question under the fit line. */
+  feedback?: { state: MatchaFeedback; onNext: () => void };
   /** Asks to close; the panel owner may ask about unsaved edits first. */
   onClose: () => void;
   /** Told when a brief or note editor holds unsaved text. */
@@ -361,6 +364,7 @@ function DetailContent({
   brief,
   emergingItems,
   facts: personFacts,
+  feedback,
   onClose,
   onDirtyChange,
   closeButton,
@@ -917,6 +921,10 @@ function DetailContent({
         ) : null}
         <span className="text-muted-foreground">{position.rank}</span>
       </div>
+
+      {feedback ? (
+        <FeedbackLine feedback={feedback.state} cwid={candidate.cwid} onNext={feedback.onNext} />
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {/* One or the other, by role and purpose; either way the address is fetched on click. */}

@@ -295,7 +295,7 @@ export async function matchaReportLayout(
   submissionId: string,
 ): Promise<MatchaReport["layout"] | null> {
   const sub = await db.read.sponsorMatchSubmission.findUnique({
-    where: { id: submissionId, ...matchaSubmissionScope(session) },
+    where: { id: submissionId, ...matchaSubmissionScope(session), deletedAt: null },
     select: { purpose: true },
   });
   return sub ? MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)].report : null;
@@ -312,7 +312,7 @@ export async function loadMatchaReport(
   requested: readonly string[],
 ): Promise<MatchaReport | null> {
   const sub = await db.read.sponsorMatchSubmission.findUnique({
-    where: { id: submissionId, ...matchaSubmissionScope(session) },
+    where: { id: submissionId, ...matchaSubmissionScope(session), deletedAt: null },
     // NEVER `description`: the raw paste is not part of the report.
     select: {
       descriptionHash: true,

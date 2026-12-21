@@ -251,6 +251,7 @@ const VERDICT: Record<string, "allow" | "deny"> = {
   "matcha/contacts": "deny",
   "matcha/export": "deny",
   "matcha/facts": "deny",
+  "matcha/feedback": "deny",
   "matcha/pitch": "deny",
   "mentee-suggestions/[id]/dismiss": "deny",
   "mentee-suggestions/[id]/restore": "deny",

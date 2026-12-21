@@ -129,7 +129,7 @@ export async function loadStoredResult(
   // Sort on narrow columns only, then fetch the JSON by id. Selecting `result` in the ORDER BY
   // query makes MySQL sort the full multi-MB rows and fail with 1038 "Out of sort memory".
   const keys = await db.read.sponsorMatchSubmission.findMany({
-    where: { descriptionHash, resultKey: { not: null } },
+    where: { descriptionHash, resultKey: { not: null }, deletedAt: null },
     orderBy: { createdAt: "desc" },
     take: 10,
     select: { id: true, resultKey: true },

@@ -74,7 +74,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const sub = await db.read.sponsorMatchSubmission.findUnique({
-      where: { id: submissionId, ...matchaSubmissionScope(session) },
+      where: { id: submissionId, ...matchaSubmissionScope(session), deletedAt: null },
       select: { description: true, descriptionHash: true, requesterOverride: true, purpose: true },
     });
     if (!sub) return editError(404, "not_found");

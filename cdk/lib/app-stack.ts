@@ -1875,6 +1875,14 @@ export class AppStack extends Stack {
         // Read via isMatchaConflictsRollupEnabled() (=== "on"), only with COI_OFFICE_ITEM_LEVEL.
         // Staging on to judge it; prod off.
         MATCHA_CONFLICTS_ROLLUP: env === "staging" ? "on" : "off",
+        // MATCHA_FEEDBACK — a user's own answers on /edit/matcha: per person ("Would you contact
+        // this person?") and per search, private to the user (`/api/edit/matcha/feedback`). Read
+        // via matchaFeedbackMode() (`lib/edit/matcha-feedback.ts`): "off" | "participants" (only
+        // people in `matcha_feedback_participant`) | "on" (everyone on Matcha). The route 404s
+        // while off. Staging on for review; prod off until the study window opens, then
+        // "participants". Shown only on the revised results page, so a sign-in with a single
+        // Matcha purpose sees nothing in any mode.
+        MATCHA_FEEDBACK: env === "staging" ? "on" : "off",
         // FUNDABLE_WORK — /edit/fundable-work: WCM conference abstracts + preprints scored for
         // private-funding potential (etl/fundable-work, weekly). Read via isFundableWorkEnabled();
         // the page notFound()s while off. ON in BOTH envs since 2026-10-28 — CTL (Bellush) reviews

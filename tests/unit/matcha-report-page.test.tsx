@@ -268,7 +268,7 @@ describe("Matcha report page", () => {
     const html = await renderPage({ submissionId: "s1", cwids: "a" });
     expect(html).toContain("Generated why for a.");
     // Scoped like Recent: a non-privileged viewer only reaches their own submission.
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs", deletedAt: null });
   });
 
   it("lets Communications open briefing pages only while MATCHA_PURPOSES is on", async () => {
@@ -280,7 +280,7 @@ describe("Matcha report page", () => {
 
     vi.stubEnv("MATCHA_PURPOSES", "on");
     expect(await renderPage({ submissionId: "s1", cwids: "a" })).toContain("Generated why for a.");
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1", deletedAt: null });
   });
 
   it("reads only the briefs written in the style of the search's purpose", async () => {

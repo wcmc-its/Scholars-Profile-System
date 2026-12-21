@@ -5,7 +5,7 @@
  * sort, the Export menu, where the briefs stand, and the page's one primary button.
  */
 import { useState } from "react";
-import { ChevronDown, Download, FileText } from "lucide-react";
+import { Check, ChevronDown, Download, FileText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ClickTip } from "@/components/ui/click-tip";
@@ -42,6 +42,7 @@ export function ResultsToolbar({
   exportError,
   briefs,
   draftButton,
+  feedback,
 }: {
   /** The count heading ("78 of 156 full-time faculty"). */
   summary: string;
@@ -57,6 +58,8 @@ export function ResultsToolbar({
   /** Null: briefs are not available to this sign-in. */
   briefs: BriefStatus | null;
   draftButton: React.ReactNode;
+  /** Absent: feedback is not offered to this sign-in, so there is no button. */
+  feedback?: { on: boolean; onToggle: () => void };
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const briefText = briefs
@@ -97,6 +100,32 @@ export function ResultsToolbar({
         data-slot="matcha-toolbar-actions"
         className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2.5"
       >
+      {feedback ? (
+        // One accessible name; only the visible label says which way it is.
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-slot="matcha-feedback-toggle"
+          aria-label="Give feedback"
+          aria-pressed={feedback.on}
+          onClick={feedback.onToggle}
+          className={
+            feedback.on
+              ? "border-[var(--apollo-slate)] bg-[var(--apollo-slate-tint)] font-medium text-[var(--apollo-slate)]"
+              : undefined
+          }
+        >
+          {feedback.on ? (
+            <>
+              <Check className="size-3.5" aria-hidden />
+              Giving feedback
+            </>
+          ) : (
+            "Give feedback"
+          )}
+        </Button>
+      ) : null}
       <div role="group" aria-label="Sort researchers" className="flex items-center">
         <span className="text-muted-foreground mr-2 text-xs">Sort</span>
         {(

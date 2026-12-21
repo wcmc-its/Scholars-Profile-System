@@ -42,7 +42,13 @@ const {
   mockBriefDeleteMany,
   mockBriefGroupBy,
   mockUnitAdminFindFirst,
+  mockFeedbackMarkDeleteMany,
+  mockFeedbackSearchDeleteMany,
+  mockParticipantFindMany,
 } = vi.hoisted(() => ({
+  mockFeedbackMarkDeleteMany: vi.fn(),
+  mockFeedbackSearchDeleteMany: vi.fn(),
+  mockParticipantFindMany: vi.fn(),
   mockUnitAdminFindFirst: vi.fn(),
   mockSubmissionCount: vi.fn(),
   mockSubmissionUpdateMany: vi.fn(),
@@ -84,6 +90,9 @@ vi.mock("@/lib/db", () => {
       count: mockSubmissionCount,
     },
     matchaBrief: { deleteMany: mockBriefDeleteMany },
+    matchaFeedbackMark: { deleteMany: mockFeedbackMarkDeleteMany },
+    matchaFeedbackSearch: { deleteMany: mockFeedbackSearchDeleteMany },
+    matchaFeedbackParticipant: { findMany: mockParticipantFindMany },
     // The interactive transaction runs against the same write client (tx === write here).
     $transaction: async (fn: (tx: unknown) => unknown) => fn(write),
   };
@@ -175,6 +184,10 @@ beforeEach(() => {
   mockBriefDeleteMany.mockResolvedValue({ count: 0 });
   mockBriefGroupBy.mockResolvedValue([]);
   mockUnitAdminFindFirst.mockResolvedValue(null);
+  delete process.env.MATCHA_FEEDBACK;
+  mockParticipantFindMany.mockResolvedValue([]);
+  mockFeedbackMarkDeleteMany.mockResolvedValue({ count: 0 });
+  mockFeedbackSearchDeleteMany.mockResolvedValue({ count: 0 });
 });
 
 describe("rankResearchersForDescription (engine)", () => {
@@ -671,7 +684,7 @@ describe("POST /api/edit/matcha (route)", () => {
       // The lookup that preceded it asked for exactly that key on this paste's hash.
       expect(mockSubmissionFindFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { descriptionHash: data.descriptionHash, resultKey: data.resultKey },
+          where: { descriptionHash: data.descriptionHash, resultKey: data.resultKey, deletedAt: null },
           orderBy: { createdAt: "desc" },
         }),
       );
@@ -722,7 +735,7 @@ describe("POST /api/edit/matcha (route)", () => {
       const sortQuery = mockSubmissionFindFirst.mock.calls.find((c) => "resultKey" in c[0].where)!;
       expect(sortQuery[0].select).toEqual({ id: true });
       expect(mockSubmissionFindUnique).toHaveBeenCalledWith({
-        where: { id: "stored-1" },
+        where: { id: "stored-1", deletedAt: null },
         select: { result: true, createdAt: true },
       });
       expect(mockRankSpine).not.toHaveBeenCalled();
@@ -790,7 +803,7 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionFindMany.mockResolvedValue([]);
       const listed = await GET();
       expect(listed.status).toBe(200);
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "com1" });
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "com1", deletedAt: null });
       expect(await listed.json()).toMatchObject({ scope: "own" });
 
       process.env.MATCHA_PURPOSES = "off";
@@ -885,7 +898,7 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionFindMany.mockResolvedValue([]);
       const listed = await GET();
       expect(listed.status).toBe(200);
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "ua1" });
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "ua1", deletedAt: null });
     });
 
     it("refuses Grant Matcha and eligibility signals to a unit administrator", async () => {
@@ -947,7 +960,9 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionCount.mockResolvedValue(2);
       mockIsObserver.mockResolvedValue(true);
       expect((await DELETE(postRequest(observerCtx, { submissionId: "s1" }))).status).toBe(200);
-      expect(mockSubmissionCount).toHaveBeenCalledWith({ where: { descriptionHash: "h-abc" } });
+      expect(mockSubmissionCount).toHaveBeenCalledWith({
+        where: { descriptionHash: "h-abc", deletedAt: null },
+      });
       expect(mockBriefDeleteMany).not.toHaveBeenCalled();
 
       // The last run goes: so do the briefs.
@@ -963,16 +978,16 @@ describe("POST /api/edit/matcha (route)", () => {
       const renamed = await PATCH(postRequest(observerCtx, { submissionId: "s1", title: "  Wave 1  " }));
       expect(renamed.status).toBe(200);
       expect(await renamed.json()).toMatchObject({ title: "Wave 1", titleOverride: "Wave 1" });
-      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs1" });
+      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs1", deletedAt: null });
       expect(mockSubmissionUpdateMany).toHaveBeenCalledWith({
-        where: { descriptionHash: "h-abc", submittedBy: "obs1" },
+        where: { descriptionHash: "h-abc", submittedBy: "obs1", deletedAt: null },
         data: { titleOverride: "Wave 1" },
       });
 
       const cleared = await PATCH(postRequest(observerCtx, { submissionId: "s1", title: "   " }));
       expect(await cleared.json()).toMatchObject({ title: "generated", titleOverride: null });
       expect(mockSubmissionUpdateMany).toHaveBeenLastCalledWith({
-        where: { descriptionHash: "h-abc", submittedBy: "obs1" },
+        where: { descriptionHash: "h-abc", submittedBy: "obs1", deletedAt: null },
         data: { titleOverride: null },
       });
     });
@@ -1038,9 +1053,10 @@ describe("POST /api/edit/matcha (route)", () => {
       expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({
         id: "s1",
         submittedBy: "obs1",
+        deletedAt: null,
       });
       expect(mockSubmissionUpdateMany).toHaveBeenCalledWith({
-        where: { descriptionHash: "h-abc", submittedBy: "obs1" },
+        where: { descriptionHash: "h-abc", submittedBy: "obs1", deletedAt: null },
         data: { requesterOverride: "Quillfin Bio", titleOverride: want },
       });
     });
@@ -1060,7 +1076,7 @@ describe("POST /api/edit/matcha (route)", () => {
           requesterOverride: null,
         });
         expect(mockSubmissionUpdateMany).toHaveBeenLastCalledWith({
-          where: { descriptionHash: "h-abc" },
+          where: { descriptionHash: "h-abc", deletedAt: null },
           data: { requesterOverride: null, titleOverride: null },
         });
       }
@@ -1251,6 +1267,7 @@ describe("POST /api/edit/matcha (route)", () => {
       expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({
         id: "theirs",
         submittedBy: "obs1",
+        deletedAt: null,
       });
       expect(mockSubmissionDeleteMany).not.toHaveBeenCalled();
 
@@ -1263,6 +1280,7 @@ describe("POST /api/edit/matcha (route)", () => {
       expect(mockSubmissionFindUnique.mock.calls[1][0].where).toEqual({
         id: "mine",
         submittedBy: "obs1",
+        deletedAt: null,
       });
       expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
         where: { descriptionHash: "h-mine", submittedBy: "obs1" },
@@ -1274,7 +1292,7 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionDeleteMany.mockResolvedValue({ count: 1 });
       const resp = await DELETE(postRequest(developerCtx, { submissionId: "theirs" }));
       expect(resp.status).toBe(200);
-      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "theirs" });
+      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "theirs", deletedAt: null });
     });
 
     it("DELETE by a SUPERUSER is unscoped — erasure on behalf of any officer", async () => {
@@ -1286,7 +1304,7 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionDeleteMany.mockResolvedValue({ count: 2 });
       const resp = await DELETE(postRequest(superCtx, { submissionId: "theirs" }));
       expect(resp.status).toBe(200);
-      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "theirs" });
+      expect(mockSubmissionFindUnique.mock.calls[0][0].where).toEqual({ id: "theirs", deletedAt: null });
       expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
         where: { descriptionHash: "h-any" },
       });
@@ -1299,6 +1317,156 @@ describe("POST /api/edit/matcha (route)", () => {
       const resp = await DELETE(postRequest(developerCtx, { submissionId: "nope" }));
       expect(resp.status).toBe(404);
       expect(mockSubmissionDeleteMany).not.toHaveBeenCalled();
+    });
+
+    describe("DELETE and the feedback study (MATCHA_FEEDBACK)", () => {
+      beforeEach(() => {
+        mockIsObserver.mockResolvedValue(true);
+        mockSubmissionFindUnique.mockResolvedValue({ descriptionHash: "h-abc" });
+        mockSubmissionDeleteMany.mockResolvedValue({ count: 2 });
+        mockSubmissionCount.mockResolvedValue(1);
+      });
+
+      it("someone outside the study: runs erased as before, and their feedback on the paste with them", async () => {
+        for (const mode of [undefined, "on", "participants"]) {
+          vi.clearAllMocks();
+          if (mode) process.env.MATCHA_FEEDBACK = mode;
+          const resp = await DELETE(postRequest(observerCtx, { submissionId: "s1" }));
+          expect(await resp.json()).toEqual({ ok: true, deleted: "s1", count: 2 });
+          expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
+            where: { descriptionHash: "h-abc", submittedBy: "obs1" },
+          });
+          // Their own answers only: a colleague's feedback on the same paste is not theirs to erase.
+          const theirs = { where: { descriptionHash: "h-abc", markedBy: "obs1" } };
+          expect(mockFeedbackMarkDeleteMany).toHaveBeenCalledWith(theirs);
+          expect(mockFeedbackSearchDeleteMany).toHaveBeenCalledWith(theirs);
+          // Nothing is hidden: no row gets a deletedAt.
+          expect(mockSubmissionUpdateMany).not.toHaveBeenCalled();
+        }
+      });
+
+      it("the participant table decides, not the flag: a participant's delete hides with the flag off", async () => {
+        for (const mode of [undefined, "off"]) {
+          vi.clearAllMocks();
+          if (mode) process.env.MATCHA_FEEDBACK = mode;
+          else delete process.env.MATCHA_FEEDBACK;
+          mockParticipantFindMany.mockResolvedValue([{ cwid: "obs1" }]);
+          mockSubmissionUpdateMany.mockResolvedValue({ count: 2 });
+          mockSubmissionDeleteMany.mockResolvedValue({ count: 0 });
+          const resp = await DELETE(postRequest(observerCtx, { submissionId: "s1" }));
+          expect(await resp.json()).toEqual({ ok: true, deleted: "s1", count: 2 });
+          expect(mockSubmissionUpdateMany).toHaveBeenCalledWith({
+            where: { descriptionHash: "h-abc", submittedBy: { in: ["obs1"] }, deletedAt: null },
+            data: { deletedAt: expect.any(Date) },
+          });
+          // Neither their runs (hidden earlier or now) nor their answers match any erase.
+          const notTheirs = { NOT: { submittedBy: { in: ["obs1"] } } };
+          expect(mockSubmissionDeleteMany.mock.calls[0][0].where).toMatchObject(notTheirs);
+          const kept = { where: { descriptionHash: "h-abc", markedBy: "obs1", NOT: { markedBy: { in: ["obs1"] } } } };
+          expect(mockFeedbackMarkDeleteMany).toHaveBeenCalledWith(kept);
+          expect(mockFeedbackSearchDeleteMany).toHaveBeenCalledWith(kept);
+        }
+      });
+
+      it("an enrolled participant: runs are hidden, not erased, and the feedback stays", async () => {
+        process.env.MATCHA_FEEDBACK = "participants";
+        mockParticipantFindMany.mockResolvedValue([{ cwid: "obs1" }]);
+        mockSubmissionUpdateMany.mockResolvedValue({ count: 3 });
+        mockSubmissionDeleteMany.mockResolvedValue({ count: 0 });
+
+        const resp = await DELETE(postRequest(observerCtx, { submissionId: "s1" }));
+
+        expect(await resp.json()).toEqual({ ok: true, deleted: "s1", count: 3 });
+        // Only people still in the study, and only the caller in an own-rows scope.
+        expect(mockParticipantFindMany.mock.calls[0][0].where).toEqual({
+          withdrawnAt: null,
+          cwid: "obs1",
+        });
+        expect(mockSubmissionUpdateMany).toHaveBeenCalledWith({
+          where: { descriptionHash: "h-abc", submittedBy: { in: ["obs1"] }, deletedAt: null },
+          data: { deletedAt: expect.any(Date) },
+        });
+        // Every erase in the transaction excludes the participant, so it matches none of their rows.
+        expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
+          where: {
+            descriptionHash: "h-abc",
+            submittedBy: "obs1",
+            NOT: { submittedBy: { in: ["obs1"] } },
+          },
+        });
+        const notTheirs = {
+          where: { descriptionHash: "h-abc", markedBy: "obs1", NOT: { markedBy: { in: ["obs1"] } } },
+        };
+        expect(mockFeedbackMarkDeleteMany).toHaveBeenCalledWith(notTheirs);
+        expect(mockFeedbackSearchDeleteMany).toHaveBeenCalledWith(notTheirs);
+      });
+
+      it("a participant's hidden run no longer keeps the paste's briefs alive", async () => {
+        process.env.MATCHA_FEEDBACK = "on";
+        mockParticipantFindMany.mockResolvedValue([{ cwid: "obs1" }]);
+        mockSubmissionUpdateMany.mockResolvedValue({ count: 1 });
+        mockSubmissionDeleteMany.mockResolvedValue({ count: 0 });
+        mockSubmissionCount.mockResolvedValue(0);
+        await DELETE(postRequest(observerCtx, { submissionId: "s1" }));
+        expect(mockSubmissionCount).toHaveBeenCalledWith({
+          where: { descriptionHash: "h-abc", deletedAt: null },
+        });
+        expect(mockBriefDeleteMany).toHaveBeenCalledWith({ where: { descriptionHash: "h-abc" } });
+      });
+
+      it("a participant who withdrew is outside the study again: erased", async () => {
+        process.env.MATCHA_FEEDBACK = "participants";
+        mockParticipantFindMany.mockResolvedValue([]); // `withdrawnAt: null` matched nobody
+        await DELETE(postRequest(observerCtx, { submissionId: "s1" }));
+        expect(mockSubmissionUpdateMany).not.toHaveBeenCalled();
+        expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
+          where: { descriptionHash: "h-abc", submittedBy: "obs1" },
+        });
+      });
+
+      it("an unscoped delete hides every participant's runs and erases everyone else's", async () => {
+        process.env.MATCHA_FEEDBACK = "on";
+        mockParticipantFindMany.mockResolvedValue([{ cwid: "par1" }, { cwid: "par2" }]);
+        mockSubmissionUpdateMany.mockResolvedValue({ count: 1 });
+        mockSubmissionDeleteMany.mockResolvedValue({ count: 4 });
+
+        const resp = await DELETE(postRequest(developerCtx, { submissionId: "s1" }));
+
+        expect(await resp.json()).toMatchObject({ count: 5 });
+        expect(mockParticipantFindMany.mock.calls[0][0].where).toEqual({ withdrawnAt: null });
+        const kept = { in: ["par1", "par2"] };
+        expect(mockSubmissionUpdateMany.mock.calls[0][0].where).toEqual({
+          descriptionHash: "h-abc",
+          submittedBy: kept,
+          deletedAt: null,
+        });
+        expect(mockSubmissionDeleteMany).toHaveBeenCalledWith({
+          where: { descriptionHash: "h-abc", NOT: { submittedBy: kept } },
+        });
+        expect(mockFeedbackMarkDeleteMany).toHaveBeenCalledWith({
+          where: { descriptionHash: "h-abc", NOT: { markedBy: kept } },
+        });
+      });
+
+      it("a hidden search cannot be deleted again, renamed or re-purposed: the lookup skips it", async () => {
+        mockSubmissionFindUnique.mockResolvedValue(null);
+        expect((await DELETE(postRequest(observerCtx, { submissionId: "s1" }))).status).toBe(404);
+        expect((await PATCH(postRequest(observerCtx, { submissionId: "s1", title: "x" }))).status).toBe(404);
+        expect((await PATCH(postRequest(observerCtx, { submissionId: "s1", requester: "x" }))).status).toBe(404);
+        expect((await PATCH(postRequest(observerCtx, { submissionId: "s1", purpose: "industry" }))).status).toBe(404);
+        for (const call of mockSubmissionFindUnique.mock.calls) {
+          expect(call[0].where).toMatchObject({ id: "s1", deletedAt: null });
+        }
+        expect(mockSubmissionFindUnique).toHaveBeenCalledTimes(4);
+      });
+
+      it("POST never serves, or inherits a name from, a hidden run", async () => {
+        await POST(postRequest(developerCtx, { description: "x" }));
+        expect(mockSubmissionFindFirst).toHaveBeenCalledTimes(3); // stored answer, Rename, requester
+        for (const call of mockSubmissionFindFirst.mock.calls) {
+          expect(call[0].where).toMatchObject({ deletedAt: null });
+        }
+      });
     });
 
     it("DELETE 403s for a non-developer, with a denial log", async () => {
@@ -1413,7 +1581,7 @@ describe("POST /api/edit/matcha (route)", () => {
 
       const body = await (await GET()).json();
 
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toBeUndefined();
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ deletedAt: null });
       expect(body.scope).toBe("all");
     });
 
@@ -1427,7 +1595,7 @@ describe("POST /api/edit/matcha (route)", () => {
       mockSubmissionFindMany.mockResolvedValue(historyRows());
 
       expect((await GET()).status).toBe(200);
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "obs1" });
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "obs1", deletedAt: null });
     });
 
     it("a SUPERUSER sees every officer's rows — an unfiltered read", async () => {
@@ -1440,7 +1608,7 @@ describe("POST /api/edit/matcha (route)", () => {
 
       const body = await (await GET()).json();
 
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toBeUndefined();
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ deletedAt: null });
       expect(body.scope).toBe("all");
       expect(body.submissions).toHaveLength(2);
     });
@@ -1457,7 +1625,7 @@ describe("POST /api/edit/matcha (route)", () => {
 
       const body = await (await GET()).json();
 
-      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "who1" });
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "who1", deletedAt: null });
       expect(body.scope).toBe("own");
     });
 
@@ -1540,7 +1708,7 @@ describe("POST /api/edit/matcha (route)", () => {
       // ONE query carries BOTH — the scope is delegated to SQL where the cap applies to the
       // scoped set, rather than the cap running over a global list that JS then filters (which
       // would leave a heavy user three rows and call it their history).
-      expect(args.where).toEqual({ submittedBy: "dev1" });
+      expect(args.where).toEqual({ submittedBy: "dev1", deletedAt: null });
       expect(args.take).toBe(500);
       // And the route does NOT re-filter in JS: every row the scoped query returns is shipped,
       // so `submissions.length` — the N the drawer renders — is exactly the query's answer for
