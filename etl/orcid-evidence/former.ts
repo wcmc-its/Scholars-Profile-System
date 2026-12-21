@@ -25,7 +25,7 @@ import {
   OrcidDeprecatedError,
   OrcidHttpError,
 } from "@/etl/orcid-registry/orcid-api";
-import { indexScholarWorks, sharedPapers } from "@/etl/orcid-registry/pure";
+import { indexScholarWorks, sharedPapers, WCM_FORMER_NAMES } from "@/etl/orcid-registry/pure";
 import { db } from "@/lib/db";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 
@@ -98,6 +98,20 @@ const isPlainMedicine = (s: string | null | undefined) =>
 
 /** The record's WCM line that agrees best with any of the person's stints. Unit and
  *  dates must come from the SAME stint and the same line. Pure. */
+/** A Cornell-named org that is Weill Cornell under any of its names: "Weill
+ *  Cornell", the ROR id, or a name with "Weill" in it ("Joan and Sanford I Weill
+ *  Medical College of Cornell University", "Weill-Cornell Graduate School") or a
+ *  former name ("Cornell University Medical College"). Plain Cornell University,
+ *  Cornell Tech or the Johnson school are not. Pure. */
+export function isWeillCornellOrg(name: string | null | undefined, matchedAs: string): boolean {
+  const n = (name ?? "").toLowerCase();
+  return (
+    matchedAs.startsWith("Weill Cornell") ||
+    n.includes("weill") ||
+    WCM_FORMER_NAMES.some((f) => n.includes(f.toLowerCase()))
+  );
+}
+
 export function bestWcmLine(orgs: OrcidAffiliation[], stints: Stint[]): WcmLine | null {
   let best: WcmLine | null = null;
   const score = (l: WcmLine | null) =>
@@ -117,7 +131,7 @@ export function bestWcmLine(orgs: OrcidAffiliation[], stints: Stint[]): WcmLine 
       title: o.title ?? null,
       start: o.start,
       end: o.end,
-      weill: pair.ours.name.startsWith("Weill Cornell"),
+      weill: isWeillCornellOrg(o.name, pair.ours.name),
     };
     const lines: WcmLine[] = [{ ...base, unitMatches: false, datesMatch: false }];
     for (const s of stints)

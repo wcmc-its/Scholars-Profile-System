@@ -121,6 +121,14 @@ describe("bandPeople", () => {
       unitMatches: false,
     });
     expect(at("Cornell University")).toMatchObject({ weill: false, datesMatch: true });
+    for (const name of [
+      "Joan and Sanford I Weill Medical College of Cornell University",
+      "Weill-Cornell Graduate School",
+      "Cornell University Medical College",
+    ])
+      expect(at(name)).toMatchObject({ weill: true });
+    for (const name of ["Cornell Tech", "Cornell SC Johnson College of Business"])
+      expect(at(name)).toMatchObject({ weill: false });
   });
 
   it("is never strong on initials", () => {
