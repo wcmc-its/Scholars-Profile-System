@@ -450,6 +450,10 @@ export type OrcidEvidenceDetail = {
    *  beside ours. Absent when no such entry carries either, and on rows an
    *  earlier run wrote. */
   titles?: OrcidTitleDetail;
+  /** The record lists a Weill Cornell line (not plain "Cornell"); `dates`: its start
+   *  or end year is within one of an appointment of ours. Absent when it lists
+   *  none, and on rows an earlier run wrote. */
+  weillLine?: { dates: boolean };
   /** The row is the look-up's first look, written by "Send to the queue" and not
    *  yet scored: no Identity institutions, bylines, same-surname scholars or
    *  ReCiter statuses. The weekly run's row replaces it and has no such key. */

@@ -2296,6 +2296,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -3189,6 +3193,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -4019,6 +4027,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -4778,6 +4790,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -6027,6 +6043,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -15915,6 +15935,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -16808,6 +16832,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -17638,6 +17666,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "on",
               },
@@ -18397,6 +18429,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -19646,6 +19682,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_WEILL_LINE_BAND",
+                "Value": "off",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
