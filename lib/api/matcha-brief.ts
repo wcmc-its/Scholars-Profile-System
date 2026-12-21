@@ -207,6 +207,7 @@ function startOfTodayUtc(): Date {
  * The records half of every brief, for many PIs in one batch of reads. Funding = ACTIVE awards with PI
  * standing (`isPiRole`), minus curator-suppressed grants and minus everything for a scholar with
  * `hideFunding` — the same two rules the profile's Funding list and Matcha's researcher type apply.
+ * Trials and technologies follow their own hide switches (`hideClinicalTrials`, `hideTechnologies`).
  */
 export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<string, BriefRecords>> {
   const out = new Map<string, BriefRecords>();
@@ -244,11 +245,12 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
       orderBy: { title: "asc" },
       select: { cwid: true, title: true, organization: true, externalId: true },
     }),
-    // The profile sections the scholar hid: Funding, and Clinical research (the trial count).
+    // The profile sections the scholar hid: Funding, Clinical research (the trial count) and
+    // Available technologies.
     db.read.fieldOverride.findMany({
       where: {
         entityType: "scholar",
-        fieldName: { in: ["hideFunding", "hideClinicalTrials"] },
+        fieldName: { in: ["hideFunding", "hideClinicalTrials", "hideTechnologies"] },
         value: "true",
         entityId: { in: ids },
       },
@@ -278,6 +280,9 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
   const hidTrials = new Set(
     hideRows.filter((r) => r.fieldName === "hideClinicalTrials").map((r) => r.entityId),
   );
+  const hidTechnologies = new Set(
+    hideRows.filter((r) => r.fieldName === "hideTechnologies").map((r) => r.entityId),
+  );
   for (const cwid of ids) {
     out.set(cwid, {
       funding: [],
@@ -302,6 +307,7 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
     });
   }
   for (const t of techs) {
+    if (hidTechnologies.has(t.cwid)) continue;
     out.get(t.cwid)!.translation.push({ title: t.title, patentStatus: t.patentStatus, url: t.url });
   }
   for (const m of memberships) {
