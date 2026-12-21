@@ -372,14 +372,20 @@ export async function renderYearInReviewReport({
                 open={open}
                 label="Top-tier journal papers"
                 value={r.highImpact.length.toLocaleString("en-US")}
-                rule="Papers in the journals report 9 names (JAMA, Lancet, NEJM, JCO, Science Translational Medicine, Nature, Blood, Circulation, Science, Cell). The list also gives the journals with the most papers."
-                sentence={r.publications.length > 0 ? say.journals : undefined}
+                rule="Papers in one fixed list of general high-impact journals, the same for every unit: JAMA, Lancet, NEJM, JCO, Science Translational Medicine, Nature, Blood, Circulation, Science and Cell, with many of their sister journals. A specialty’s own leading journals are not on it, so papers in them are not counted here."
+                sentence={r.highImpact.length > 0 ? say.journals : undefined}
               >
-                <h3 className="font-medium">Top-tier journal papers</h3>
-                <div className="mb-3">
-                  <PaperList papers={r.highImpact} />
-                </div>
-                <h3 className="font-medium">Journals with the most papers</h3>
+                <PaperList papers={r.highImpact} />
+              </Tile>
+
+              <Tile
+                id="all-journals"
+                open={open}
+                label="Journals published in"
+                value={fmt(r.topJournals.length)}
+                rule="Every journal with a paper counted under Publications, most papers first, whatever its impact. Includes the top-tier journals, so never add the two."
+                sentence={r.topJournals.length > 0 ? say.allJournals : undefined}
+              >
                 <ul>
                   {r.topJournals.map((j) => (
                     <li key={j.journal}>

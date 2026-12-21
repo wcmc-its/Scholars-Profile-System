@@ -119,6 +119,25 @@ describe("Year in review page", () => {
     expect(screen.getByTestId("yir-publications").textContent).toContain("A full stop. J");
   });
 
+  it("top-tier papers and journals by count are separate tiles, each with its own number", async () => {
+    const p = page();
+    Object.assign(p.selected, {
+      highImpact: [{ ...paper("1", [ada]), journal: "Nature" }],
+      topJournals: [
+        { journal: "Alchemy Today", count: 13 },
+        { journal: "Nature", count: 1 },
+      ],
+    });
+    await show(p);
+    expect(screen.getByTestId("yir-journals-value").textContent).toBe("1");
+    expect(screen.getByTestId("yir-journals").textContent).not.toContain("Alchemy Today");
+    expect(screen.getByTestId("yir-all-journals-value").textContent).toBe("2");
+    expect(screen.getByTestId("yir-all-journals").textContent).toContain("Alchemy Today: 13");
+    expect(screen.getByTestId("yir-all-journals-sentence").textContent).toContain(
+      "most often in Alchemy Today (13 papers) and Nature (1 paper).",
+    );
+  });
+
   it("current faculty carries no note about people who left; a unit with no dates has no switch", async () => {
     await show(page({ count: "now", hasSwitch: false }), { count: "now" });
     expect(screen.queryByTestId("yir-count")).toBeNull();
