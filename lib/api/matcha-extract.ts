@@ -108,6 +108,13 @@ export const EXTRACT_MAX_TOKENS = 4096;
  *  `reciter/client.ts`. */
 const EXTRACT_TIMEOUT_MS = 30_000;
 
+/** Sonnet 5.5 sometimes answers a long request with a stub: 0-2 concepts, a normal stop, no error
+ *  (5 of 25 repeats of one ~1.2k-character request that otherwise gives 14-15; 2 of 45 saved
+ *  searches of 300+ characters). A short answer is not empty, so it was cached, stored, and
+ *  replayed on every later open. Long text with fewer concepts than this is asked once more. */
+const RETRY_MIN_CHARS = 300;
+const RETRY_BELOW_CONCEPTS = 4;
+
 /** Structured-output contract. Kept minimal — the cap and the [0,1] clamp are enforced in
  *  `sanitizeConcepts`, NOT the schema, so a model that returns 13 concepts or a centrality
  *  of 1.4 is cleaned rather than rejected (a schema-level `.max()`/range would throw → drop
@@ -433,7 +440,7 @@ export async function extractMatchaConcepts(paste: string): Promise<MatchaExtrac
   return cachedReasonAgg<MatchaExtraction>(
     cacheKey,
     async () => {
-      try {
+      const ask = async (): Promise<MatchaExtraction> => {
         const { object } = await generateObject({
           model: bedrockClient()(modelId),
           schema: ConceptsSchema,
@@ -449,6 +456,16 @@ export async function extractMatchaConcepts(paste: string): Promise<MatchaExtrac
           titleSummary: sanitizeTitleSummary(object.titleSummary),
           requester: sanitizeRequester(object.requester),
         };
+      };
+      try {
+        const first = await ask();
+        if (text.length < RETRY_MIN_CHARS || first.concepts.length >= RETRY_BELOW_CONCEPTS) return first;
+        // Keep the longer answer. A failed second call must not cost the first one.
+        const second = await ask().catch(() => null);
+        console.warn(
+          `[sponsor-match] short extraction (${first.concepts.length} concepts from ${text.length} characters), asked again: ${second?.concepts.length ?? "failed"}`,
+        );
+        return second && second.concepts.length > first.concepts.length ? second : first;
       } catch (err) {
         // NEVER throw — degrade to the v1 dictionary extractor (see caller). A Bedrock
         // outage must cost recall, not return a 500.

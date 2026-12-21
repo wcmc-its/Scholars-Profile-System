@@ -289,6 +289,39 @@ describe("extractMatchaConcepts", () => {
   // Memoization seam — the Bedrock call is wrapped in cachedReasonAgg so the #1780 Phase-2
   // add-a-term re-runs don't re-extract the (unchanged) paste. The real cache bypasses under
   // VITEST, so — as with matcha.test.ts — we assert on the KEY + the empty-guard, not on hit counts.
+  describe("asks once more when a long request comes back nearly empty", () => {
+    const long = "gene and cell therapy ".repeat(20);
+    const n = (k: number) =>
+      objectWith(Array.from({ length: k }, (_, i) => ({ term: `concept ${i}`, centrality: 1 })));
+
+    it.each([
+      ["a stub, then a full answer", 1, 14, 14],
+      ["only the 'x' placeholder, then a full answer", 0, 14, 14],
+      ["a second answer that is shorter", 3, 1, 3],
+    ])("%s keeps the longer one", async (_name, first, second, kept) => {
+      mockGenerateObject
+        .mockResolvedValueOnce(first === 0 ? objectWith([{ term: "x", centrality: 0 }]) : n(first))
+        .mockResolvedValueOnce(n(second));
+      expect((await extractMatchaConcepts(long)).concepts).toHaveLength(kept);
+      expect(mockGenerateObject).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the first answer when the second call fails", async () => {
+      mockGenerateObject.mockResolvedValueOnce(n(2)).mockRejectedValueOnce(new Error("throttled"));
+      expect((await extractMatchaConcepts(long)).concepts).toHaveLength(2);
+    });
+
+    it("asks once for a full answer, for a short request, and after an error", async () => {
+      mockGenerateObject.mockResolvedValueOnce(n(4));
+      await extractMatchaConcepts(long);
+      mockGenerateObject.mockResolvedValueOnce(n(1));
+      await extractMatchaConcepts("cystic fibrosis");
+      mockGenerateObject.mockRejectedValueOnce(new Error("down"));
+      expect((await extractMatchaConcepts(long)).concepts).toEqual([]);
+      expect(mockGenerateObject).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe("extraction memo (cache key + fail-soft guard)", () => {
     it("keys on the model id + a hash of the TRIMMED paste (same paste ⇒ same key, whitespace-normalized)", async () => {
       mockGenerateObject.mockResolvedValue(objectWith([{ term: "als", centrality: 1 }]));
