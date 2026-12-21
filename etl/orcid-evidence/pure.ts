@@ -12,6 +12,7 @@ import {
   fold,
   givenNamesAgree,
   INSTITUTIONS,
+  WCM_FORMER_NAMES,
 } from "@/etl/orcid-registry/pure";
 import type { RecordResponse } from "@/etl/orcid-registry/orcid-api";
 import type {
@@ -275,6 +276,20 @@ export function instMatchFacts(facts: { emails: RecordFacts["emails"]; orgs: Org
       domains.some((d) => e.email.endsWith(`@${d}`) || e.email.endsWith(`.${d}`)),
     )?.email ?? null;
   return { pairs, email };
+}
+
+/** A Cornell-named org that is Weill Cornell under any of its names: "Weill
+ *  Cornell", the ROR id, or a name with "Weill" in it ("Joan and Sanford I Weill
+ *  Medical College of Cornell University", "Weill-Cornell Graduate School") or a
+ *  former name ("Cornell University Medical College"). Plain Cornell University,
+ *  Cornell Tech or the Johnson school are not. Pure. */
+export function isWeillCornellOrg(name: string | null | undefined, matchedAs: string): boolean {
+  const n = (name ?? "").toLowerCase();
+  return (
+    matchedAs.startsWith("Weill Cornell") ||
+    n.includes("weill") ||
+    WCM_FORMER_NAMES.some((f) => n.includes(f.toLowerCase()))
+  );
 }
 
 /** An employment/education org names Cornell or carries the WCM ROR id, or a

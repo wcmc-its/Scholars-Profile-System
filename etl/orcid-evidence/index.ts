@@ -146,6 +146,7 @@ import {
   isNameOnly,
   type OrcidBylineDetail,
   type OrcidEvidenceDetail,
+  type OrcidInstitutionPair,
   type OrcidSharedPaper,
   type OrcidWorkStatusDetail,
   type ReciterWorkStatus,
@@ -172,6 +173,7 @@ import { titleDetailOf } from "./title-match";
 import {
   bandOf,
   instMatchFacts,
+  isWeillCornellOrg,
   MIN_SHARED,
   nameAgrees,
   nameDisagrees,
@@ -508,6 +510,8 @@ export type BandFlags = {
   rpmRejectedContests?: boolean;
   /** `ORCID_TITLE_SIGNAL` */
   titleSignal?: boolean;
+  /** `ORCID_WEILL_LINE_BAND` */
+  weillLineBand?: boolean;
 };
 
 type BandRow = Pick<
@@ -549,7 +553,52 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
       (flags.bylineBand === true ? bylineBandPapers(r.evidenceDetail.byline) : 0),
     ...terms,
   });
-  return terms.rpmContested ? band : affiliationManagerBand(band, r, r.evidenceDetail.sources);
+  const lifted = terms.rpmContested
+    ? band
+    : affiliationManagerBand(band, r, r.evidenceDetail.sources);
+  return flags.weillLineBand === true && lifted !== "email_verified" && isWeillLineStrong(r)
+    ? "strong"
+    : lifted;
+}
+
+/** The record lists a Weill Cornell line (not plain "Cornell") whose start or end
+ *  is within a year of one of the scholar's appointments, or the pair shares a
+ *  paper; the names agree, nobody competes, and ReCiter rejected none of the iD's
+ *  papers. The former-people rule (`bandPeople`), for scholars. Strong whatever
+ *  the name-only cap says. On prod's decided pairs, 2026-12-21: 251 right, 2 wrong. Pure. */
+export function isWeillLineStrong(
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "shared" | "evidenceDetail">,
+): boolean {
+  const d = r.evidenceDetail;
+  return (
+    d.weillLine !== undefined &&
+    (d.weillLine.dates || r.shared >= 1) &&
+    r.nameAgrees &&
+    !r.competitor &&
+    (d.rpmRejected ?? 0) === 0
+  );
+}
+
+/** A scholar's appointment years; `end` null = current. */
+export type AppointmentYears = { start: number | null; end: number | null };
+
+/** The record's Weill Cornell lines against the scholar's appointments: undefined
+ *  when it lists none, else whether a line's start or end year is within one of an
+ *  appointment's (a current appointment ends `thisYear`). Pure. */
+export function weillLineOf(
+  pairs: readonly OrcidInstitutionPair[],
+  stints: readonly AppointmentYears[],
+  thisYear: number,
+): { dates: boolean } | undefined {
+  const weill = pairs.filter((p) => isWeillCornellOrg(p.orcid.name, p.ours.name));
+  if (weill.length === 0) return undefined;
+  const near = (a: number | null, b: number | null) =>
+    a !== null && b !== null && Math.abs(a - b) <= 1;
+  return {
+    dates: weill.some((p) =>
+      stints.some((s) => near(p.orcid.start, s.start) || near(p.orcid.end, s.end ?? thisYear)),
+    ),
+  };
 }
 
 /** Every evidence row for a population, from the fetched facts and the scholars'
@@ -603,6 +652,12 @@ export function assembleEvidence(args: {
   nameOnlyCap?: boolean;
   rpmRejectedContests?: boolean;
   titleSignal?: boolean;
+  /** `ORCID_WEILL_LINE_BAND`. Absent = false: `weillLine` is stored, the band ignores it. */
+  weillLineBand?: boolean;
+  /** cwid → the scholar's appointment years, for `weillLine`. Absent = none known. */
+  stints?: ReadonlyMap<string, readonly AppointmentYears[]>;
+  /** The year a current appointment is taken to end in. Absent = this year. */
+  thisYear?: number;
   /** `ORCID_EVIDENCE_ON_FILE`: also score the `onFile` pairs, with the same facts
    *  and band as a candidate, each flagged `onFile`. Absent = false: no row. */
   scoreOnFile?: boolean;
@@ -751,6 +806,11 @@ export function assembleEvidence(args: {
       ),
       { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
     );
+    const weillLine = weillLineOf(
+      inst.pairs,
+      args.stints?.get(p.cwid) ?? [],
+      args.thisYear ?? new Date().getUTCFullYear(),
+    );
     const evidenceDetail: OrcidEvidenceDetail = {
       names: {
         orcid: {
@@ -782,6 +842,7 @@ export function assembleEvidence(args: {
       nameOnly: isNameOnly(sources),
       rpmRejected: args.rpmRejected?.get(key(p.cwid, p.orcid)) ?? 0,
       ...(titles ? { titles } : {}),
+      ...(weillLine ? { weillLine } : {}),
     };
     rows.push({
       cwid: p.cwid,
@@ -1079,6 +1140,12 @@ export function isTitleSignalEnabled(): boolean {
   return process.env.ORCID_TITLE_SIGNAL === "on";
 }
 
+/** `ORCID_WEILL_LINE_BAND`: exactly "on" rates a clean pair with a Weill Cornell
+ *  line and our dates or a shared paper Strong. */
+export function isWeillLineBandEnabled(): boolean {
+  return process.env.ORCID_WEILL_LINE_BAND === "on";
+}
+
 const bandMoves = (rows: readonly EvidenceRow[], off: BandFlags, on: BandFlags) => {
   const out: Record<string, number> = {};
   for (const r of rows) {
@@ -1122,6 +1189,14 @@ export function titleSignalShift(
     { ...flags, nameOnlyCap: true, titleSignal: false },
     { ...flags, nameOnlyCap: true, titleSignal: true },
   );
+}
+
+/** Rows whose band the Weill Cornell line rule would change, as `nameOnlyCapShift`. Pure. */
+export function weillLineShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(rows, { ...flags, weillLineBand: false }, { ...flags, weillLineBand: true });
 }
 
 /** The row's band with this many byline papers. Pure. */
@@ -1715,6 +1790,18 @@ async function main(): Promise<number> {
       `ReCiter Identity institutions unavailable (${(err as Error).message}); history_match uses education + appointments only`,
     );
   }
+  const stints = new Map<string, AppointmentYears[]>();
+  for (const part of chunk(pairCwids, BATCH)) {
+    const rows = await db.write.appointment.findMany({
+      where: { cwid: { in: part } },
+      select: { cwid: true, startDate: true, endDate: true },
+    });
+    for (const a of rows)
+      stints.set(a.cwid, [
+        ...(stints.get(a.cwid) ?? []),
+        { start: a.startDate?.getUTCFullYear() ?? null, end: a.endDate?.getUTCFullYear() ?? null },
+      ]);
+  }
   const history = buildHistory({ education, appointments, identity });
   console.log(
     `history: ${education.length} degrees, ${appointments.length} external appointments, ${identity.size} Identity records with institutions`,
@@ -1758,6 +1845,7 @@ async function main(): Promise<number> {
     nameOnlyCap: isNameOnlyCapEnabled(),
     rpmRejectedContests: isRpmRejectedContestsEnabled(),
     titleSignal: isTitleSignalEnabled(),
+    weillLineBand: isWeillLineBandEnabled(),
   };
   const scored = assembleEvidence({
     pairs,
@@ -1775,6 +1863,7 @@ async function main(): Promise<number> {
     heldBy,
     bylineCrossref: isBylineCrossrefEnabled(),
     rpmRejected,
+    stints,
     ...flags,
     scoreOnFile,
     onFileOnly,
@@ -1849,6 +1938,9 @@ async function main(): Promise<number> {
     rows.filter((r) => r.nameAgrees && r.evidenceDetail.titles?.result === result).length;
   console.log(
     `title signal ${flags.titleSignal ? "ON" : "off (ORCID_TITLE_SIGNAL)"}: ${rows.filter((r) => r.evidenceDetail.titles).length} rows with a title or department on a Cornell employment entry; names agree and title + department match ${titled("title_dept")}, title only ${titled("title")}; band moves it makes with the name-only cap on: ${JSON.stringify(titleSignalShift(rows, flags))}`,
+  );
+  console.log(
+    `Weill Cornell line rule ${flags.weillLineBand ? "ON" : "off (ORCID_WEILL_LINE_BAND)"}: ${rows.filter((r) => r.evidenceDetail.weillLine).length} rows with a Weill Cornell line (${rows.filter((r) => r.evidenceDetail.weillLine?.dates).length} with our dates); band moves it makes: ${JSON.stringify(weillLineShift(rows, flags))}`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 

@@ -1172,6 +1172,13 @@ export class EtlStack extends Stack {
       // On in both envs since 2026-12-11: 68 weak->moderate, a 25-pair staging sample all
       // exact Cornell title + department matches.
       ORCID_TITLE_SIGNAL: "on",
+      // A record with a Weill Cornell line (not plain "Cornell") whose start or end year
+      // is within one of an appointment of ours, or with one shared paper, is Strong when
+      // the names agree, nobody competes and ReCiter rejected none of its papers. It
+      // also lifts the name-only cap. The former-people rule (#4058), for scholars. On
+      // prod's decided pairs 2026-12-21: 251 right, 2 wrong, 90 open. Off in both envs
+      // until a staging run's logged moves are reviewed.
+      ORCID_WEILL_LINE_BAND: env === "prod" ? "off" : "off",
       // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
       // on file (same facts and band as a candidate) only when this is exactly "on",
       // writing those rows with on_file = true. Every reader of open candidates
