@@ -92,6 +92,45 @@ describe("bandPeople", () => {
     expect(bandOf(pair())).toBe("weak");
   });
 
+  it("is strong on a Weill Cornell line with our dates or one shared paper, not on a plain Cornell line", () => {
+    const other = { ...line, unitMatches: false };
+    const weill = { ...other, weill: true };
+    expect(bandOf(pair({ line: weill }))).toBe("strong");
+    expect(bandOf(pair({ line: { ...weill, datesMatch: false }, shared: papers(1) }))).toBe(
+      "strong",
+    );
+    expect(bandOf(pair({ line: { ...weill, datesMatch: false } }))).toBe("weak");
+    expect(bandOf(pair({ line: { ...other, org: "Cornell University", weill: false } }))).toBe(
+      "moderate",
+    );
+    expect(bandOf(pair({ line: { ...other, weill: false }, shared: papers(1) }))).toBe("moderate");
+  });
+
+  it("marks a line Weill Cornell only when it names Weill Cornell", () => {
+    const stints: Stint[] = [
+      { unit: "Systems and Computational Biomedicine", start: 2019, end: 2021 },
+    ];
+    const at = (name: string) =>
+      bestWcmLine(
+        [org({ name, department: "physiology and biophysics", start: 2020, end: 2021 })],
+        stints,
+      );
+    expect(at("Weill Cornell Medicine")).toMatchObject({
+      weill: true,
+      datesMatch: true,
+      unitMatches: false,
+    });
+    expect(at("Cornell University")).toMatchObject({ weill: false, datesMatch: true });
+    for (const name of [
+      "Joan and Sanford I Weill Medical College of Cornell University",
+      "Weill-Cornell Graduate School",
+      "Cornell University Medical College",
+    ])
+      expect(at(name)).toMatchObject({ weill: true });
+    for (const name of ["Cornell Tech", "Cornell SC Johnson College of Business"])
+      expect(at(name)).toMatchObject({ weill: false });
+  });
+
   it("is never strong on initials", () => {
     const [r] = bandPeople([pair({ givenAgrees: "initial", shared: papers(5) })]);
     expect([r!.band, r!.detail.heldBack]).toEqual(["moderate", "initial_only"]);

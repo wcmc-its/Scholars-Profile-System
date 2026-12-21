@@ -6,10 +6,11 @@
  *
  * BAND, first match wins (checked 2026-12-16 on 5,931 swept records: where both
  * sides have papers, 308 of 337 department-and-date matches share one):
- *   - strong   a full given name in common, and 3+ shared papers or one WCM line
+ *   - strong   a full given name in common, and 3+ shared papers, or one WCM line
  *              on the record whose department matches ours and whose start or end
- *              is within a year of ours. Not when the same iD is as good for
- *              someone else, or the person has a second iD as good.
+ *              is within a year of ours, or a Weill Cornell line (not plain
+ *              "Cornell") with those dates or one shared paper. Not when the same
+ *              iD is as good for someone else, or the person has a second iD as good.
  *   - moderate any shared paper, or the department, or the dates, or a case
  *              that missed strong only on the name or a rival.
  *   - weak     the name only.
@@ -24,7 +25,7 @@ import {
   OrcidDeprecatedError,
   OrcidHttpError,
 } from "@/etl/orcid-registry/orcid-api";
-import { indexScholarWorks, sharedPapers } from "@/etl/orcid-registry/pure";
+import { indexScholarWorks, sharedPapers, WCM_FORMER_NAMES } from "@/etl/orcid-registry/pure";
 import { db } from "@/lib/db";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 
@@ -52,6 +53,8 @@ export type WcmLine = {
   end: number | null;
   unitMatches: boolean;
   datesMatch: boolean;
+  /** The line names Weill Cornell (or carries its ROR id), not only "Cornell". */
+  weill?: boolean;
 };
 export type PersonEvidenceDetail = {
   papers: PersonPaper[];
@@ -95,13 +98,32 @@ const isPlainMedicine = (s: string | null | undefined) =>
 
 /** The record's WCM line that agrees best with any of the person's stints. Unit and
  *  dates must come from the SAME stint and the same line. Pure. */
+/** A Cornell-named org that is Weill Cornell under any of its names: "Weill
+ *  Cornell", the ROR id, or a name with "Weill" in it ("Joan and Sanford I Weill
+ *  Medical College of Cornell University", "Weill-Cornell Graduate School") or a
+ *  former name ("Cornell University Medical College"). Plain Cornell University,
+ *  Cornell Tech or the Johnson school are not. Pure. */
+export function isWeillCornellOrg(name: string | null | undefined, matchedAs: string): boolean {
+  const n = (name ?? "").toLowerCase();
+  return (
+    matchedAs.startsWith("Weill Cornell") ||
+    n.includes("weill") ||
+    WCM_FORMER_NAMES.some((f) => n.includes(f.toLowerCase()))
+  );
+}
+
 export function bestWcmLine(orgs: OrcidAffiliation[], stints: Stint[]): WcmLine | null {
   let best: WcmLine | null = null;
   const score = (l: WcmLine | null) =>
-    l === null ? -1 : (l.unitMatches && l.datesMatch ? 2 : 0) + Number(l.unitMatches || l.datesMatch);
+    l === null
+      ? -1
+      : (l.unitMatches && l.datesMatch ? 2 : 0) +
+        Number(l.unitMatches || l.datesMatch) +
+        (l.weill ? 0.5 : 0);
   const near = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) <= 1;
   for (const o of orgs) {
-    if (instMatchFacts({ emails: [], orgs: [o] }).pairs.length === 0) continue;
+    const pair = instMatchFacts({ emails: [], orgs: [o] }).pairs[0];
+    if (!pair) continue;
     const words = unitWords(`${o.department ?? ""} ${o.title ?? ""}`);
     const base = {
       org: o.name,
@@ -109,6 +131,7 @@ export function bestWcmLine(orgs: OrcidAffiliation[], stints: Stint[]): WcmLine 
       title: o.title ?? null,
       start: o.start,
       end: o.end,
+      weill: isWeillCornellOrg(o.name, pair.ours.name),
     };
     const lines: WcmLine[] = [{ ...base, unitMatches: false, datesMatch: false }];
     for (const s of stints)
@@ -129,7 +152,12 @@ type Scored = PersonPair & { shared: PersonPaper[]; line: WcmLine | null };
 /** Bands for every pair, rivals included. Pure. */
 export function bandPeople(pairs: Scored[]): PersonEvidenceRow[] {
   const clear = (p: Scored) =>
-    p.shared.length >= MIN_SHARED || (p.line?.unitMatches === true && p.line.datesMatch);
+    p.shared.length >= MIN_SHARED ||
+    (p.line?.unitMatches === true && p.line.datesMatch) ||
+    // A Weill Cornell line counts with our dates or one shared paper (Paul 2026-12-21;
+    // on prod's decided pairs: 97 confirmed, 0 rejected). Not a plain "Cornell" line:
+    // an Ithaca degree matched one rejected pair on its end year.
+    (p.line?.weill === true && (p.line.datesMatch || p.shared.length >= 1));
   const would = pairs.filter((p) => clear(p) && p.givenAgrees === "full");
   const count = (of: (p: Scored) => string) => {
     const m = new Map<string, number>();

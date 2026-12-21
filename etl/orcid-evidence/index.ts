@@ -188,6 +188,7 @@ import {
 } from "./pure";
 
 const BATCH = 500;
+const MIRROR_BATCH = 100;
 /** reciterdb `person_article` reads: scholars, and PMIDs, per query. */
 const RECITER_CWID_BATCH = 200;
 const RECITER_PMID_BATCH = 2000;
@@ -1887,7 +1888,9 @@ async function main(): Promise<number> {
         now,
       )
     : null;
-  for (const batch of chunk(allRows, BATCH)) {
+  // 100 upserts per transaction: 500 took 5.2 s on staging 2026-12-20 and hit the
+  // 5 s transaction limit (P2028), failing the weekly run.
+  for (const batch of chunk(allRows, MIRROR_BATCH)) {
     await db.write.$transaction(
       batch.map((r) => {
         const data = {
