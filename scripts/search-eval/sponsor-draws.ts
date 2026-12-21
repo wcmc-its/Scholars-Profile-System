@@ -25,7 +25,11 @@ type Gold = Record<string, Grades>;
 type Draw = Record<string, string[] | null>;
 
 const K = Number(process.env.K ?? 20);
-const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+/** Mean of the defined values. nDCG is undefined, not 0, when nobody in the gold has a grade above 0. */
+const mean = (xs: readonly (number | null)[]) => {
+  const ys = xs.filter((x): x is number => x !== null);
+  return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : null;
+};
 
 /** nDCG@k, same gain, discount and ideal as sponsor-score.jq: an ungraded person counts 0. */
 function ndcg(actual: readonly string[], g: Grades, k = K): number | null {
@@ -45,8 +49,9 @@ function score(gold: Gold, draws: readonly Draw[], ids: readonly string[]) {
     const graded = lists.map((l) => l.filter((c) => c in g));
     return {
       id,
-      ndcg: lists.map((l) => ndcg(l, g) as number),
-      ndcgGraded: graded.map((l) => ndcg(l, g) as number),
+      relevant: Object.values(g).filter((x) => x >= 2).length,
+      ndcg: lists.map((l) => ndcg(l, g)),
+      ndcgGraded: graded.map((l) => ndcg(l, g)),
       top10g2: lists.map((l) => topTen(l, g, 2)),
       top10g3: lists.map((l) => topTen(l, g, 3)),
       coverage: graded.map((l) => l.length / Object.keys(g).length),
@@ -57,7 +62,8 @@ function score(gold: Gold, draws: readonly Draw[], ids: readonly string[]) {
 function topTenRule(base: readonly number[], next: readonly number[]) {
   const net = next.map((n, i) => n - base[i]);
   const fell = net.filter((n) => n < 0).length;
-  return { net: mean(net), fell, blocked: mean(net) <= -1 && fell >= 0.7 * net.length };
+  const m = mean(net) as number;
+  return { net: m, fell, blocked: m <= -1 && fell >= 0.7 * net.length };
 }
 
 function unjudged(gold: Gold, draws: readonly Draw[]): Record<string, string[]> {
@@ -77,7 +83,10 @@ function selftest() {
   const gold: Gold = { f: g };
   const [s] = score(gold, [{ f: ["X", "A", "B"] }, { f: ["C", "A"] }], ["f"]);
   assert.deepEqual([s.top10g2, s.top10g3], [[2, 1], [1, 1]]);
-  assert.ok(s.ndcgGraded[0] > s.ndcg[0], "dropping an ungraded person must raise graded-only nDCG");
+  assert.ok((s.ndcgGraded[0] as number) > (s.ndcg[0] as number), "dropping an ungraded person must raise graded-only nDCG");
+  // Nobody relevant: left out of the nDCG mean, still counted (as 0 people) in the top ten.
+  const [none] = score({ n: { A: 0 } }, [{ n: ["A"] }], ["n"]);
+  assert.deepEqual([none.ndcg, none.top10g2, mean([...none.ndcg, 0.5])], [[null], [0], 0.5]);
   assert.deepEqual(unjudged(gold, [{ f: ["X", "A"] }, { f: null }]), { f: ["X"] });
   // Both halves of the rule are needed: size of the fall, and how often it happened.
   const ten = (n: number) => Array<number>(10).fill(n);
@@ -120,24 +129,26 @@ function main() {
   if (process.env.UNJUDGED_OUT) writeFileSync(process.env.UNJUDGED_OUT, JSON.stringify(todo, null, 1));
   console.log(nTodo ? `⚠ ${nTodo} ungraded people in the top ${K}: judge them before reading any gate` : `every top-${K} person is graded`);
 
-  const f = (x: number, d = 4) => x.toFixed(d);
+  const f = (x: number | null, d = 4) => (x === null ? "n/a" : x.toFixed(d));
   const scored = arms.map((a) => score(gold, a.draws, ids));
   scored.forEach((rows, a) => {
-    const perDraw = arms[a].draws.map((_, d) => mean(rows.map((r) => r.ndcg[d])));
-    const m = mean(perDraw);
+    const perDraw = arms[a].draws.map((_, d) => mean(rows.map((r) => r.ndcg[d])) as number);
+    const m = mean(perDraw) as number;
     const sd = Math.sqrt(perDraw.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, perDraw.length - 1));
     const over = (key: "ndcgGraded" | "top10g2" | "top10g3" | "coverage") => mean(rows.map((r) => mean(r[key])));
     console.log(`\n== arm ${[baseDir, newDir][a]}`);
     console.log(
-      `nDCG@${K} ${f(m)}  over draws: sd ${f(sd)}, range ${f(Math.max(...perDraw) - Math.min(...perDraw))} | graded-only ${f(over("ndcgGraded"))}` +
+      `nDCG@${K} ${f(m)}  over ${rows.length - rows.filter((r) => r.ndcg[0] === null).length} fixtures; draws: sd ${f(sd)}, range ${f(Math.max(...perDraw) - Math.min(...perDraw))} | graded-only ${f(over("ndcgGraded"))}` +
         ` | top ten: grade 2+ ${f(over("top10g2"), 2)}, grade 3 ${f(over("top10g3"), 2)} | coverage ${f(over("coverage"), 3)}`,
     );
+    const undef = rows.filter((r) => r.ndcg[0] === null).map((r) => r.id);
+    if (undef.length) console.log(`⚠ nobody above grade 0, so no nDCG: ${undef.join(", ")}`);
     for (const r of rows)
-      console.log(`  ${r.id.padEnd(28)} nDCG ${f(mean(r.ndcg))}  grade 2+ ${f(mean(r.top10g2), 1)}  grade 3 ${f(mean(r.top10g3), 1)}`);
+      console.log(`  ${r.id.padEnd(28)} nDCG ${f(mean(r.ndcg))}  grade 2+ ${f(mean(r.top10g2), 1)}  grade 3 ${f(mean(r.top10g3), 1)}  (gold has ${r.relevant} at 2+)`);
     if (process.env.NI_OUT)
       writeFileSync(
         join(process.env.NI_OUT, a === 0 ? "base.json" : "new.json"),
-        JSON.stringify(rows.map((r) => ({ id: r.id, ndcg_at_k: mean(r.ndcg) }))),
+        JSON.stringify(rows.filter((r) => r.ndcg[0] !== null).map((r) => ({ id: r.id, ndcg_at_k: mean(r.ndcg) }))),
       );
   });
   if (scored[1]) {
@@ -147,7 +158,7 @@ function main() {
       const t = topTenRule(scored[0][i].top10g2, r.top10g2);
       blocked += Number(t.blocked);
       console.log(
-        `  ${r.id.padEnd(28)} nDCG ${f(mean(r.ndcg) - mean(scored[0][i].ndcg))}  grade 2+ in top ten ${f(t.net, 1)}, fell in ${t.fell}/${r.top10g2.length}${t.blocked ? "  <-- BLOCK" : ""}`,
+        `  ${r.id.padEnd(28)} nDCG ${r.ndcg[0] === null ? "n/a" : f((mean(r.ndcg) as number) - (mean(scored[0][i].ndcg) as number))}  grade 2+ in top ten ${f(t.net, 1)}, fell in ${t.fell}/${r.top10g2.length}${t.blocked ? "  <-- BLOCK" : ""}`,
       );
     });
     console.log(`top-ten rule: ${blocked ? `BLOCKED on ${blocked} fixture(s)` : "clear"}`);
