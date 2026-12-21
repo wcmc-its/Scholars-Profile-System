@@ -484,6 +484,9 @@ export type MatchaMeasures = {
   /** PI on a qualifying research award. Set even when the Funding section is hidden (it names
    *  nothing), so the tier guard treats a hidden award like a shown one. */
   fundedAsPi?: true;
+  /** Holds CTL technology but hides the Available technologies section: `technologyCount` is 0
+   *  so no count shows, and this keeps the tier guard from marking them down for hiding it. */
+  hiddenTechnology?: true;
   /** First/last-author lab / clinical research papers in the last 5 years
    *  (`Scholar.labPubs5y` / `clinicalPubs5y`). Absent when not computed yet. */
   labPubs5y?: number;
@@ -1528,6 +1531,7 @@ export function candidateFitTier(
     m.researcherType !== "funded_investigator" &&
     m.researchAward == null &&
     !m.fundedAsPi &&
+    !m.hiddenTechnology &&
     !((candidate.technologyCount ?? 0) > 0);
   return unbacked ? "good" : tier;
 }

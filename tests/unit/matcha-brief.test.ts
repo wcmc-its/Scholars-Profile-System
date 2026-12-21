@@ -761,6 +761,19 @@ describe("loadBriefRecords", () => {
     expect(out.get("a")!.funding.map((g) => g.title)).toEqual(["Kept"]);
   });
 
+  it("lists no technologies for a scholar who hid Available technologies on the profile", async () => {
+    mockTechFindMany.mockResolvedValue(
+      ["a", "b"].map((cwid) => ({ cwid, title: `Tech ${cwid}`, patentStatus: "Filed", url: null })),
+    );
+    mockOverrideFindMany.mockResolvedValue([{ entityId: "a", fieldName: "hideTechnologies" }]);
+    const out = await loadBriefRecords(["a", "b"]);
+    expect(out.get("a")!.translation).toEqual([]);
+    expect(out.get("b")!.translation.map((t) => t.title)).toEqual(["Tech b"]);
+    // Hiding technologies hides only technologies: the funding stays.
+    expect(out.get("a")!.funding.map((g) => g.title)).toEqual(["Kept"]);
+    expect(mockOverrideFindMany.mock.calls[0][0].where.fieldName.in).toContain("hideTechnologies");
+  });
+
   it("keeps only active PI awards, minus suppressed grants and hideFunding scholars", async () => {
     const out = await loadBriefRecords(["a", "b"]);
     expect(out.get("a")!.funding.map((g) => g.title)).toEqual(["Kept"]);

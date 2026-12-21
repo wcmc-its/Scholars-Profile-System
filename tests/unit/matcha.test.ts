@@ -45,7 +45,9 @@ const {
   mockFeedbackMarkDeleteMany,
   mockFeedbackSearchDeleteMany,
   mockParticipantFindMany,
+  mockFieldOverrideFindMany,
 } = vi.hoisted(() => ({
+  mockFieldOverrideFindMany: vi.fn(async (): Promise<{ entityId: string }[]> => []),
   mockFeedbackMarkDeleteMany: vi.fn(),
   mockFeedbackSearchDeleteMany: vi.fn(),
   mockParticipantFindMany: vi.fn(),
@@ -103,6 +105,7 @@ vi.mock("@/lib/db", () => {
         scholar: { findMany: mockScholarFindMany },
         scholarTechnology: { groupBy: mockTechnologyGroupBy },
         fundableWork: { findMany: async () => [] },
+        fieldOverride: { findMany: mockFieldOverrideFindMany },
         publication: { findMany: mockPublicationFindMany },
         topic: { findMany: mockTopicFindMany },
         sponsorMatchSubmission: {
@@ -141,6 +144,7 @@ vi.mock("@/lib/api/reason-agg-cache", () => ({
   cachedReasonAgg: mockCachedReasonAgg,
 }));
 
+import { candidateFitTier, type MatchaCandidate } from "@/lib/api/matcha-contract";
 import { DELETE, GET, PATCH, POST } from "@/app/api/edit/matcha/route";
 
 const { rankResearchersForDescription } =
@@ -746,6 +750,67 @@ describe("POST /api/edit/matcha (route)", () => {
       expect(data.candidateCount).toBe(1);
       expect(data.result).toBeUndefined();
       expect(data.resultKey).toBeUndefined();
+    });
+
+    describe("a scholar who hides Available technologies", () => {
+      const measures = { researcherType: "basic_scientist", researchKinds: ["lab"] };
+      const holder = (cwid: string) => ({ ...candidate, cwid, technologyCount: 2, measures });
+      const none = { ...candidate, cwid: "none", measures };
+      const plantStored = () => {
+        mockSubmissionFindFirst.mockImplementation(async (args: { where: object }) =>
+          "resultKey" in args.where ? { id: "stored-1" } : null,
+        );
+        mockSubmissionFindUnique.mockResolvedValue({
+          result: { concepts: [concept], candidates: [holder("hider"), holder("shower"), none] },
+          createdAt: new Date("2026-09-04T16:30:38Z"),
+        });
+      };
+      const run = async () => {
+        const resp = await POST(postRequest(developerCtx, { description: "x" }));
+        expect(resp.status).toBe(200);
+        const { candidates } = (await resp.json()) as { candidates: MatchaCandidate[] };
+        const by = new Map(candidates.map((c) => [c.cwid, c]));
+        return (cwid: string) => ({
+          count: by.get(cwid)!.technologyCount,
+          tier: candidateFitTier(by.get(cwid)!, 0.1),
+        });
+      };
+
+      it("gets no count, even on a stored answer, and keeps the fit label", async () => {
+        plantStored();
+        mockFieldOverrideFindMany.mockResolvedValueOnce([{ entityId: "hider" }]);
+        const of = await run();
+        expect(of("hider")).toEqual({ count: 0, tier: "strong" });
+        expect(of("shower")).toEqual({ count: 2, tier: "strong" });
+        expect(of("none")).toEqual({ count: 0, tier: "good" });
+        // Asked about technology holders only.
+        expect(mockFieldOverrideFindMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              entityType: "scholar",
+              fieldName: "hideTechnologies",
+              value: "true",
+              entityId: { in: ["hider", "shower"] },
+            },
+          }),
+        );
+      });
+
+      it("withholds every count when the switch cannot be read, and still answers", async () => {
+        plantStored();
+        mockFieldOverrideFindMany.mockRejectedValueOnce(new Error("replica down"));
+        const of = await run();
+        expect(of("hider")).toEqual({ count: 0, tier: "strong" });
+        expect(of("shower")).toEqual({ count: 0, tier: "strong" });
+      });
+
+      it("persists the engine's own count, so un-hiding brings it back", async () => {
+        mockRankSpine.mockResolvedValue({ concepts: [concept], candidates: [holder("hider")] });
+        mockFieldOverrideFindMany.mockResolvedValueOnce([{ entityId: "hider" }]);
+        const of = await run();
+        expect(of("hider").count).toBe(0);
+        expect(mockSubmissionCreate.mock.calls[0][0].data.result.candidates[0].technologyCount).toBe(2);
+      });
     });
 
     it("`fresh: true` skips the stored answer, runs the engine, and persists the new run", async () => {

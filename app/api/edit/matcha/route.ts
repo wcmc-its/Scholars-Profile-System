@@ -585,7 +585,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return editOk({
       concepts: await withSynonyms(concepts),
-      candidates,
+      candidates: await withoutHiddenTechnologies(candidates),
       emergingWork,
       preferences,
       ask,
@@ -1096,6 +1096,40 @@ async function withSynonyms(concepts: MatchaConcept[]): Promise<MatchaConcept[]>
       );
       return synonyms.length > 0 ? { ...c, synonyms } : c;
     }),
+  );
+}
+
+/** Drops the CTL technology count (badge, filter, export) of a scholar who hides Available
+ *  technologies on the profile. Applied per response, not in the engine: a stored answer never
+ *  expires, so a replay must follow today's switch. `hiddenTechnology` keeps the fit label they
+ *  would have had. If the switch cannot be read, every count is withheld and the ranking ships. */
+async function withoutHiddenTechnologies(candidates: MatchaCandidate[]): Promise<MatchaCandidate[]> {
+  const holders = candidates.filter((c) => c.technologyCount > 0).map((c) => c.cwid);
+  if (holders.length === 0) return candidates;
+  let hidden: Set<string>;
+  try {
+    const rows = await db.read.fieldOverride.findMany({
+      where: {
+        entityType: "scholar",
+        fieldName: "hideTechnologies",
+        value: "true",
+        entityId: { in: holders },
+      },
+      select: { entityId: true },
+    });
+    hidden = new Set(rows.map((r) => r.entityId));
+  } catch (err) {
+    logEditFailure(`${PATH}#hideTechnologies`, err);
+    hidden = new Set(holders);
+  }
+  return candidates.map((c) =>
+    hidden.has(c.cwid)
+      ? {
+          ...c,
+          technologyCount: 0,
+          ...(c.measures ? { measures: { ...c.measures, hiddenTechnology: true as const } } : {}),
+        }
+      : c,
   );
 }
 
