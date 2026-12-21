@@ -251,6 +251,17 @@ export async function expandedSearchAll(
   return { numFound, results };
 }
 
+/** How many ORCID records carry this exact given + family name, the record asked
+ *  about included: 1 = nobody else on ORCID spells their name this way. */
+export async function nameCount(given: string, family: string): Promise<number> {
+  const quote = (v: string) => `"${v.replace(/["\\]/g, " ").trim()}"`;
+  const q = `given-names:${quote(given)} AND family-name:${quote(family)}`;
+  const page = (await orcidGet(
+    `${PUB}/expanded-search/?q=${encodeURIComponent(q)}&start=0&rows=1`,
+  )) as { "num-found": number };
+  return page["num-found"];
+}
+
 /** `/v3.0/{orcid}/works`, fetched once per run per iD. */
 export function fetchWorks(orcid: string): Promise<WorksResponse> {
   let p = worksCache.get(orcid);

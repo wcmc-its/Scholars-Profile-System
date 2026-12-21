@@ -4,7 +4,14 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { isWeillLineStrong, rowBand, weillLineOf } from "@/etl/orcid-evidence/index";
+import {
+  isUniqueNameStrong,
+  isWeillLineStrong,
+  rowBand,
+  uniqueNameShift,
+  wantsNameCount,
+  weillLineOf,
+} from "@/etl/orcid-evidence/index";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 
 const pair = (name: string, ours: string, start: number | null, end: number | null) =>
@@ -22,6 +29,7 @@ const row = (over: Partial<Parameters<typeof rowBand>[0]> = {}, detail: object =
   nameAgrees: true,
   ...over,
   evidenceDetail: {
+    names: { orcid: { credit: null, given: "Ada", family: "Example", other: [] } },
     sources: ["orcid_name"],
     nameOnly: true,
     rpmRejected: 0,
@@ -70,5 +78,39 @@ describe("the Weill Cornell line band", () => {
   });
   it("a verified email stays email_verified", () => {
     expect(rowBand(row({ emailVerified: true }), ON)).toBe("email_verified");
+  });
+});
+
+describe("the unique-name band", () => {
+  const UNIQUE = { uniqueNameBand: true, nameOnlyCap: true };
+  const line = { weillLine: { dates: false } };
+  it("a Weill Cornell line and a name count of 1 make a clean pair Strong", () => {
+    expect(rowBand(row({}, { ...line, nameCount: 1 }), UNIQUE)).toBe("strong");
+    expect(rowBand(row({}, { ...line, nameCount: 2 }), UNIQUE)).toBe("weak");
+    expect(rowBand(row({}, line), UNIQUE)).toBe("weak");
+    expect(rowBand(row({}, { weillLine: undefined, nameCount: 1 }), UNIQUE)).toBe("weak");
+    expect(rowBand(row({}, { ...line, nameCount: 1 }), { nameOnlyCap: true })).toBe("weak");
+  });
+  it("not with a name that disagrees, a competitor or a ReCiter rejection", () => {
+    const d = { ...line, nameCount: 1 };
+    expect(isUniqueNameStrong(row({ nameAgrees: false }, d))).toBe(false);
+    expect(isUniqueNameStrong(row({ competitor: true }, d))).toBe(false);
+    expect(isUniqueNameStrong(row({}, { ...d, rpmRejected: 2 }))).toBe(false);
+    expect(rowBand(row({ emailVerified: true }, d), UNIQUE)).toBe("email_verified");
+  });
+  it("wantsNameCount: only pairs the rule could move, with a name to ask with", () => {
+    const r = (band: string, over = {}, detail: object = line) =>
+      ({ ...row(over, detail), band }) as Parameters<typeof wantsNameCount>[0];
+    expect(wantsNameCount(r("weak"))).toBe(true);
+    expect(wantsNameCount(r("strong"))).toBe(false);
+    expect(wantsNameCount(r("weak", { competitor: true }))).toBe(false);
+    expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(false);
+    expect(
+      wantsNameCount(r("weak", {}, { ...line, names: { orcid: { given: "Ada", family: null } } })),
+    ).toBe(false);
+  });
+  it("uniqueNameShift counts the moves whatever the flag", () => {
+    const rows = [row({}, { ...line, nameCount: 1 }), row({}, { ...line, nameCount: 5 })];
+    expect(uniqueNameShift(rows as never, { nameOnlyCap: true })).toEqual({ "weak->strong": 1 });
   });
 });
