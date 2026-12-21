@@ -137,6 +137,7 @@ import {
 import {
   fetchRecord,
   initOrcidAuth,
+  nameCount,
   OrcidDeprecatedError,
   OrcidHttpError,
 } from "@/etl/orcid-registry/orcid-api";
@@ -512,6 +513,8 @@ export type BandFlags = {
   titleSignal?: boolean;
   /** `ORCID_WEILL_LINE_BAND` */
   weillLineBand?: boolean;
+  /** `ORCID_UNIQUE_NAME_BAND` */
+  uniqueNameBand?: boolean;
 };
 
 type BandRow = Pick<
@@ -556,9 +559,42 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
   const lifted = terms.rpmContested
     ? band
     : affiliationManagerBand(band, r, r.evidenceDetail.sources);
-  return flags.weillLineBand === true && lifted !== "email_verified" && isWeillLineStrong(r)
+  if (lifted === "email_verified") return lifted;
+  return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
+    (flags.uniqueNameBand === true && isUniqueNameStrong(r))
     ? "strong"
     : lifted;
+}
+
+/** The record lists a Weill Cornell line and no other ORCID record carries its
+ *  exact given + family name (`nameCount` 1); the names agree, nobody competes,
+ *  and ReCiter rejected none of the iD's papers. Needs no dates and no shared
+ *  paper. Strong whatever the name-only cap says. On prod's decided pairs,
+ *  2026-12-21: 87 right, 0 wrong, 117 open. Pure. */
+export function isUniqueNameStrong(
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail">,
+): boolean {
+  const d = r.evidenceDetail;
+  return (
+    d.weillLine !== undefined &&
+    d.nameCount === 1 &&
+    r.nameAgrees &&
+    !r.competitor &&
+    (d.rpmRejected ?? 0) === 0
+  );
+}
+
+/** The pairs worth a name count: everything `isUniqueNameStrong` asks but the count,
+ *  a given and a family name to ask with, and a band the rule could raise. Pure. */
+export function wantsNameCount(r: Pick<EvidenceRow, keyof BandRow | "band">): boolean {
+  const n = r.evidenceDetail.names.orcid;
+  return (
+    r.band !== "strong" &&
+    r.band !== "email_verified" &&
+    !!n.given?.trim() &&
+    !!n.family?.trim() &&
+    isUniqueNameStrong({ ...r, evidenceDetail: { ...r.evidenceDetail, nameCount: 1 } })
+  );
 }
 
 /** The record lists a Weill Cornell line (not plain "Cornell") whose start or end
@@ -654,6 +690,8 @@ export function assembleEvidence(args: {
   titleSignal?: boolean;
   /** `ORCID_WEILL_LINE_BAND`. Absent = false: `weillLine` is stored, the band ignores it. */
   weillLineBand?: boolean;
+  /** `ORCID_UNIQUE_NAME_BAND`. No effect here: `nameCount` is looked up after assembly. */
+  uniqueNameBand?: boolean;
   /** cwid → the scholar's appointment years, for `weillLine`. Absent = none known. */
   stints?: ReadonlyMap<string, readonly AppointmentYears[]>;
   /** The year a current appointment is taken to end in. Absent = this year. */
@@ -1189,6 +1227,20 @@ export function titleSignalShift(
     { ...flags, nameOnlyCap: true, titleSignal: false },
     { ...flags, nameOnlyCap: true, titleSignal: true },
   );
+}
+
+/** `ORCID_UNIQUE_NAME_BAND`: exactly "on" rates a clean pair with a Weill Cornell
+ *  line and a name no other ORCID record carries Strong. */
+export function isUniqueNameBandEnabled(): boolean {
+  return process.env.ORCID_UNIQUE_NAME_BAND === "on";
+}
+
+/** Rows whose band the unique-name rule would change, as `nameOnlyCapShift`. Pure. */
+export function uniqueNameShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(rows, { ...flags, uniqueNameBand: false }, { ...flags, uniqueNameBand: true });
 }
 
 /** Rows whose band the Weill Cornell line rule would change, as `nameOnlyCapShift`. Pure. */
@@ -1846,6 +1898,7 @@ async function main(): Promise<number> {
     rpmRejectedContests: isRpmRejectedContestsEnabled(),
     titleSignal: isTitleSignalEnabled(),
     weillLineBand: isWeillLineBandEnabled(),
+    uniqueNameBand: isUniqueNameBandEnabled(),
   };
   const scored = assembleEvidence({
     pairs,
@@ -1868,6 +1921,20 @@ async function main(): Promise<number> {
     scoreOnFile,
     onFileOnly,
   });
+  // Name counts for the pairs the unique-name rule could move, one ORCID search each,
+  // flag on or off so the run can log the moves. A failed look-up leaves no count
+  // and so no lift.
+  // ponytail: asked again every run; keep the counts in a table if this step gets slow.
+  let nameCountFailed = 0;
+  for (const r of scored.filter(wantsNameCount)) {
+    const n = r.evidenceDetail.names.orcid;
+    try {
+      r.evidenceDetail.nameCount = await nameCount(n.given!, n.family!);
+      r.band = rowBand(r, flags);
+    } catch {
+      nameCountFailed++;
+    }
+  }
   const statusTotals: Record<string, number> = {};
   for (const r of scored) {
     if (r.onFile) continue;
@@ -1941,6 +2008,9 @@ async function main(): Promise<number> {
   );
   console.log(
     `Weill Cornell line rule ${flags.weillLineBand ? "ON" : "off (ORCID_WEILL_LINE_BAND)"}: ${rows.filter((r) => r.evidenceDetail.weillLine).length} rows with a Weill Cornell line (${rows.filter((r) => r.evidenceDetail.weillLine?.dates).length} with our dates); band moves it makes: ${JSON.stringify(weillLineShift(rows, flags))}`,
+  );
+  console.log(
+    `unique-name rule ${flags.uniqueNameBand ? "ON" : "off (ORCID_UNIQUE_NAME_BAND)"}: ${rows.filter((r) => r.evidenceDetail.nameCount !== undefined).length} rows with a name count (${rows.filter((r) => r.evidenceDetail.nameCount === 1).length} unique; ${nameCountFailed} look-ups failed, on-file rows included); band moves it makes: ${JSON.stringify(uniqueNameShift(rows, flags))}`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 

@@ -454,6 +454,10 @@ export type OrcidEvidenceDetail = {
    *  or end year is within one of an appointment of ours. Absent when it lists
    *  none, and on rows an earlier run wrote. */
   weillLine?: { dates: boolean };
+  /** ORCID records with the record's exact given + family name, itself included
+   *  (`nameCount`); 1 = unique. Looked up only for pairs the unique-name rule could
+   *  move. Absent when not looked up or the look-up failed. */
+  nameCount?: number;
   /** The row is the look-up's first look, written by "Send to the queue" and not
    *  yet scored: no Identity institutions, bylines, same-surname scholars or
    *  ReCiter statuses. The weekly run's row replaces it and has no such key. */

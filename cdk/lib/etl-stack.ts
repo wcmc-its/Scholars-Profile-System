@@ -1179,6 +1179,13 @@ export class EtlStack extends Stack {
       // prod's decided pairs 2026-12-21: 251 right, 2 wrong, 90 open. Off in both envs
       // until a staging run's logged moves are reviewed.
       ORCID_WEILL_LINE_BAND: env === "prod" ? "off" : "off",
+      // A record with a Weill Cornell line whose exact given + family name no other
+      // ORCID record carries is Strong when the names agree, nobody competes and
+      // ReCiter rejected none of its papers. No dates or shared paper needed. The run
+      // asks ORCID for the name count of each pair the rule could move, flag on or off.
+      // On prod's decided pairs 2026-12-21: 87 right, 0 wrong, 117 open. Off in both
+      // envs until a staging run's logged moves are reviewed.
+      ORCID_UNIQUE_NAME_BAND: env === "prod" ? "off" : "off",
       // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
       // on file (same facts and band as a candidate) only when this is exactly "on",
       // writing those rows with on_file = true. Every reader of open candidates
