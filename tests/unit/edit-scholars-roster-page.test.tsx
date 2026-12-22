@@ -501,7 +501,7 @@ describe("ProfilesRoster — row name links to the editor", () => {
     expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("Johnson College of Business");
     cleanup();
     await renderRoster({ facets, entries: [{ ...ROW, collegeCode: "LIBR" }] });
-    expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("LIBR");
+    expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("Other Cornell units");
   });
 
   it("no iD: 'None on file'; under an ORCID filter the name opens Identifiers & profiles and paging keeps the filter", async () => {

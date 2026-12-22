@@ -79,7 +79,6 @@ import {
   utcToday,
 } from "@/lib/edit/person-filter";
 import {
-  CORNELL_COLLEGES,
   collegeCodesFor,
   cornellCollegeName,
   foldCollege,
@@ -87,6 +86,8 @@ import {
   ITHACA_INSTITUTION_CODE,
   NO_COLLEGE,
   NO_COLLEGE_LABEL,
+  OTHER_CORNELL_UNITS,
+  OTHER_CORNELL_UNITS_LABEL,
 } from "@/lib/institutions";
 
 /** The Prisma surface this loader reads — a `db.read` client satisfies it. */
@@ -1374,7 +1375,7 @@ export type DataQualityFacets = {
   institutions: DataQualityFacetOption[];
   /** Cornell colleges on Cornell Ithaca rows (value `college:CODE`, label
    *  `cornellCollegeName`; Dyson and the Hotel School under SC Johnson), largest
-   *  first, then `college:NONE`. A page offers these only where it
+   *  first, then `college:OTHER` (offices) and `college:NONE`. A page offers these only where it
    *  admits those rows (`asksForIthaca`). */
   colleges?: DataQualityFacetOption[];
   /** Rank (value = `RankFilter`), highest first, zero-count ranks dropped. */
@@ -1638,18 +1639,20 @@ export async function loadDataQualityFacets(
     count: rankCounts[i],
   })).filter((r, i) => rankExists[i] > 0 || selRanks.includes(r.value));
 
-  // Colleges only (Dyson and the Hotel School under SC Johnson), then the people
-  // with none. Offices (library, research division) are not colleges: not offered.
+  // Colleges (Dyson and the Hotel School under SC Johnson), then the offices together
+  // (library, research division), then the people with none.
   const collegeCounts = new Map<string, number>();
   for (const r of collegeAgg) {
     const code = r.collegeCode === null ? NO_COLLEGE : foldCollege(r.collegeCode);
-    if (code !== NO_COLLEGE && !(code in CORNELL_COLLEGES)) continue;
     collegeCounts.set(code, (collegeCounts.get(code) ?? 0) + r._count._all);
   }
   const colleges: DataQualityFacetOption[] = [...collegeCounts]
-    .filter(([code]) => code !== NO_COLLEGE)
+    .filter(([code]) => code !== NO_COLLEGE && code !== OTHER_CORNELL_UNITS)
     .map(([code, count]) => ({ value: `college:${code}`, label: cornellCollegeName(code), count }))
     .sort(byCountDesc);
+  const other = collegeCounts.get(OTHER_CORNELL_UNITS);
+  if (other)
+    colleges.push({ value: `college:${OTHER_CORNELL_UNITS}`, label: OTHER_CORNELL_UNITS_LABEL, count: other });
   const none = collegeCounts.get(NO_COLLEGE);
   if (none) colleges.push({ value: `college:${NO_COLLEGE}`, label: NO_COLLEGE_LABEL, count: none });
 

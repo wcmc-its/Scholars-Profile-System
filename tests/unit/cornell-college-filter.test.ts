@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { asksForIthaca, loadDataQualityFacets } from "@/lib/api/data-quality";
-import { collegeCodesFor } from "@/lib/institutions";
+import { collegeCodesFor, cornellCollegeName, foldCollege, isGrantableCollege } from "@/lib/institutions";
 import { orcidCoverageHrefFromQueue, unitInScope } from "@/lib/edit/orcid-coverage";
 import { parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { personFilterSql, personFilterWhere } from "@/lib/edit/person-filter";
@@ -32,6 +32,23 @@ describe("college units in the shared filter", () => {
       "AND (s.college_code IN (?,?,?,?) OR (s.campus = 'ithaca' AND s.college_code IS NULL))",
     );
     expect(sql.values).toEqual(["JCB", "GM", "AEM", "SHA"]);
+  });
+
+  it("Other Cornell units is every code that is not a college, never the people with none", () => {
+    const colleges = ["CALS", "CAS", "EN", "CVM", "CHE", "ILR", "AAP", "BCIS", "JCB", "SHA", "AEM", "BPP", "LAW", "TECH", "GM"];
+    expect(personFilterWhere({ types: [], unitValues: ["college:OTHER"] }, []).unit).toEqual({
+      OR: [{ campus: "ithaca", collegeCode: { notIn: colleges } }],
+    });
+    const sql = personFilterSql({ types: [], unitValues: ["college:OTHER"] }, { scholar: "s" });
+    expect(sql.sql.replace(/\s+/g, " ").trim()).toBe(
+      `AND ((s.campus = 'ithaca' AND s.college_code NOT IN (${colleges.map(() => "?").join(",")})))`,
+    );
+    expect(sql.values).toEqual(colleges);
+    // The in-memory fold agrees with both: each college code stays, an office does not.
+    expect(colleges.map(foldCollege)).not.toContain("OTHER");
+    expect(["LIBR", "RSRCH", "SCLCL"].map(foldCollege)).toEqual(["OTHER", "OTHER", "OTHER"]);
+    expect(cornellCollegeName("OTHER")).toBe("Other Cornell units");
+    expect(isGrantableCollege("OTHER")).toBe(false);
   });
 
   it("a college ORs with departments, as the other units do", () => {
@@ -81,7 +98,7 @@ describe("college units in the shared filter", () => {
 });
 
 describe("loadDataQualityFacets colleges", () => {
-  it("colleges only, Dyson and the Hotel School under SC Johnson, then No college on file", async () => {
+  it("colleges, Dyson and the Hotel School under SC Johnson, then Other Cornell units, then No college on file", async () => {
     const groupBy = vi.fn(async (args: { by: string[] }) =>
       args.by[0] === "collegeCode"
         ? [
@@ -91,6 +108,7 @@ describe("loadDataQualityFacets colleges", () => {
             { collegeCode: "GM", _count: { _all: 6 } },
             { collegeCode: "CVM", _count: { _all: 10 } },
             { collegeCode: "LIBR", _count: { _all: 7 } },
+            { collegeCode: "RSRCH", _count: { _all: 20 } },
             { collegeCode: null, _count: { _all: 2 } },
           ]
         : [],
@@ -107,6 +125,7 @@ describe("loadDataQualityFacets colleges", () => {
     expect(f.colleges).toEqual([
       { value: "college:JCB", label: "Johnson College of Business", count: 18 },
       { value: "college:CVM", label: "College of Veterinary Medicine", count: 10 },
+      { value: "college:OTHER", label: "Other Cornell units", count: 27 },
       { value: "college:NONE", label: "No college on file", count: 2 },
     ]);
   });
