@@ -7,7 +7,8 @@
 import { CloudWatchClient, PutMetricDataCommand } from "@aws-sdk/client-cloudwatch";
 import { ScanCommand } from "@aws-sdk/lib-dynamodb";
 
-import { buildOpportunityWrites, type GrantRecordInput } from "./grant-opportunity-mapper";
+import { buildOpportunityWrites, opportunityIdOf, type GrantRecordInput } from "./grant-opportunity-mapper";
+import { replaceFloor } from "./projection-replace";
 
 /**
  * Minimal DocumentClient surface this block needs. `send` takes `any` (not
@@ -21,13 +22,20 @@ export type ScanClient = {
 
 /** Minimal Prisma writer surface this block needs (`any` arg for assignability). */
 export type OpportunityWriter = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  opportunity: { upsert: (args: any) => Promise<unknown> };
+  opportunity: {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    upsert: (args: any) => Promise<unknown>;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    findMany: (args: any) => Promise<{ opportunityId: string; title: string }[]>;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    deleteMany: (args: any) => Promise<{ count: number }>;
+  };
 };
 
 export type ProjectGrantResult = {
   scanned: number;
   upserted: number;
+  removed: number;
   skipped: { nonResearch: number; missingFields: number };
 };
 
@@ -35,7 +43,9 @@ const UPSERT_BATCH = 100;
 
 /**
  * Scan every `GRANT#` item, map it, and upsert into `opportunity` keyed on
- * `opportunityId` (idempotent). `now` stamps `lastRefreshedAt`. Returns counts.
+ * `opportunityId` (idempotent). `now` stamps `lastRefreshedAt`. Then remove rows
+ * whose GRANT# item is gone, so a grant deleted upstream does not stay open here.
+ * Returns counts.
  */
 export async function projectGrantOpportunities(
   ddb: ScanClient,
@@ -121,7 +131,39 @@ export async function projectGrantOpportunities(
   }
   log(`opportunity upserts complete: ${upserted} rows.`);
 
-  return { scanned: items.length, upserted, skipped };
+  const removed = await removeDroppedOpportunities(items, writer, log);
+  return { scanned: items.length, upserted, removed, skipped };
+}
+
+/**
+ * Delete `opportunity` rows the scan did not return. A scan below the
+ * guardedReplace floor removes nothing. An item the mapper skipped still counts
+ * as present. Suppressed rows stay: they are hidden already, and deleting one
+ * would lose the suppression if the grant came back.
+ */
+async function removeDroppedOpportunities(
+  items: readonly GrantRecordInput[],
+  writer: OpportunityWriter,
+  log: (msg: string) => void,
+): Promise<number> {
+  const held = await writer.opportunity.findMany({
+    where: { suppressedAt: null },
+    select: { opportunityId: true, title: true },
+  });
+  const floor = replaceFloor(held.length);
+  if (items.length < floor) {
+    log(`opportunity removal SKIPPED: scan returned ${items.length}, below floor ${floor} (live ${held.length}).`);
+    return 0;
+  }
+  const present = new Set(items.map((it) => opportunityIdOf(it)));
+  const dropped = held.filter((r) => !present.has(r.opportunityId));
+  for (const r of dropped) log(`opportunity removed, no GRANT# item: ${r.opportunityId} "${r.title}"`);
+  if (dropped.length === 0) return 0;
+  const { count } = await writer.opportunity.deleteMany({
+    where: { opportunityId: { in: dropped.map((r) => r.opportunityId) }, suppressedAt: null },
+  });
+  log(`opportunity removals complete: ${count} rows.`);
+  return count;
 }
 
 /** Minimal Prisma reader surface the freshness metric needs (`any` arg for assignability). */

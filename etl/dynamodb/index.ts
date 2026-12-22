@@ -1041,7 +1041,8 @@ async function main() {
     // ===================================================================
     // ReciterAI's pipeline_grants engine emits one GRANT# item per funding
     // OPPORTUNITY (not an awarded grant). Project them into the `opportunity`
-    // table (idempotent upsert keyed on opportunity_id); the
+    // table (idempotent upsert keyed on opportunity_id, then a guarded removal
+    // of rows whose GRANT# item is gone); the
     // `scholars-opportunities` OpenSearch index is rebuilt from these rows by
     // the search-index step. Pure map + paged scan live in
     // ./grant-opportunity-etl.ts + ./grant-opportunity-mapper.ts.
