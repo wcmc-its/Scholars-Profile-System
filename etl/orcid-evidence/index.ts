@@ -515,6 +515,8 @@ export type BandFlags = {
   weillLineBand?: boolean;
   /** `ORCID_UNIQUE_NAME_BAND` */
   uniqueNameBand?: boolean;
+  /** `ORCID_UNIQUE_NAME_CORNELL`: the unique-name rule also takes any Cornell line. */
+  uniqueNameCornell?: boolean;
 };
 
 type BandRow = Pick<
@@ -561,7 +563,7 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
     : affiliationManagerBand(band, r, r.evidenceDetail.sources);
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
-    (flags.uniqueNameBand === true && isUniqueNameStrong(r))
+    (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameCornell === true))
     ? "strong"
     : lifted;
 }
@@ -570,13 +572,16 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
  *  exact given + family name (`nameCount` 1); the names agree, nobody competes,
  *  and ReCiter rejected none of the iD's papers. Needs no dates and no shared
  *  paper. Strong whatever the name-only cap says. On prod's decided pairs,
- *  2026-12-21: 87 right, 0 wrong, 117 open. Pure. */
+ *  2026-12-21: 87 right, 0 wrong, 117 open. With `anyCornell`, any Cornell line
+ *  or public cornell.edu email (`instMatch`) stands in for the Weill Cornell
+ *  line: Ithaca, Cornell Tech, the Johnson school. Pure. */
 export function isUniqueNameStrong(
-  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail">,
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail" | "instMatch">,
+  anyCornell = false,
 ): boolean {
   const d = r.evidenceDetail;
   return (
-    d.weillLine !== undefined &&
+    (d.weillLine !== undefined || (anyCornell && r.instMatch)) &&
     d.nameCount === 1 &&
     r.nameAgrees &&
     !r.competitor &&
@@ -584,8 +589,9 @@ export function isUniqueNameStrong(
   );
 }
 
-/** The pairs worth a name count: everything `isUniqueNameStrong` asks but the count,
- *  a given and a family name to ask with, and a band the rule could raise. Pure. */
+/** The pairs worth a name count: everything `isUniqueNameStrong` asks but the count
+ *  (any Cornell line, so the run can log the wider rule's moves with its flag
+ *  off), a given and a family name to ask with, and a band the rule could raise. Pure. */
 export function wantsNameCount(r: Pick<EvidenceRow, keyof BandRow | "band">): boolean {
   const n = r.evidenceDetail.names.orcid;
   return (
@@ -593,7 +599,7 @@ export function wantsNameCount(r: Pick<EvidenceRow, keyof BandRow | "band">): bo
     r.band !== "email_verified" &&
     !!n.given?.trim() &&
     !!n.family?.trim() &&
-    isUniqueNameStrong({ ...r, evidenceDetail: { ...r.evidenceDetail, nameCount: 1 } })
+    isUniqueNameStrong({ ...r, evidenceDetail: { ...r.evidenceDetail, nameCount: 1 } }, true)
   );
 }
 
@@ -1233,6 +1239,12 @@ export function titleSignalShift(
  *  line and a name no other ORCID record carries Strong. */
 export function isUniqueNameBandEnabled(): boolean {
   return process.env.ORCID_UNIQUE_NAME_BAND === "on";
+}
+
+/** `ORCID_UNIQUE_NAME_CORNELL`: exactly "on" lets the unique-name rule take any
+ *  Cornell line, not only a Weill Cornell one. No effect unless that rule is on. */
+export function isUniqueNameCornellEnabled(): boolean {
+  return process.env.ORCID_UNIQUE_NAME_CORNELL === "on";
 }
 
 /** Rows whose band the unique-name rule would change, as `nameOnlyCapShift`. Pure. */
@@ -1899,6 +1911,7 @@ async function main(): Promise<number> {
     titleSignal: isTitleSignalEnabled(),
     weillLineBand: isWeillLineBandEnabled(),
     uniqueNameBand: isUniqueNameBandEnabled(),
+    uniqueNameCornell: isUniqueNameCornellEnabled(),
   };
   const scored = assembleEvidence({
     pairs,
@@ -2011,6 +2024,9 @@ async function main(): Promise<number> {
   );
   console.log(
     `unique-name rule ${flags.uniqueNameBand ? "ON" : "off (ORCID_UNIQUE_NAME_BAND)"}: ${rows.filter((r) => r.evidenceDetail.nameCount !== undefined).length} rows with a name count (${rows.filter((r) => r.evidenceDetail.nameCount === 1).length} unique; ${nameCountFailed} look-ups failed, on-file rows included); band moves it makes: ${JSON.stringify(uniqueNameShift(rows, flags))}`,
+  );
+  console.log(
+    `unique-name rule, any Cornell line ${flags.uniqueNameCornell ? "ON" : "off (ORCID_UNIQUE_NAME_CORNELL)"}; band moves it adds with the unique-name rule on: ${JSON.stringify(bandMoves(rows, { ...flags, uniqueNameBand: true, uniqueNameCornell: false }, { ...flags, uniqueNameBand: true, uniqueNameCornell: true }))}`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 

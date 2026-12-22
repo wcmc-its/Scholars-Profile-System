@@ -98,13 +98,25 @@ describe("the unique-name band", () => {
     expect(isUniqueNameStrong(row({}, { ...d, rpmRejected: 2 }))).toBe(false);
     expect(rowBand(row({ emailVerified: true }, d), UNIQUE)).toBe("email_verified");
   });
+  it("any Cornell line counts only with the Cornell flag on", () => {
+    const plain = { weillLine: undefined, nameCount: 1 };
+    const CORNELL = { ...UNIQUE, uniqueNameCornell: true };
+    expect(rowBand(row({}, plain), CORNELL)).toBe("strong");
+    expect(rowBand(row({}, plain), UNIQUE)).toBe("weak");
+    expect(rowBand(row({ instMatch: false }, plain), CORNELL)).toBe("weak");
+    expect(rowBand(row({}, { ...plain, nameCount: 2 }), CORNELL)).toBe("weak");
+    expect(rowBand(row({ competitor: true }, plain), CORNELL)).not.toBe("strong");
+    expect(rowBand(row({}, plain), { uniqueNameCornell: true, nameOnlyCap: true })).toBe("weak");
+  });
   it("wantsNameCount: only pairs the rule could move, with a name to ask with", () => {
     const r = (band: string, over = {}, detail: object = line) =>
       ({ ...row(over, detail), band }) as Parameters<typeof wantsNameCount>[0];
     expect(wantsNameCount(r("weak"))).toBe(true);
     expect(wantsNameCount(r("strong"))).toBe(false);
     expect(wantsNameCount(r("weak", { competitor: true }))).toBe(false);
-    expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(false);
+    // Any Cornell line gets a count, so the run can log the wider rule's moves.
+    expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(true);
+    expect(wantsNameCount(r("weak", { instMatch: false }, { weillLine: undefined }))).toBe(false);
     expect(
       wantsNameCount(r("weak", {}, { ...line, names: { orcid: { given: "Ada", family: null } } })),
     ).toBe(false);
