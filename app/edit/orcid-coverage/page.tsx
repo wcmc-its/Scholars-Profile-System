@@ -1177,18 +1177,26 @@ export default async function EditOrcidCoveragePage({
           <p className="m-0 font-semibold" data-testid="orcid-coverage-scope">
             {onScreen}
           </p>
-          {coverage?.data.leftOut && coverage.data.leftOut.length > 0 ? (
+          {coverage && ((coverage.data.leftOut?.length ?? 0) > 0 || coverage.data.neverCounted) ? (
             <p
               className="text-muted-foreground m-0 text-[13.5px]"
               data-testid="orcid-coverage-left-out"
             >
-              Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
-              <Link
-                href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
-                className={linkClass}
-              >
-                Include them
-              </Link>
+              {coverage.data.leftOut && coverage.data.leftOut.length > 0 ? (
+                <>
+                  Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
+                  <Link
+                    href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
+                    className={linkClass}
+                  >
+                    Include them
+                  </Link>
+                  {coverage.data.neverCounted ? "." : null}
+                </>
+              ) : null}
+              {coverage.data.neverCounted
+                ? ` Cornell Ithaca graduate students (${coverage.data.neverCounted.toLocaleString()}) are never counted here.`
+                : null}
             </p>
           ) : null}
           {scope.all ? null : (

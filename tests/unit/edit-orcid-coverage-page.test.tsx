@@ -282,6 +282,22 @@ describe("/edit/orcid-coverage", () => {
     expect(h.mockReplace).toHaveBeenLastCalledWith("/edit/orcid-coverage?nih=all", { scroll: false });
   });
 
+  it("says Cornell Ithaca graduate students are never counted, with or without the default's line", async () => {
+    lensLoad(PEOPLE, DEPT_LENS, {
+      leftOut: [{ label: "Cornell Ithaca emeritus", people: 824 }],
+      neverCounted: 4051,
+    });
+    const note = async () => (await open()).getByTestId("orcid-coverage-left-out").textContent;
+    expect(await note()).toBe(
+      "Not counted: 824 Cornell Ithaca emeritus. Include them. Cornell Ithaca graduate students (4,051) are never counted here.",
+    );
+    cleanup();
+    lensLoad(PEOPLE, DEPT_LENS, { leftOut: [], neverCounted: 4051 });
+    expect((await note())!.trim()).toBe(
+      "Cornell Ithaca graduate students (4,051) are never counted here.",
+    );
+  });
+
   it("start with these: name, CWID, reason, one next step; then the rest in Profiles", async () => {
     h.mockStart.mockResolvedValue([
       { cwid: "abc0002", name: "Example Person", roleCategory: "full_time_faculty", home: "Div X", year: null, urgent: true, review: false, tier: "none", sources: 0, accepted: 0 },
