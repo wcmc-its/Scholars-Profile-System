@@ -19110,7 +19110,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                       {
                         "Ref": "AWS::Partition",
                       },
-                      ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/orcid-api:ORCID_CONNECT_CLIENT_ID::",
+                      ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/orcid-api:ORCID_PUBLIC_CLIENT_ID::",
                     ],
                   ],
                 },
@@ -19125,7 +19125,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                       {
                         "Ref": "AWS::Partition",
                       },
-                      ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/orcid-api:ORCID_CONNECT_CLIENT_SECRET::",
+                      ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/orcid-api:ORCID_PUBLIC_CLIENT_SECRET::",
                     ],
                   ],
                 },
