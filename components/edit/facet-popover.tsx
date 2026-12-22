@@ -18,12 +18,17 @@ import { cn } from "@/lib/utils";
 export type FacetDef = {
   key: string;
   label: string;
-  options: DataQualityFacetOption[];
+  /** `note`: a second line; `heading`: a line above the option, starting a group. */
+  options: (DataQualityFacetOption & { note?: string; heading?: string })[];
   single?: boolean;
   search?: string;
   scope: string;
   /** Long option names (Cornell colleges): a wider list (Paul, 12-18). */
   wide?: boolean;
+  /** The button's text, in place of the one selected value or "N selected". */
+  summary?: string;
+  /** A control under the options. */
+  extra?: React.ReactNode;
 };
 
 export function FacetPopover({
@@ -49,8 +54,9 @@ export function FacetPopover({
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState("");
   const active = selected.length > 0;
-  const value: React.ReactNode =
-    selected.length === 0
+  const value: React.ReactNode = def.summary
+    ? def.summary
+    : selected.length === 0
       ? ""
       : selected.length === 1
         ? valueLabel(selected[0])
@@ -77,7 +83,16 @@ export function FacetPopover({
         <span className={active ? "text-muted-foreground" : undefined}>
           {value ? `${def.label}:` : def.label}
         </span>
-        {value ? <span className="max-w-[16rem] truncate font-semibold">{value}</span> : null}
+        {value ? (
+          <span
+            className={cn(
+              "truncate font-semibold",
+              def.summary ? "max-w-[min(20rem,calc(100vw-9rem))]" : "max-w-[16rem]",
+            )}
+          >
+            {value}
+          </span>
+        ) : null}
         <ChevronDown className="size-3.5" strokeWidth={2.4} aria-hidden />
       </PopoverTrigger>
       <PopoverContent
@@ -106,7 +121,7 @@ export function FacetPopover({
         >
           {options.map((o) => {
             const checked = on(o.value);
-            return (
+            const option = (
               <button
                 key={o.value}
                 type="button"
@@ -137,6 +152,9 @@ export function FacetPopover({
                 </span>
                 <span className="min-w-0 flex-1 leading-[1.35] text-pretty">
                   {renderLabel ? renderLabel(o) : o.label}
+                  {o.note ? (
+                    <span className="text-muted-foreground block text-[12.5px]">{o.note}</span>
+                  ) : null}
                 </span>
                 {o.count >= 0 ? (
                   <span className="text-muted-foreground flex-none text-[13px] tabular-nums">
@@ -145,11 +163,22 @@ export function FacetPopover({
                 ) : null}
               </button>
             );
+            return o.heading ? (
+              <React.Fragment key={o.value}>
+                <div className="border-apollo-border text-muted-foreground mt-1 border-t px-3 pt-2.5 pb-0.5 text-[12.5px] font-semibold">
+                  {o.heading}
+                </div>
+                {option}
+              </React.Fragment>
+            ) : (
+              option
+            );
           })}
           {options.length === 0 ? (
             <div className="text-muted-foreground px-3 py-2.5 text-[13px]">No matches</div>
           ) : null}
         </div>
+        {def.extra}
         <div className="border-apollo-border text-muted-foreground flex items-center gap-2 border-t px-3 py-2 text-[12.5px]">
           <span className="flex-1 leading-snug text-pretty">{def.scope}</span>
           {active ? (

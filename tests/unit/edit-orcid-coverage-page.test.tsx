@@ -71,6 +71,7 @@ import EditOrcidCoveragePage from "@/app/edit/orcid-coverage/page";
 import {
   buildOrcidCoverage,
   parseOrcidCoverageParams,
+  pct,
   type OrcidLensInput,
   type ScholarRow,
 } from "@/lib/edit/orcid-coverage";
@@ -172,6 +173,8 @@ const links = (el: Element) =>
   [...el.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
 /** The loader's lens, table rows and options on its last call. */
 const asked = () => h.mockLoad.mock.lastCall!.slice(3);
+/** `pct` of nobody. */
+const pct0 = pct(0, 0);
 const NO_UNIT = "students=1&visibility=visible";
 
 describe("/edit/orcid-coverage", () => {
@@ -204,7 +207,7 @@ describe("/edit/orcid-coverage", () => {
     vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
     const page = await open();
     expect(page.getByTestId("orcid-coverage-scope").textContent).toBe(
-      "Everyone at Weill Cornell Medicine, current people only.",
+      "Everyone at Weill Cornell Medicine.",
     );
     expect(page.queryByTestId("orcid-coverage-access")).toBeNull();
     const tile = (k: string) => page.getByTestId(`orcid-coverage-${k}`);
@@ -546,7 +549,7 @@ describe("/edit/orcid-coverage — units on screen", () => {
       "That unit is not one you administer, so this shows your own units.",
     );
     expect(other.getByTestId("orcid-coverage-scope").textContent).toBe(
-      "Everyone in Dept A and Center Q, current people only.",
+      "Everyone in Dept A and Center Q.",
     );
     expect(other.getByTestId("orcid-coverage-access").textContent).toBe(
       "This page shows only the units you administer.",
@@ -703,10 +706,11 @@ describe("/edit/orcid-coverage — units on screen", () => {
   });
 });
 
-describe("/edit/orcid-coverage — Status: people who left since 2020 (Paul, 12-18)", () => {
+describe("/edit/orcid-coverage — Status (Paul, 2026-12-22)", () => {
   const leaver = (cwid: string, over: object = {}) => ({
     cwid,
     type: "full_time_faculty",
+    year: 2023,
     deptCode: "AA1",
     divCode: null,
     deptName: "Dept A",
@@ -715,58 +719,245 @@ describe("/edit/orcid-coverage — Status: people who left since 2020 (Paul, 12-
     review: false,
     ...over,
   });
-  it("off by default: nothing read, no band, no extra columns", async () => {
+  const LEFT = [
+    leaver("x1", { orcid: true }),
+    leaver("x2", { review: true }),
+    leaver("x3", { type: "postdoc", deptCode: "BB1", deptName: "Dept B", year: 2021 }),
+    leaver("x4", { type: "doctoral_student", deptCode: null, deptName: null, orcid: true }),
+    leaver("x5", { type: "affiliated_faculty" }),
+  ];
+  const option = (t: string) =>
+    [...document.body.querySelectorAll('[role="checkbox"]')].find((o) => o.textContent?.includes(t));
+  const EVERY = ["current", "alumni", "faculty", "postdocs", "staff"];
+
+  it("default: current people only, no status table, no extra columns; the list has counts", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
     const page = await open();
-    expect(h.mockLeft).not.toHaveBeenCalled();
-    expect(page.queryByTestId("orcid-coverage-left")).toBeNull();
-    expect(page.queryByTestId("orcid-coverage-by-role-left-note")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-status-line").textContent).toBe(
+      "Current people: 2 iDs on file.",
+    );
+    expect(page.queryByTestId("orcid-coverage-by-status")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-by-dept-left-note")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-left-out")).toBeNull();
+    const button = page.getByTestId("orcid-coverage-filter-status");
+    expect(button.textContent).toBe("Status:Current");
+    fireEvent.click(button);
+    expect([...document.body.querySelectorAll('[role="checkbox"]')].map((o) => o.textContent)).toEqual([
+      "Current4",
+      "AlumniPhD and MD graduates1",
+      "Former facultyFull-time and part-time2",
+      "Former postdocs and fellows1",
+      "Former academic staffThe “Non-faculty academic” person type0",
+    ]);
   });
-  it("left=1: a band apart from the numbers, two columns per table, the percentages unchanged", async () => {
+
+  it("every group: a rate each, a total without one, the figures at the top unchanged", async () => {
     vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
-    h.mockLeft.mockResolvedValue([
-      leaver("x1", { orcid: true }),
-      leaver("x2", { review: true }),
-      leaver("x3", { type: "postdoc", deptCode: "BB1", deptName: "Dept B" }),
-    ]);
-    const page = await open({ left: "1" });
+    h.mockLeft.mockResolvedValue(LEFT);
+    const page = await open({ status: EVERY });
     expect(page.getByTestId("orcid-coverage-have").textContent).toBe("50.0%Have an iD2 of 4 people");
-    const band = page.getByTestId("orcid-coverage-left");
-    expect(band.textContent).toContain("People who left since 2020: not in the percentages above");
-    expect(band.textContent).toContain("3left");
-    expect(band.textContent).toContain("1have an iD on file");
-    expect(links(band)).toEqual([
-      ["suggestions to review in Former and alumni", "/edit/orcid-queue?tab=nis"],
+    expect(page.getByTestId("orcid-coverage-status-line").textContent).toBe(
+      "Current people, alumni, former faculty, former postdocs and fellows and former academic staff, since 2020: 4 iDs on file.",
+    );
+    expect(body(page, "orcid-coverage-by-status")).toEqual([
+      ["Current, Weill Cornell Medicine", "4", "2", "50.0%", "1", "1"],
+      ["Alumni", "1", "1", "100.0%", "0", "0"],
+      ["Former faculty", "2", "1", "50.0%", "1", "0"],
+      ["Former postdocs and fellows", "1", "0", "0.0%", "0", "1"],
+      ["Former academic staff", "0", "0", pct0, "0", "0"],
+      ["All of these", "8", "4", "", "2", "2"],
     ]);
-    expect(body(page, "orcid-coverage-by-role")).toEqual([
-      ["Full-time faculty", "2", "50.0%", "1", "0", "2", "50.0%"],
-      ["Postdoc", "2", "50.0%", "0", "1", "1", "0.0%"],
+    // Only the former faculty suggestion: the queue lists one more current person.
+    expect(links(page.getByTestId("orcid-coverage-by-status"))).toEqual([
+      ["1", "/edit/orcid-queue?tab=nis"],
     ]);
+    expect(page.getByTestId("orcid-coverage-by-status-section").textContent).toContain(
+      "its numbers do not match these",
+    );
+    expect(page.getByTestId("orcid-coverage-left-out").textContent).toBe(
+      "Not counted: 1 former affiliated and emeritus faculty. Include them",
+    );
+    expect(page.getByTestId("orcid-coverage-by-role-section").textContent).toContain(
+      "By person type, current people",
+    );
+    expect(body(page, "orcid-coverage-by-role")[0]).toHaveLength(5);
+    // The department table keeps its two columns: former employees, never alumni.
     expect(body(page, "orcid-coverage-by-dept").map((r) => r.slice(-2))).toEqual([
       ["2", "50.0%"],
       ["1", "0.0%"],
     ]);
-    expect(page.getByTestId("orcid-coverage-scope").textContent).toBe(
-      "Everyone at Weill Cornell Medicine, current people, with people who left since 2020 counted apart.",
+  });
+
+  it("the year narrows every group and names the columns; Include them keeps the status", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    const page = await open({ status: ["current", "faculty", "postdocs"], since: "2022" });
+    expect(body(page, "orcid-coverage-by-status").map((r) => r.slice(0, 2))).toEqual([
+      ["Current, Weill Cornell Medicine", "4"],
+      ["Former faculty", "2"],
+      ["Former postdocs and fellows", "0"],
+      ["All of these", "6"],
+    ]);
+    expect(page.getByTestId("orcid-coverage-by-dept").textContent).toContain("Left since 2022");
+    expect(links(page.getByTestId("orcid-coverage-left-out"))[0][1]).toBe(
+      "/edit/orcid-coverage?type=any&nih=all&status=current&status=faculty&status=postdocs&since=2022",
     );
   });
-  it("a failed read says so in the band; the rest of the page stands", async () => {
+
+  it("Current unticked: only the status table, nothing about current people", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    const page = await open({ status: "alumni" });
+    expect(body(page, "orcid-coverage-by-status")).toEqual([
+      ["Alumni", "1", "1", "100.0%", "0", "0"],
+    ]);
+    for (const id of ["numbers", "by-role", "by-dept", "start", "download-people", "scope", "left-out"])
+      expect(page.queryByTestId(`orcid-coverage-${id}`)).toBeNull();
+    expect(page.getByTestId("orcid-coverage-status-line").textContent).toBe(
+      "Alumni, since 2020: 1 iD on file.",
+    );
+  });
+
+  it("both campuses: a row per campus, and Cornell Ithaca departments get a dash", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    lensLoad(
+      [
+        ...PEOPLE.map((p) => ({ ...p, campus: "wcm" })),
+        row("ab1", "ithaca_faculty", { campus: "ithaca" }),
+      ],
+      { ...DEPT_LENS, groups: undefined } as never,
+    );
+    const page = await open({ campus: "all", status: ["current", "faculty"] });
+    expect(body(page, "orcid-coverage-by-status").map((r) => r.slice(0, 2))).toEqual([
+      ["Current, Weill Cornell Medicine", "4"],
+      ["Current, Cornell Ithaca", "1"],
+      ["Former faculty", "2"],
+      ["All of these", "7"],
+    ]);
+    const depts = new Map(body(page, "orcid-coverage-by-dept").map((r) => [r[0], r.slice(-2)]));
+    expect(depts.get("Dept A")).toEqual(["2", "50.0%"]);
+    expect(depts.get("Dept A (Cornell Ithaca)")).toEqual(["—", "—"]);
+  });
+
+  it("Cornell Ithaca, or a college: Current only, the reason in the list, nothing read", async () => {
+    h.mockFacets.mockResolvedValue({
+      ...FACETS,
+      colleges: [{ value: "college:CVM", label: "College of Veterinary Medicine", count: 2 }],
+    });
+    for (const q of [{ campus: "ithaca" }, { unit: "college:CVM" }] as Record<string, string>[]) {
+      const page = await open({ ...q, status: EVERY });
+      expect(h.mockLeft).not.toHaveBeenCalled();
+      expect(page.queryByTestId("orcid-coverage-by-status")).toBeNull();
+      expect(page.getByTestId("orcid-coverage-filter-campus").textContent).toBe("Campus:Cornell Ithaca");
+      fireEvent.click(page.getByTestId("orcid-coverage-filter-status"));
+      expect(option("Alumni")).toBeUndefined();
+      expect(document.body.textContent).toContain(
+        "Cornell Ithaca keeps no record of who left or graduated.",
+      );
+      cleanup();
+    }
+  });
+
+  it("a department: alumni are left out, and the list says why", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    const page = await open({ unit: "dept:AA1", status: EVERY });
+    expect(body(page, "orcid-coverage-by-status").map((r) => r.slice(0, 2))).toEqual([
+      ["Current", "4"],
+      ["Former faculty", "2"],
+      ["Former postdocs and fellows", "0"],
+      ["Former academic staff", "0"],
+      ["All of these", "6"],
+    ]);
+    expect(page.getByTestId("orcid-coverage-status-dropped").textContent).toContain(
+      "their records name a program, not a department",
+    );
+    fireEvent.click(page.getByTestId("orcid-coverage-filter-status"));
+    expect(option("Alumni")).toBeUndefined();
+  });
+
+  it("a failed read says so; the rest of the page stands and the line claims no total", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     h.mockLeft.mockRejectedValue(new Error("down"));
-    const page = await open({ left: "1" });
-    expect(page.getByTestId("orcid-coverage-left").textContent).toContain("unavailable right now");
+    const page = await open({ status: ["current", "faculty"] });
+    expect(page.getByTestId("orcid-coverage-by-status-section").textContent).toContain(
+      "unavailable right now",
+    );
+    expect(page.getByTestId("orcid-coverage-status-line").textContent).toBe(
+      "Current people and former faculty, since 2020.",
+    );
     expect(page.getByTestId("orcid-coverage-have")).toBeTruthy();
   });
-  it("the Status filter turns it on and off; Current cannot be unticked", async () => {
+
+  it("the filter: ticking, unticking Current, the year, and unticking everything", async () => {
     const page = await open();
+    const went = (q: string) =>
+      expect(h.mockReplace).toHaveBeenLastCalledWith(`/edit/orcid-coverage?nih=all${q}`, {
+        scroll: false,
+      });
     fireEvent.click(page.getByTestId("orcid-coverage-filter-status"));
-    const option = (t: string) =>
-      [...document.body.querySelectorAll('[role="checkbox"]')].find((o) => o.textContent?.includes(t))!;
-    fireEvent.click(option("Current"));
-    expect(h.mockReplace).not.toHaveBeenCalled();
-    fireEvent.click(option("Left since 2020"));
-    expect(h.mockReplace).toHaveBeenLastCalledWith("/edit/orcid-coverage?nih=all&left=1", {
-      scroll: false,
+    fireEvent.click(option("Alumni")!);
+    went("&status=current&status=alumni");
+    fireEvent.click(option("Current")!);
+    went("&status=alumni");
+    fireEvent.change(document.querySelector('[data-testid="orcid-coverage-since"]')!, {
+      target: { value: "2022" },
     });
+    went("&status=alumni&since=2022");
+    fireEvent.click(option("Alumni")!);
+    went("&since=2022");
+    expect(option("Current")!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a pick the view cannot count is said on the page and kept for when it can", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    const center = await open({ unit: "center:CC1", status: ["current", "alumni", "faculty"] });
+    expect(center.getByTestId("orcid-coverage-status-dropped").textContent).toBe(
+      "Centers and institutions keep no record of who left or graduated.",
+    );
+    cleanup();
+    const mixed = await open({ unit: ["dept:AA1", "center:CC1"], status: ["alumni", "faculty"] });
+    expect(mixed.getByTestId("orcid-coverage-by-status-section").textContent).toContain(
+      "counted for departments and divisions only",
+    );
+    fireEvent.click(mixed.getByTestId("orcid-coverage-filter-status"));
+    fireEvent.click(option("Current")!);
+    expect(h.mockReplace.mock.lastCall![0]).toContain("status=current&status=alumni&status=faculty");
+    cleanup();
+    h.mockReplace.mockClear();
+    const ithaca = await open({ campus: "ithaca", status: ["current", "faculty"] });
+    fireEvent.click(ithaca.getByTestId("orcid-coverage-filter-status"));
+    fireEvent.click(option("Current")!);
+    expect(h.mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("only former groups for a unit: the sentence names the unit, not funding or everyone", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    const page = await open({ unit: "dept:AA1", status: "faculty", nih: "current" });
+    expect(page.getByTestId("orcid-coverage-scope").textContent).toBe("In Dept A.");
+  });
+
+  it("affiliated faculty count by default only where the loader says current ones do", async () => {
+    h.mockLeft.mockResolvedValue(LEFT);
+    lensLoad(PEOPLE, DEPT_LENS, { affiliatedByDefault: true });
+    const page = await open({ unit: "dept:AA1", status: "faculty" });
+    expect(body(page, "orcid-coverage-by-status")[0].slice(0, 2)).toEqual(["Former faculty", "3"]);
+    expect(page.queryByTestId("orcid-coverage-left-out")).toBeNull();
+  });
+
+  it("removing the last college goes back to Cornell Ithaca, person type kept", async () => {
+    h.mockFacets.mockResolvedValue({
+      ...FACETS,
+      colleges: [{ value: "college:CVM", label: "Veterinary", count: 2 }],
+    });
+    const page = await open({ unit: "college:CVM", type: "ithaca_faculty" });
+    fireEvent.click(page.getByLabelText("Remove College: Veterinary"));
+    expect(h.mockReplace.mock.lastCall![0]).toBe(
+      "/edit/orcid-coverage?type=ithaca_faculty&nih=all&campus=ithaca",
+    );
+  });
+
+  it("campusSwitch: a college's campus is Cornell Ithaca; leaving it for WCM drops the college", () => {
+    const sel = { nih: "all" as const, types: [], units: ["college:CVM"], status: ["alumni" as const] };
+    expect(campusSwitch(sel, "wcm")).toEqual({ ...sel, units: [], campus: "wcm" });
+    expect(campusSwitch(sel, "ithaca").status).toEqual(["alumni"]);
   });
 });
 

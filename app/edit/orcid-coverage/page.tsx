@@ -22,6 +22,10 @@
  * (`defaultCoverageTypes`), and the page says how many that is, with a link to
  * include them.
  *
+ * Status (`?status=`, `?since=`, `lib/edit/orcid-coverage-status.ts`): Current unless
+ * someone ticks a former group. The four numbers and the other tables are always
+ * current people; "By status" gives each group its own rate and no combined one.
+ *
  * Campus (`?campus=`): absent = WCM; `ithaca` = Cornell Ithaca, by college, no NIH
  * numbers (nothing feeds them there); `all` = both, the four numbers once per campus.
  * A campus view and a unit exclude each other.
@@ -91,6 +95,15 @@ import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-
 import { cn } from "@/lib/utils";
 
 import {
+  type Status,
+  DEFAULT_SINCE,
+  FORMER_GROUPS,
+  NO_ALUMNI_HERE,
+  STATUS_LABELS,
+  statusInView,
+  statusSentence,
+} from "@/lib/edit/orcid-coverage-status";
+import {
   foldLeft,
   loadLeftPeople,
   type LeftCounts,
@@ -106,6 +119,9 @@ export const metadata = {
   title: "ORCID coverage — Scholars Console",
   robots: { index: false, follow: false },
 };
+
+/** The queue's Former and alumni tab. */
+const FORMER_QUEUE_HREF = "/edit/orcid-queue?tab=nis";
 
 /** The page's card surface — the same white, greige-edged panel as the mockups. */
 const cardClass = "border-apollo-border-strong bg-apollo-surface rounded-[13px] border";
@@ -215,65 +231,98 @@ export function leftOutSentence(out: { label: string; people: number }[]): strin
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
-/** Status "Left since 2020": people who left, counted apart from every number above
- *  (Paul, 12-18, decision 4). `left` null = the read failed. */
-function LeftBand({
-  left,
-  funding,
-  queueHref,
+type StatusRow = LeftCounts & {
+  label: string;
+  /** The list its suggestions are in; null = plain number. */
+  reviewHref: string | null;
+};
+
+/** One row per status, each with its own rate, and a total without one. */
+function StatusTable({
+  rows,
+  notes,
 }: {
-  left: LeftCoverage | null;
-  funding: boolean;
-  queueHref: string | null;
+  /** null = the people who left could not be read. */
+  rows: StatusRow[] | null;
+  notes: string[];
 }) {
-  const n = (x: number) => (
-    <b className="mr-1 text-[22px] font-semibold tabular-nums">{x.toLocaleString()}</b>
+  const td = "px-4 py-2.5";
+  const num = cn(td, "text-right whitespace-nowrap tabular-nums");
+  const line = (r: LeftCounts, review: React.ReactNode, rate: string) => (
+    <>
+      <td className={num}>{r.people.toLocaleString()}</td>
+      <td className={num}>{r.orcid.toLocaleString()}</td>
+      <td className={num}>{rate}</td>
+      <td className={num}>{review}</td>
+      <td className={num}>{(r.people - r.orcid - r.review).toLocaleString()}</td>
+    </>
   );
+  const sum = (k: keyof LeftCounts) => (rows ?? []).reduce((n, r) => n + r[k], 0);
+  const total = { people: sum("people"), orcid: sum("orcid"), review: sum("review") };
   return (
-    <section
-      className="border-apollo-border-strong bg-apollo-page flex flex-col gap-2 rounded-[13px] border border-dashed px-5 py-3.5"
-      data-testid="orcid-coverage-left"
-    >
-      <h2 className="m-0 text-[15px] font-semibold">
-        People who left since 2020: not in the percentages above
-      </h2>
-      {left === null ? (
-        <p className="text-muted-foreground m-0 text-[13.5px]">
-          Counts of people who left are unavailable right now.
+    <section className="flex flex-col gap-2.5" data-testid="orcid-coverage-by-status-section">
+      <h2 className="m-0 text-lg font-semibold">By status</h2>
+      {rows === null ? (
+        <p className="text-muted-foreground m-0 text-sm">
+          Counts of people who are no longer here are unavailable right now.
         </p>
       ) : (
-        <>
-          <p className="m-0 flex flex-wrap items-baseline gap-x-8 gap-y-1 text-[14px]">
-            <span>
-              {n(left.people)}
-              left
-            </span>
-            <span>
-              {n(left.orcid)}
-              have an iD on file
-            </span>
-            <span>
-              {n(left.review)}
-              {queueHref && left.review > 0 ? (
-                <Link href={queueHref} className={linkClass}>
-                  suggestions to review in Former and alumni
-                </Link>
-              ) : (
-                "suggestions to review"
-              )}
-            </span>
-            <span>
-              {n(left.people - left.orcid - left.review)}
-              no iD and no match
-            </span>
-          </p>
-          <p className="text-muted-foreground m-0 text-[13px]">
-            Counted by their last WCM appointment: its person type, department and division.
-            {funding ? " Funding does not narrow them." : ""} Centers and institutions keep no
-            record of who left.
-          </p>
-        </>
+        <div
+          className={cn(cardClass, "overflow-x-auto")}
+          tabIndex={0}
+          role="region"
+          aria-label="By status"
+        >
+          <table
+            className="w-full min-w-[640px] border-collapse text-sm"
+            data-testid="orcid-coverage-by-status"
+          >
+            <thead className="bg-apollo-surface-2">
+              <tr>
+                {["Status", "People", "Have an iD", "%", "Suggestion to review", "No match"].map(
+                  (h, i) => (
+                    <th
+                      key={h}
+                      scope="col"
+                      className={cn(
+                        "text-muted-foreground px-4 py-2.5 text-[13px] font-semibold",
+                        i === 0 ? "text-left" : "text-right",
+                      )}
+                    >
+                      {h}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.label} className="border-apollo-border border-t">
+                  <th scope="row" className={cn(td, "text-left font-normal")}>
+                    {r.label}
+                  </th>
+                  {line(r, <Count n={r.review} href={r.reviewHref} />, pct(r.orcid, r.people))}
+                </tr>
+              ))}
+              {rows.length > 1 ? (
+                <tr className="border-apollo-border-strong border-t-2 font-semibold">
+                  <th scope="row" className={cn(td, "text-left font-semibold")}>
+                    All of these
+                  </th>
+                  {line(total, total.review.toLocaleString(), "")}
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
       )}
+      <div className="text-muted-foreground flex flex-col gap-1 text-[13px]">
+        {notes.map((n) => (
+          <p key={n} className="m-0">
+            {n}
+          </p>
+        ))}
+      </div>
     </section>
   );
 }
@@ -498,7 +547,16 @@ function WaitingTile({
   );
 }
 
-function Definitions({ urgent, college }: { urgent: UrgentGroup | null; college: boolean }) {
+function Definitions({
+  urgent,
+  college,
+  former,
+}: {
+  urgent: UrgentGroup | null;
+  college: boolean;
+  /** People who are no longer here are counted too. */
+  former: boolean;
+}) {
   return (
     <div className={cn(cardClass, "grid gap-x-8 gap-y-4 px-[22px] py-[18px] md:grid-cols-2")}>
       <Definition term="Have an iD">
@@ -526,7 +584,14 @@ function Definitions({ urgent, college }: { urgent: UrgentGroup | null; college:
       ) : null}
       {college ? (
         <Definition term="College">
-          The college on the person&rsquo;s Cornell record. Graduate students are not counted here.
+          The college on the person&rsquo;s Cornell record.
+        </Definition>
+      ) : null}
+      {former ? (
+        <Definition term="Alumni and former people">
+          People at Weill Cornell Medicine with no active profile and no current appointment, each
+          counted once, by the most recent of their appointments and degrees. Alumni are PhD and MD
+          graduates.
         </Definition>
       ) : null}
     </div>
@@ -710,7 +775,9 @@ function Body({
   rosterLinks,
   library,
   queue,
-  leftAsked,
+  status,
+  since,
+  noRecord,
   left,
 }: {
   data: OrcidCoverage;
@@ -735,8 +802,12 @@ function Body({
   library: boolean;
   /** Whether the viewer can open the ORCID queue. */
   queue: boolean;
-  /** Status "Left since 2020" was asked for; `left` null then = the read failed. */
-  leftAsked: boolean;
+  /** What counts in this view (`statusInView`). */
+  status: Status[];
+  since: number;
+  /** Why nobody who left can count in this view; null = they can. */
+  noRecord: string | null;
+  /** null = not read, or the read failed. */
   left: LeftCoverage | null;
 }) {
   const { params, impact, selected } = data;
@@ -762,18 +833,78 @@ function Body({
       review: r.suggested === r.review ? queueHref(p) : null,
     };
   };
-  // Status "Left since 2020": a row's people who left. A center or institution keeps
-  // no record of who left, so its row gets a dash, not a zero.
-  const leftOf = left
-    ? (r: CoverageRow): LeftCounts | null =>
-        r.key !== null && /^(center|inst|college):/.test(r.key)
-          ? null
-          : (r.key !== null && left.byKey.get(r.key)) || { people: 0, orcid: 0, review: 0 }
-    : undefined;
+  const current = status.includes("current");
+  const former = FORMER_GROUPS.filter((g) => status.includes(g));
+  // A unit row's former employees (alumni have no unit). A center, an institution and
+  // Cornell Ithaca keep no record of who left: a dash, not a zero.
+  const leftOf =
+    left && former.some((g) => g !== "alumni")
+      ? (r: CoverageRow): LeftCounts | null =>
+          r.campus === "ithaca" || (r.key !== null && /^(center|inst|college):/.test(r.key))
+            ? null
+            : (r.key !== null &&
+                (left.byKey.get(r.key) ??
+                  left.byKey.get(`${lens === "division" ? "division" : "department"}=${r.key}`))) || {
+                people: 0,
+                orcid: 0,
+                review: 0,
+              }
+      : undefined;
+  const counts = (c: SelectionCounts): LeftCounts => ({
+    people: c.people,
+    orcid: c.orcid,
+    review: c.review ?? 0,
+  });
+  const statusRows: StatusRow[] | null = left && [
+    ...(!current
+      ? []
+      : both && data.campuses
+        ? data.campuses.map((c) => ({
+            label: `Current, ${c.label}`,
+            ...counts(c.selected),
+            reviewHref: null,
+          }))
+        : [
+            {
+              label: unitsShown ? "Current" : `Current, ${CAMPUS_LABELS.wcm}`,
+              ...counts(selected),
+              // The queue also lists people who hold an iD and have another suggested.
+              reviewHref: selected.suggested === selected.review ? queueHref(params) : null,
+            },
+          ]),
+    ...former.map((g) => ({
+      label: STATUS_LABELS[g],
+      ...left.groups[g],
+      reviewHref: queue ? FORMER_QUEUE_HREF : null,
+    })),
+  ];
+  const statusNotes = [
+    ...(former.includes("alumni")
+      ? ["MD graduates are only those with a research mentor on file."]
+      : []),
+    ...((params.units.length > 0 ? params.units : ownUnits).some((u) => !/^(dept|div):/.test(u))
+      ? [
+          "Centers and institutions keep no record of who left, so former people are counted for departments and divisions only.",
+        ]
+      : []),
+    ...(params.nih !== "all" ? ["Funding does not narrow people who are no longer here."] : []),
+    ...(queue && left && former.some((g) => left.groups[g].review > 0)
+      ? [
+          "Suggestions for people who are no longer here are in the queue’s Former and alumni tab, which groups people differently, so its numbers do not match these.",
+        ]
+      : []),
+    `${
+      statusRows && statusRows.length > 1
+        ? "No combined percentage: it would mostly reflect people who are no longer here. "
+        : ""
+    }Someone in two groups counts once, by the most recent.`,
+  ];
+  /** With former people on the page, the current-only parts say so. */
+  const currentOnly = former.length > 0 ? ", current people" : "";
   // One row would only repeat the numbers above.
   const byType = data.byRole.length < 2 ? null : (
     <CoverageTable
-      title="By person type"
+      title={`By person type${currentOnly}`}
       header="Person type"
       rows={data.byRole}
       {...(both && data.campuses
@@ -786,7 +917,6 @@ function Body({
         : {})}
       hrefs={rowHrefs((key) => ({ types: [key] }))}
       testId="orcid-coverage-by-role"
-      left={leftOf}
     />
   );
   const perUnit = data.byDept.some(
@@ -822,6 +952,7 @@ function Body({
         )}
         testId="orcid-coverage-by-dept"
         left={lens === "department" || lens === "division" || lens === "unit" ? leftOf : undefined}
+        since={since}
       />
     );
   const missing = selected.people - selected.orcid;
@@ -849,11 +980,22 @@ function Body({
             ownUnits={ownUnits}
             hideType={lens === "program"}
             hideNih={lens === "college"}
+            statusCounts={{
+              current: selected.people,
+              ...(left
+                ? Object.fromEntries(FORMER_GROUPS.map((g) => [g, left.groups[g].people]))
+                : {}),
+            }}
           />
         )}
         {ignoredLegacyDept && (
           <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-legacy-dept">
             A department filter from an older link was ignored. Pick it under Department.
+          </p>
+        )}
+        {FORMER_GROUPS.some((g) => chosen.status?.includes(g) && !status.includes(g)) && (
+          <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-status-dropped">
+            {noRecord ?? NO_ALUMNI_HERE}
           </p>
         )}
         {droppedUnit && (
@@ -863,116 +1005,122 @@ function Body({
         )}
       </div>
 
-      <div className="flex flex-col gap-5" data-testid="orcid-coverage-numbers">
-        {both && data.campuses ? (
-          data.campuses.map((c) => (
-            <section key={c.campus} className="flex flex-col gap-2.5">
-              <h2 className="m-0 text-[15px] font-semibold">{c.label}</h2>
-              <FourNumbers
-                c={c.selected}
-                urgent={c.campus === "ithaca" ? null : urgent}
-                hrefs={{ people: null, ask: null, queue: null, urgent: null }}
-              />
-            </section>
-          ))
-        ) : (
-          <FourNumbers
-            c={selected}
-            urgent={urgent}
-            elsewhere={data.elsewhere}
-            hrefs={{
-              people: roster(params),
-              ask: roster(params, "ask"),
-              queue: queueHref(params),
-              // Every current NIH award passes every funding choice but the two "no award"
-              // ones, where this number is zero and not linked.
-              urgent:
-                urgent?.kind === "class"
-                  ? "#start"
-                  : roster({ ...params, nih: "current" }, "missing"),
-            }}
-          />
-        )}
-      </div>
-
-      {leftAsked ? (
-        <LeftBand
-          left={left}
-          funding={params.nih !== "all"}
-          queueHref={queue ? "/edit/orcid-queue?tab=nis" : null}
-        />
+      {current ? (
+        <div className="flex flex-col gap-5" data-testid="orcid-coverage-numbers">
+          {former.length > 0 && !both ? (
+            <h2 className="m-0 -mb-2.5 text-[15px] font-semibold">Current people</h2>
+          ) : null}
+          {both && data.campuses ? (
+            data.campuses.map((c) => (
+              <section key={c.campus} className="flex flex-col gap-2.5">
+                <h2 className="m-0 text-[15px] font-semibold">
+                  {c.label}
+                  {currentOnly}
+                </h2>
+                <FourNumbers
+                  c={c.selected}
+                  urgent={c.campus === "ithaca" ? null : urgent}
+                  hrefs={{ people: null, ask: null, queue: null, urgent: null }}
+                />
+              </section>
+            ))
+          ) : (
+            <FourNumbers
+              c={selected}
+              urgent={urgent}
+              elsewhere={data.elsewhere}
+              hrefs={{
+                people: roster(params),
+                ask: roster(params, "ask"),
+                queue: queueHref(params),
+                // Every current NIH award passes every funding choice but the two "no award"
+                // ones, where this number is zero and not linked.
+                urgent:
+                  urgent?.kind === "class"
+                    ? "#start"
+                    : roster({ ...params, nih: "current" }, "missing"),
+              }}
+            />
+          )}
+        </div>
       ) : null}
 
-      {unitsShown ? (
-        <>
-          {byType}
-          {byGroup}
-        </>
-      ) : (
-        <>
-          {byGroup}
-          {byType}
-        </>
-      )}
+      {former.length > 0 ? <StatusTable rows={statusRows} notes={statusNotes} /> : null}
 
-      <StartWith
-        people={start}
-        urgent={urgent}
-        missing={missing}
-        allHref={roster(params, "missing")}
-        canOpen={rosterLinks}
-      />
-
-      <div className="text-muted-foreground flex flex-col gap-2 text-[13.5px]">
-        <p className="m-0 flex flex-wrap gap-x-5 gap-y-1">
-          {data.people.length > DATA_QUALITY_EXPORT_CAP ? (
-            <span data-testid="orcid-coverage-people-cap">{orcidPeopleCapSentence()}</span>
+      {current ? (
+        <>
+          {unitsShown ? (
+            <>
+              {byType}
+              {byGroup}
+            </>
           ) : (
-            <a
-              href={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
-              className={linkClass}
-              data-testid="orcid-coverage-download-people"
-            >
-              Download people (CSV)
-            </a>
+            <>
+              {byGroup}
+              {byType}
+            </>
           )}
-          {lens === "department" ? (
-            <a
-              href={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
-              className={linkClass}
-              data-testid="orcid-coverage-download"
-            >
-              Download departments (CSV)
-            </a>
-          ) : null}
-        </p>
-        {lens === "college" ? null : (
-          <p className="m-0" data-testid="orcid-coverage-era-note">
-            An iD on file here does not show that it is linked to eRA Commons, which is what NIH
-            checks.
-          </p>
-        )}
-      </div>
 
-      {library ? (
-        <details data-testid="orcid-coverage-matching">
-          <summary className="w-fit cursor-pointer text-lg font-semibold">
-            How matching is performing{" "}
-            <span className="text-muted-foreground text-[13px] font-normal">(library only)</span>
-          </summary>
-          <div className="mt-3.5 flex flex-col gap-[26px]">
-            {impact ? (
-              <WaitingTile
-                rows={impact.rows}
-                people={impact.people}
-                refreshedAt={impact.refreshedAt}
-                scope={`Scopus and OpenAlex publications awaiting review that carry an iD one of the people on screen holds but nobody has confirmed. Hidden when the nightly copy is more than ${OPEN_AUTHORSHIP_MAX_AGE_HOURS} hours old.`}
-                testId="orcid-coverage-waiting"
-              />
-            ) : null}
-            <InferenceSources s={data.sources} />
+          <StartWith
+            people={start}
+            urgent={urgent}
+            missing={missing}
+            allHref={roster(params, "missing")}
+            canOpen={rosterLinks}
+          />
+
+          <div className="text-muted-foreground flex flex-col gap-2 text-[13.5px]">
+            <p className="m-0 flex flex-wrap gap-x-5 gap-y-1">
+              {data.people.length > DATA_QUALITY_EXPORT_CAP ? (
+                <span data-testid="orcid-coverage-people-cap">{orcidPeopleCapSentence()}</span>
+              ) : (
+                <a
+                  href={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
+                  className={linkClass}
+                  data-testid="orcid-coverage-download-people"
+                >
+                  Download people (CSV)
+                </a>
+              )}
+              {lens === "department" ? (
+                <a
+                  href={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
+                  className={linkClass}
+                  data-testid="orcid-coverage-download"
+                >
+                  Download departments (CSV)
+                </a>
+              ) : null}
+            </p>
+            {lens === "college" ? null : (
+              <p className="m-0" data-testid="orcid-coverage-era-note">
+                An iD on file here does not show that it is linked to eRA Commons, which is what NIH
+                checks.
+              </p>
+            )}
           </div>
-        </details>
+
+          {library ? (
+            <details data-testid="orcid-coverage-matching">
+              <summary className="w-fit cursor-pointer text-lg font-semibold">
+                How matching is performing{" "}
+                <span className="text-muted-foreground text-[13px] font-normal">(library only)</span>
+              </summary>
+              <div className="mt-3.5 flex flex-col gap-[26px]">
+                {impact ? (
+                  <WaitingTile
+                    rows={impact.rows}
+                    people={impact.people}
+                    refreshedAt={impact.refreshedAt}
+                    scope={`Scopus and OpenAlex publications awaiting review that carry an iD one of the people on screen holds but nobody has confirmed. Hidden when the nightly copy is more than ${OPEN_AUTHORSHIP_MAX_AGE_HOURS} hours old.`}
+                    testId="orcid-coverage-waiting"
+                  />
+                ) : null}
+                <InferenceSources s={data.sources} />
+              </div>
+            </details>
+          ) : null}
+        </>
       ) : null}
     </>
   );
@@ -1100,6 +1248,22 @@ export default async function EditOrcidCoveragePage({
     (scope.all ||
       ((scope.institutionCodes ?? []).length === 0 && (scope.collegeCodes ?? []).length === 0)) &&
     !params.units.some((u) => u.startsWith("inst:") || u.startsWith("college:"));
+  // A scoped viewer's units, as the filter bar has them when none is picked.
+  const own = scope.all
+    ? undefined
+    : [
+        ...scope.unitCodes.map((c) => `dept:${c}`),
+        ...scope.centerCodes.map((c) => `center:${c}`),
+        ...(scope.institutionCodes ?? []).map((c) => `inst:${c}`),
+        ...(scope.collegeCodes ?? []).map((c) => `college:${c}`),
+      ];
+  const { status, noRecord } = statusInView(params.status, {
+    campus: params.campus,
+    units: params.units,
+    own,
+  });
+  const former = status.some((s) => s !== "current");
+  const since = params.since ?? DEFAULT_SINCE;
   const [coverageR, facetsR, queueR, leftR] = await Promise.allSettled([
     viewP.then(async (v) => {
       const data = await loadOrcidCoverage(db.read, params, scope, v.lens, v.rows, {
@@ -1114,7 +1278,8 @@ export default async function EditOrcidCoveragePage({
     }),
     facetsP,
     canOpenQueue(session),
-    params.left ? loadLeftPeople(db.read) : Promise.resolve(null),
+    // Read whatever is ticked: the Status list shows each group's count.
+    noRecord === null ? loadLeftPeople(db.read) : Promise.resolve(null),
   ]);
   const view = await viewP;
   if (leftR.status === "rejected") logFailure("orcid_coverage_left_failed", leftR.reason);
@@ -1122,10 +1287,18 @@ export default async function EditOrcidCoveragePage({
   if (facetsR.status === "rejected") logFailure("orcid_coverage_facets_failed", facetsR.reason);
   if (queueR.status === "rejected") logFailure("orcid_coverage_queue_gate_failed", queueR.reason);
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
-  // Under the page's settled person types, units and the viewer's scope.
+  // Under the chosen person types, the units and the viewer's scope. Nobody chose a
+  // type: affiliated and emeritus faculty count only where current ones do.
   const left =
     coverage && leftR.status === "fulfilled" && leftR.value
-      ? foldLeft(leftR.value, { types: coverage.data.params.types, units: params.units, scope })
+      ? foldLeft(leftR.value, {
+          since,
+          types: params.defaultTypes ? null : params.types,
+          affiliated: coverage.data.affiliatedByDefault === true,
+          units: params.units,
+          scope,
+          picked: status,
+        })
       : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
@@ -1134,14 +1307,16 @@ export default async function EditOrcidCoveragePage({
     : view.shown.length === 0
       ? ["your units"]
       : view.shown.map((u) => u.label);
+  const current = status.includes("current");
   const onScreen = coverage
     ? whoThisCounts({
-        types: coverage.data.params.types,
+        // The settled types are the current people's.
+        types: current || !params.defaultTypes ? coverage.data.params.types : [],
         campus: params.campus,
         where,
-        nih: params.nih,
-        left: params.left === true,
-      })
+        // Funding narrows current people only.
+        nih: current ? params.nih : "all",
+      }).replace(/^Everyone in/, current ? "$&" : "In")
     : !unitsShown
     ? params.campus === "all"
       ? `${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
@@ -1151,6 +1326,21 @@ export default async function EditOrcidCoveragePage({
       : view.shown.length > NAMED_UNITS
         ? `${view.shown.length} units`
         : view.shown.map((u) => u.label).join(", ");
+  /** Every iD in the ticked groups; null = a group could not be read. */
+  const ids =
+    !coverage || (former && !left)
+      ? null
+      : (current ? coverage.data.selected.orcid : 0) +
+        FORMER_GROUPS.reduce(
+          (n, g) => n + (status.includes(g) ? (left?.groups[g].orcid ?? 0) : 0),
+          0,
+        );
+  const leftOut = [
+    ...(current ? (coverage?.data.leftOut ?? []) : []),
+    ...(status.includes("faculty") && left && left.affiliatedOut > 0
+      ? [{ label: "Former affiliated and emeritus faculty", people: left.affiliatedOut }]
+      : []),
+  ];
 
   return (
     <ConsoleShell
@@ -1164,15 +1354,21 @@ export default async function EditOrcidCoveragePage({
           <h1 className="m-0 text-[30px] leading-tight font-semibold tracking-[-0.01em]">
             ORCID coverage
           </h1>
-          <p className="m-0 font-semibold" data-testid="orcid-coverage-scope">
-            {onScreen}
+          <p className="m-0 font-semibold" data-testid="orcid-coverage-status-line">
+            {statusSentence(status, since, ids)}
           </p>
-          {coverage?.data.leftOut && coverage.data.leftOut.length > 0 ? (
+          {/* Only former groups, nothing narrowed: the line above says it all. */}
+          {current || unitsShown || !params.defaultTypes ? (
+            <p className="m-0" data-testid="orcid-coverage-scope">
+              {onScreen}
+            </p>
+          ) : null}
+          {leftOut.length > 0 ? (
             <p
               className="text-muted-foreground m-0 text-[13.5px]"
               data-testid="orcid-coverage-left-out"
             >
-              Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
+              Not counted: {leftOutSentence(leftOut)}.{" "}
               <Link
                 href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
                 className={linkClass}
@@ -1202,7 +1398,7 @@ export default async function EditOrcidCoveragePage({
                   : "NIH requires an ORCID iD, linked to eRA Commons, for every SciENcv biosketch."
             }
           >
-            <Definitions urgent={coverage?.data.urgent ?? null} college={view.lens === "college"} />
+            <Definitions urgent={coverage?.data.urgent ?? null} college={view.lens === "college"} former={former} />
           </QueueIntro>
         </div>
         {coverage === null ? (
@@ -1226,7 +1422,9 @@ export default async function EditOrcidCoveragePage({
             rosterLinks={!scope.all || session.isSuperuser || session.isCommsSteward}
             library={session.isSuperuser}
             queue={queueR.status === "fulfilled" && queueR.value}
-            leftAsked={params.left === true}
+            status={status}
+            since={since}
+            noRecord={noRecord}
             left={left}
           />
         )}

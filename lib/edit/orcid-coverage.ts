@@ -182,6 +182,7 @@ import {
   cornellCollegeName,
   foldCollege,
 } from "@/lib/institutions";
+import { type StatusParams, appendStatus, parseStatus } from "@/lib/edit/orcid-coverage-status";
 import { lastNameKey } from "@/lib/last-name-key";
 import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 
@@ -231,24 +232,21 @@ const listed = (xs: string[]) =>
   xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 
 /**
- * Who the page counts, in one sentence (Paul, 12-18): the person types, where, the
- * funding choice, and that people who left are not in it. `types` are the settled
- * ones (empty = every type); `where` is the units on screen, or null for a whole
- * campus view. Pure.
+ * Who the page counts, in one sentence (Paul, 12-18): the person types, where and the
+ * funding choice. The line above it says whether they are current (`statusSentence`).
+ * `types` are the settled ones (empty = every type); `where` is the units on screen,
+ * or null for a whole campus view. Pure.
  */
 export function whoThisCounts({
   types,
   campus,
   where,
   nih,
-  left = false,
 }: {
   types: string[];
   campus?: CampusView;
   where: string[] | null;
   nih: FundingFilter;
-  /** Status "Left since 2020" is on: they are counted, apart. */
-  left?: boolean;
 }): string {
   const labels = types
     .filter((t) => t !== "any")
@@ -288,13 +286,12 @@ export function whoThisCounts({
         ? `at ${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
         : `at ${CAMPUS_LABELS[campus ?? "wcm"]}`;
   const funding = campus === "ithaca" ? null : FUNDING_PHRASES[nih];
-  const status = left
-    ? "current people, with people who left since 2020 counted apart"
-    : "current people only";
-  return `${[who, at, funding].filter(Boolean).join(" ")}, ${status}.`;
+  return `${[who, at, funding].filter(Boolean).join(" ")}.`;
 }
 
-export type OrcidCoverageParams = {
+/** `status` / `since`: which people count beside current ones; nothing `loadOrcidCoverage`
+ *  returns depends on them (`lib/edit/orcid-coverage-status.ts`). */
+export type OrcidCoverageParams = StatusParams & {
   /** Raw roleCategory values (`type`); empty = every person type. */
   types: string[];
   /** Nobody chose a person type: `loadOrcidCoverage` settles `types`
@@ -306,9 +303,6 @@ export type OrcidCoverageParams = {
   nih: FundingFilter;
   /** `scholar.campus`: WCM (absent = WCM), Cornell Ithaca, or `all` = both. */
   campus?: CampusView;
-  /** `left=1`: also count people who left since 2020, beside the numbers and never
-   *  in them (`lib/edit/orcid-coverage-left.ts`). WCM only. */
-  left?: true;
 };
 
 /** `type` / `unit` via `parsePersonFilter`; an unknown `nih` falls back to `all`.
@@ -325,6 +319,7 @@ export function parseOrcidCoverageParams(
     const s = Array.isArray(v) ? v[0] : v;
     return s?.trim() || undefined;
   };
+  const all = (k: string) => (raw instanceof URLSearchParams ? raw.getAll(k) : [raw[k] ?? []].flat());
   const person = parsePersonFilter(raw);
   const role = first("role");
   // Absent or unknown = WCM, so a WCM parse is exactly what it was before the Ithaca step.
@@ -343,8 +338,7 @@ export function parseOrcidCoverageParams(
     units,
     nih: wcmFilters ? parseFunding(first("nih")) : "all",
     ...(view ? { campus: view } : {}),
-    // No record of who left Cornell Ithaca.
-    ...(view === undefined && first("left") === "1" ? { left: true as const } : {}),
+    ...parseStatus({ status: all("status"), since: first("since"), left: first("left") }),
     ignoredLegacyDept: first("dept") !== undefined,
   };
 }
@@ -467,7 +461,7 @@ export function orcidCoverageQuery(params: OrcidCoverageParams): string {
   for (const u of params.units) q.append("unit", u);
   q.set("nih", params.nih);
   if (params.campus === "ithaca" || params.campus === "all") q.set("campus", params.campus);
-  if (params.left) q.set("left", "1");
+  appendStatus(q, params);
   return `?${q.toString()}`;
 }
 
@@ -1039,6 +1033,9 @@ export type OrcidCoverage = {
   elsewhere?: { people: number; orcid: number };
   /** Set by the loader: what the default person types leave out. */
   leftOut?: { label: string; people: number }[];
+  /** Set by the loader: nobody chose a person type, and affiliated and emeritus faculty
+   *  count here because they are most of the unit. Settled before funding narrows. */
+  affiliatedByDefault?: boolean;
 };
 
 /** Distinct people with a (non-dismissed) candidate row matching each rule. */
@@ -1708,7 +1705,14 @@ export async function loadOrcidCoverage(
     openAuthorshipImpact(openAuthorship.rows, now, openAuthorship.confirmed),
     lensInput,
   );
-  return { ...coverage, leftOut };
+  return {
+    ...coverage,
+    leftOut,
+    affiliatedByDefault:
+      params.defaultTypes === true &&
+      types.length === 0 &&
+      scholars.some((s) => s.roleCategory !== null && LEFT_OUT_BY_DEFAULT.has(s.roleCategory)),
+  };
 }
 
 /** How many names "Start with these" lists. */

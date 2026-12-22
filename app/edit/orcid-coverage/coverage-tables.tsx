@@ -37,6 +37,7 @@ export function CoverageTable({
   hrefs,
   testId,
   left,
+  since,
 }: {
   title: string;
   header: string;
@@ -45,9 +46,11 @@ export function CoverageTable({
   groups?: { label: string; rows: CoverageRow[] }[];
   hrefs: (r: CoverageRow) => RowHrefs;
   testId: string;
-  /** Status "Left since 2020": a row's people who left, in two columns of their own,
-   *  never in People or Have an iD. Absent = no such columns. */
+  /** Former employees asked for (Status): a row's people who left, in two columns of
+   *  their own, never in People or Have an iD. Absent = no such columns. */
   left?: (r: CoverageRow) => LeftCounts | null;
+  /** The year those columns start from. */
+  since?: number;
 }) {
   const cols = left ? 7 : 5;
   const leftCell = cn(num, "bg-apollo-page border-apollo-border border-l");
@@ -113,7 +116,7 @@ export function CoverageTable({
                     scope="col"
                     className={cn(th, "bg-apollo-page border-apollo-border border-l text-right")}
                   >
-                    Left since 2020
+                    Left since {since}
                   </th>
                   <th scope="col" className={cn(th, "bg-apollo-page text-right")}>
                     Left, have an iD
@@ -148,7 +151,8 @@ export function CoverageTable({
       </div>
       {left ? (
         <p className="text-muted-foreground m-0 text-[13px]" data-testid={`${testId}-left-note`}>
-          The last two columns are people who left. They are not in People or Have an iD.
+          The last two columns are the former employees picked under Status. They are not in
+          People or Have an iD.
         </p>
       ) : null}
     </section>

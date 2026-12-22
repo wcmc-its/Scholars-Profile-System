@@ -1,13 +1,15 @@
 /**
- * ORCID coverage, Status "Left since 2020" (Paul, 12-18, decision 4): people who
- * left Weill Cornell Medicine, counted BESIDE the page's numbers and never in a
- * percentage. Opt-in (`left=1`), WCM only: Cornell Ithaca keeps no record of who
- * left.
+ * ORCID coverage, the Status filter's four former groups (Paul, 2026-12-22): people
+ * who left or graduated from Weill Cornell Medicine. Each group has its own rate; none
+ * is ever in the current percentages. WCM only: Cornell Ithaca keeps no such record.
  *
- * Who left: report 29's rule (lib/etl/former-faculty.ts) over every person type.
- * A CWID whose WCM appointments (`wcm_appointment`) are all ended, the latest in
- * 2020 or later, and who has no active profile. They are counted by that latest
- * appointment: its person type, department and division.
+ * Who: a CWID with no active profile and no current appointment, counted ONCE, by the
+ * most recent of
+ *  - their ended appointments (`wcm_appointment`): person type, department, division;
+ *  - a PhD (`phd_mentor_relationship.conferral_year`, else an ended program row whose
+ *    exit reason is a graduation: withdrawals and transfers are not alumni);
+ *  - an MD (`aoc_mentee.graduation_year`: only students with a research mentor on file).
+ * A degree year still to come, or none on file, is not counted.
  *
  * Have an iD: one confirmed for them (`person_orcid`) or on their old profile.
  * Suggestion to review: an iD matched to them (`person_orcid_candidate`) that
@@ -16,16 +18,33 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { foldRankType } from "@/lib/api/data-quality";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
-import { parseUnitValue } from "@/lib/edit/person-filter";
+import type { FormerGroup } from "@/lib/edit/orcid-coverage-status";
+import { PERSON_TYPE_ANY, parseUnitValue } from "@/lib/edit/person-filter";
 import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 
-/** Appointments ending before this are not counted. */
-export const LEFT_SINCE = new Date("2020-01-01T00:00:00Z");
+/** Person type → group. A type not listed is in no group and is not counted. */
+const GROUP_OF: Record<string, FormerGroup> = {
+  full_time_faculty: "faculty",
+  part_time_faculty: "faculty",
+  affiliated_faculty: "faculty",
+  emeritus: "faculty",
+  postdoc: "postdocs",
+  fellow: "postdocs",
+  non_faculty_academic: "staff",
+  doctoral_student: "alumni",
+  doctoral_student_md: "alumni",
+};
+/** Left out until asked for, as current ones are (`defaultCoverageTypes`). */
+const isAffiliated = (type: string) => type === "affiliated_faculty" || type === "emeritus";
+/** The person types a PhD graduate had, as the one type they are counted under. */
+const foldPhd = (t: string) => (/^doctoral_student_(phd|mdphd)$/.test(t) ? "doctoral_student" : t);
 
 export type LeftPerson = {
   cwid: string;
-  /** The latest appointment's person type, rank types folded as the page does. */
-  type: string | null;
+  /** The person type they are counted under, rank types folded as the page does. */
+  type: string;
+  /** The year they left or graduated. */
+  year: number;
   deptCode: string | null;
   divCode: string | null;
   deptName: string | null;
@@ -36,61 +55,91 @@ export type LeftPerson = {
 };
 
 export type LeftCounts = { people: number; orcid: number; review: number };
-export type LeftCoverage = LeftCounts & {
-  /** By the page's table keys: person type, `dept:`/`div:` unit value, and the
-   *  department or division name (the site-wide and division tables' keys). */
+export type LeftCoverage = {
+  groups: Record<FormerGroup, LeftCounts>;
+  /** Former affiliated and emeritus faculty, not in `groups`. */
+  affiliatedOut: number;
+  /** Former employees of the picked groups, by unit value (`dept:`/`div:`) and by
+   *  name (`department=`/`division=`), for tables keyed by one or the other. */
   byKey: Map<string, LeftCounts>;
 };
 
+const none = (): LeftCounts => ({ people: 0, orcid: 0, review: 0 });
+
 /**
- * The people who left, under the page's person types, units and the viewer's
- * scope. `types` are the settled ones (empty = every type). A picked center or
- * institution matches nobody: those keep no record of who left. Pure.
+ * The people who left since `since`, under the page's person types, units and the
+ * viewer's scope. `types`: null = nobody chose any, so every type counts, affiliated
+ * and emeritus faculty only with `affiliated`; empty = every type was asked for.
+ * `byKey` holds only `picked` groups. Pure.
  */
 export function foldLeft(
-  people: LeftPerson[],
-  { types, units, scope }: { types: string[]; units: string[]; scope: DataQualityScope },
+  people: readonly LeftPerson[],
+  {
+    since,
+    types,
+    affiliated,
+    units,
+    scope,
+    picked,
+  }: {
+    since: number;
+    types: readonly string[] | null;
+    affiliated: boolean;
+    units: readonly string[];
+    scope: DataQualityScope;
+    picked: readonly string[];
+  },
 ): LeftCoverage {
-  const picked = units.flatMap((v) => parseUnitValue(v) ?? []);
+  const wanted = units.flatMap((v) => parseUnitValue(v) ?? []);
   const inUnit = (p: LeftPerson, kind: string, code: string) =>
     (kind === "department" && p.deptCode === code) || (kind === "division" && p.divCode === code);
-  const kept = people.filter(
-    (p) =>
-      (types.length === 0 ||
-        types.includes("any") ||
-        (p.type !== null && types.includes(p.type))) &&
-      (picked.length === 0 || picked.some((u) => inUnit(p, u.kind, u.code))) &&
-      (scope.all || [p.deptCode, p.divCode].some((c) => c !== null && scope.unitCodes.includes(c))),
-  );
+  const typeOk = new Set((types ?? []).map(foldPhd));
+  const anyType = types === null || types.length === 0 || typeOk.has(PERSON_TYPE_ANY);
   const add = (c: LeftCounts, p: LeftPerson) => {
     c.people += 1;
     if (p.orcid) c.orcid += 1;
     else if (p.review) c.review += 1;
   };
-  const total: LeftCounts = { people: 0, orcid: 0, review: 0 };
-  const byKey = new Map<string, LeftCounts>();
-  for (const p of kept) {
-    add(total, p);
+  const out: LeftCoverage = {
+    groups: { alumni: none(), faculty: none(), postdocs: none(), staff: none() },
+    affiliatedOut: 0,
+    byKey: new Map(),
+  };
+  for (const p of people) {
+    const group = GROUP_OF[p.type];
+    if (group === undefined || p.year < since) continue;
+    if (!anyType && !typeOk.has(p.type)) continue;
+    if (wanted.length > 0 && !wanted.some((u) => inUnit(p, u.kind, u.code))) continue;
+    if (!scope.all && ![p.deptCode, p.divCode].some((c) => c !== null && scope.unitCodes.includes(c)))
+      continue;
+    if (types === null && !affiliated && isAffiliated(p.type)) {
+      out.affiliatedOut += 1;
+      continue;
+    }
+    add(out.groups[group], p);
+    if (!picked.includes(group)) continue;
     const keys = [
-      p.type,
       p.deptCode && `dept:${p.deptCode}`,
       p.divCode && `div:${p.divCode}`,
-      p.deptName,
-      p.divName,
+      p.deptName && `department=${p.deptName}`,
+      p.divName && `division=${p.divName}`,
     ];
     for (const k of new Set(keys))
       if (k) {
-        const c = byKey.get(k) ?? { people: 0, orcid: 0, review: 0 };
+        const c = out.byKey.get(k) ?? none();
         add(c, p);
-        byKey.set(k, c);
+        out.byKey.set(k, c);
       }
   }
-  return { ...total, byKey };
+  return out;
 }
 
 type Client = Pick<
   PrismaClient,
   | "wcmAppointment"
+  | "phdMentorRelationship"
+  | "studentPhdProgram"
+  | "aocMentee"
   | "scholar"
   | "personOrcid"
   | "personOrcidCandidate"
@@ -99,9 +148,12 @@ type Client = Pick<
   | "division"
 >;
 
-/** Everyone who left since 2020, unfiltered (`foldLeft` narrows). */
-export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
-  const [appointments, active, depts, divs] = await Promise.all([
+/** Everyone who left or graduated, every year on file, unfiltered (`foldLeft` narrows). */
+export async function loadLeftPeople(
+  db: Client,
+  thisYear = new Date().getUTCFullYear(),
+): Promise<LeftPerson[]> {
+  const [appointments, active, depts, divs, phds, programs, mds] = await Promise.all([
     db.wcmAppointment.findMany({
       select: {
         cwid: true,
@@ -115,14 +167,33 @@ export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
     db.scholar.findMany({ where: { deletedAt: null, status: "active" }, select: { cwid: true } }),
     db.department.findMany({ select: { code: true, name: true } }),
     db.division.findMany({ select: { code: true, name: true } }),
+    db.phdMentorRelationship.findMany({
+      where: { conferralYear: { not: null } },
+      select: { menteeCwid: true, conferralYear: true },
+    }),
+    db.studentPhdProgram.findMany({
+      where: { status: "student:expired" },
+      select: { cwid: true, endDate: true, exitReason: true },
+    }),
+    db.aocMentee.findMany({
+      where: { graduationYear: { not: null } },
+      select: { menteeCwid: true, graduationYear: true, programType: true },
+    }),
   ]);
   const key = (c: string) => c.trim().toLowerCase();
   const stillHere = new Set(active.map((s) => key(s.cwid)));
   const byCwid = new Map<string, (typeof appointments)[number][]>();
-  for (const a of appointments) byCwid.set(key(a.cwid), [...(byCwid.get(key(a.cwid)) ?? []), a]);
-  const latest = new Map<string, (typeof appointments)[number]>();
+  for (const a of appointments) {
+    const k = key(a.cwid);
+    if (a.isCurrent) stillHere.add(k);
+    const rows = byCwid.get(k);
+    if (rows) rows.push(a);
+    else byCwid.set(k, [a]);
+  }
+  type Last = { type: string; at: Date; deptCode: string | null; divCode: string | null };
+  const latest = new Map<string, Last>();
   for (const [cwid, rows] of byCwid) {
-    if (stillHere.has(cwid) || rows.some((r) => r.isCurrent)) continue;
+    if (stillHere.has(cwid)) continue;
     // The latest to end. Of two that ended the same day, the more senior person type
     // (full-time over affiliated faculty), then the one that names a division.
     const label = (r: (typeof rows)[number]) => ({
@@ -136,8 +207,33 @@ export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
         Number(!!b.divCode) - Number(!!a.divCode);
       return by > 0 ? b : a;
     });
-    if (last.endDate !== null && last.endDate >= LEFT_SINCE) latest.set(cwid, last);
+    if (last.endDate !== null)
+      latest.set(cwid, {
+        type: foldRankType(last.personType) ?? last.personType,
+        at: last.endDate,
+        deptCode: last.deptCode,
+        divCode: last.divCode,
+      });
   }
+  // A degree counts when it is the more recent; an appointment that ended the same day wins.
+  const degree = (cwid: string, type: string, at: Date) => {
+    const k = key(cwid);
+    if (stillHere.has(k) || at.getUTCFullYear() > thisYear) return;
+    const was = latest.get(k);
+    if (!was || at > was.at) latest.set(k, { type, at, deptCode: null, divCode: null });
+  };
+  // Only the year is on file: degrees are conferred in May.
+  const may = (year: number) => new Date(Date.UTC(year, 4, 1));
+  const conferrals = phds.filter((d) => d.conferralYear! <= thisYear);
+  for (const d of conferrals) degree(d.menteeCwid, "doctoral_student", may(d.conferralYear!));
+  // A conferral year is the degree itself, so it wins over the program row.
+  const conferred = new Set(conferrals.map((d) => key(d.menteeCwid)));
+  for (const r of programs)
+    if (r.endDate && /\bgrad/i.test(r.exitReason ?? "") && !conferred.has(key(r.cwid)))
+      degree(r.cwid, "doctoral_student", r.endDate);
+  // "ECR" mentees are early-career researchers, not students.
+  for (const m of mds.filter((r) => r.programType !== "ECR"))
+    degree(m.menteeCwid, "doctoral_student_md", may(m.graduationYear!));
   const cwids = [...latest.keys()];
   if (cwids.length === 0) return [];
   const [confirmed, profiles, candidates, dismissed] = await Promise.all([
@@ -146,7 +242,8 @@ export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
       select: { cwid: true, orcid: true },
     }),
     db.scholar.findMany({
-      where: { cwid: { in: cwids }, orcid: { not: null } },
+      // An equal id on a Cornell Ithaca row can be someone else (etl/ithaca-roster/plan.ts).
+      where: { cwid: { in: cwids }, orcid: { not: null }, campus: { not: "ithaca" } },
       select: { cwid: true },
     }),
     db.personOrcidCandidate.findMany({
@@ -169,7 +266,8 @@ export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
     const a = latest.get(cwid)!;
     return {
       cwid,
-      type: foldRankType(a.personType),
+      type: a.type,
+      year: a.at.getUTCFullYear(),
       deptCode: a.deptCode,
       divCode: a.divCode,
       deptName: a.deptCode ? (deptName.get(a.deptCode) ?? null) : null,

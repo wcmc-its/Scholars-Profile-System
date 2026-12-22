@@ -29,16 +29,34 @@ import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { type FundingFilter, fundingOptions } from "@/lib/edit/funding-filter";
 import type { CampusView } from "@/lib/edit/orcid-coverage";
+import {
+  type Status,
+  type StatusParams,
+  DEFAULT_SINCE,
+  FIRST_SINCE,
+  FORMER_GROUPS,
+  NO_ALUMNI_HERE,
+  STATUS_LABELS,
+  appendStatus,
+  normalStatus,
+  onlyIthacaUnits,
+  statusInView,
+  statusSummary,
+} from "@/lib/edit/orcid-coverage-status";
 import { ITHACA_ROLES } from "@/lib/eligibility";
 import { formatRoleCategory } from "@/lib/role-display";
 
-type Sel = {
+type Sel = StatusParams & {
   nih: FundingFilter;
   types: string[];
   units: string[];
   campus?: CampusView;
-  /** Status: people who left since 2020 counted too (WCM only). */
-  left?: true;
+};
+
+const STATUS_NOTES: Partial<Record<Status, string>> = {
+  alumni: "PhD and MD graduates",
+  faculty: "Full-time and part-time",
+  staff: "The “Non-faculty academic” person type",
 };
 
 const BOTH = "Narrows every number on the page.";
@@ -71,11 +89,18 @@ const ANY = "any";
 /** A campus switch keeps only the selections that still mean something there.
  *  To Both from one campus, the person types are dropped: they are that campus's
  *  roles and would leave the other campus empty. The units go too: they name their
- *  own people. Same as opening `?campus=all`. Pure. */
+ *  own people. Same as opening `?campus=all`. To Weill Cornell Medicine, Cornell
+ *  Ithaca's own units go. Pure. */
 export function campusSwitch(sel: Sel, campus: CampusView): Sel {
   if (campus === "ithaca")
-    return { nih: "all", units: [], types: sel.types.filter(isIthacaRole), campus };
-  if (campus === "wcm") return { ...sel, types: sel.types.filter((t) => !isIthacaRole(t)), campus };
+    return { ...sel, nih: "all", units: [], types: sel.types.filter(isIthacaRole), campus };
+  if (campus === "wcm")
+    return {
+      ...sel,
+      types: sel.types.filter((t) => !isIthacaRole(t)),
+      units: onlyIthacaUnits(sel.units) ? [] : sel.units,
+      campus,
+    };
   return sel.campus === "all" ? sel : { ...sel, types: [], units: [], campus };
 }
 
@@ -94,7 +119,7 @@ function query(s: Sel) {
   for (const u of s.units) q.append("unit", u);
   q.set("nih", s.nih);
   if (s.campus === "ithaca" || s.campus === "all") q.set("campus", s.campus);
-  else if (s.left) q.set("left", "1");
+  appendStatus(q, s);
   return `?${q.toString()}`;
 }
 
@@ -105,7 +130,10 @@ export function CoverageFilterBar({
   hideType = false,
   hideNih = false,
   ownUnits = [],
+  statusCounts = {},
 }: {
+  /** People per status under the other filters; a missing one shows no number. */
+  statusCounts?: Partial<Record<Status, number>>;
   /** A scoped viewer's own units, shown as chosen when none is picked, the way the
    *  default campus is (Paul, 12-18). Not removable: they are what the page counts. */
   ownUnits?: string[];
@@ -138,6 +166,21 @@ export function CoverageFilterBar({
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
   ];
   const ithaca = sel.campus === "ithaca";
+  // A college is Cornell Ithaca's, though it leaves the campus view (`pickUnits`).
+  const colleges = onlyIthacaUnits(sel.units);
+  const view = statusInView(sel.status, {
+    campus: sel.campus,
+    units: sel.units,
+    own: scoped ? ownUnits : undefined,
+  });
+  const since = sel.since ?? DEFAULT_SINCE;
+  const years = Array.from(
+    { length: new Date().getUTCFullYear() - FIRST_SINCE + 1 },
+    (_, i) => FIRST_SINCE + i,
+  ).reverse();
+  const former = FORMER_GROUPS.filter(
+    (g) => view.noRecord === null && (g !== "alumni" || view.alumni),
+  );
   const allDefs: FacetDef[] = [
     {
       key: "campus",
@@ -166,12 +209,46 @@ export function CoverageFilterBar({
     {
       key: "status",
       label: "Status",
-      // Current people are always counted: the percentages are theirs.
       options: [
-        { value: "current", label: "Current", count: -1 },
-        { value: "left", label: "Left since 2020", count: -1 },
+        { value: "current", label: STATUS_LABELS.current, count: statusCounts.current ?? -1 },
+        ...former.map((g, i) => ({
+          value: g,
+          label: STATUS_LABELS[g],
+          count: statusCounts[g] ?? -1,
+          // "Include them" adds the former affiliated and emeritus faculty here.
+          note:
+            g === "faculty" && sel.types.includes(ANY)
+              ? "Full-time, part-time, affiliated and emeritus"
+              : STATUS_NOTES[g],
+          ...(i === 0
+            ? {
+                heading: `No longer here${sel.campus === "all" ? " (Weill Cornell Medicine only)" : ""}`,
+              }
+            : {}),
+        })),
       ],
-      scope: "People who left are counted beside the numbers, never in the percentages.",
+      summary: statusSummary(view.status, since),
+      extra:
+        view.noRecord === null ? (
+          <label className="border-apollo-border flex items-center justify-between gap-2 border-t px-3 py-2 text-[13.5px]">
+            Left or graduated since
+            <select
+              value={since}
+              onChange={(e) => apply({ ...sel, since: Number(e.target.value) })}
+              className="border-apollo-border-strong bg-apollo-surface rounded-md border px-2 py-1"
+              data-testid="orcid-coverage-since"
+            >
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null,
+      scope:
+        view.noRecord ??
+        `The figures at the top count current people only.${view.alumni ? "" : ` ${NO_ALUMNI_HERE}`}`,
     },
     {
       key: "dept",
@@ -207,9 +284,7 @@ export function CoverageFilterBar({
   const defs = allDefs.filter(
     (d) =>
       !(scoped && d.key === "campus") &&
-      // No record of who left Cornell Ithaca.
-      !(sel.campus !== undefined && sel.campus !== "wcm" && d.key === "status") &&
-      !(ithaca && d.key !== "campus" && d.key !== "type" && d.key !== "college") &&
+      !(ithaca && !["campus", "type", "status", "college"].includes(d.key)) &&
       !(d.key === "college" && d.options.length === 0) &&
       !(hideType && d.key === "type" && sel.types.length === 0) &&
       !(hideNih && d.key === "nih" && sel.nih === "all"),
@@ -219,7 +294,7 @@ export function CoverageFilterBar({
   const shownUnits = sel.units.length > 0 ? sel.units : ownUnits;
   const selected = (d: FacetDef): string[] =>
     d.key === "campus"
-      ? sel.campus === "ithaca"
+      ? sel.campus === "ithaca" || colleges
         ? ["ithaca"]
         : sel.campus === "all"
           ? ["both"]
@@ -229,18 +304,30 @@ export function CoverageFilterBar({
           ? []
           : [sel.nih]
         : d.key === "status"
-          ? ["current", ...(sel.left ? ["left"] : [])]
+          ? view.status
           : d.key === "type"
             ? sel.types
             : shownUnits.filter((u) => d.options.some((o) => o.value === u));
   const toCampus = (campus: CampusView): Sel => campusSwitch(sel, campus);
+  // Without its last college, the page goes back to the Cornell Ithaca view.
+  const withUnits = (next: string[]): Sel =>
+    !scoped && colleges && next.length === 0 ? toCampus("ithaca") : pickUnits(sel, next);
   const toggle = (d: FacetDef, value: string) => {
     if (d.key === "campus")
       return apply(toCampus(value === "ithaca" ? "ithaca" : value === "both" ? "all" : "wcm"));
     if (d.key === "nih") return apply({ ...sel, nih: value as FundingFilter });
     if (d.key === "status") {
-      if (value !== "left") return;
-      return apply({ ...sel, left: sel.left ? undefined : true });
+      if (view.noRecord !== null) return; // Current is the only choice.
+      const s = value as Status;
+      // A pick this view cannot count (alumni, for a unit) is kept for when it can.
+      const hidden = (sel.status ?? []).filter(
+        (v) => v !== "current" && !former.some((g) => g === v),
+      );
+      const next = view.status.includes(s)
+        ? view.status.filter((v) => v !== s)
+        : [...view.status, s];
+      // Nothing left ticked falls back to Current.
+      return apply({ ...sel, status: normalStatus([...next, ...hidden]) });
     }
     // Unticking one of the viewer's own units keeps the rest.
     const list =
@@ -252,15 +339,15 @@ export function CoverageFilterBar({
     const next = list.includes(value)
       ? list.filter((v) => v !== value)
       : [...list.filter((v) => v !== ANY), value];
-    apply(d.key === "type" ? { ...sel, types: next } : pickUnits(sel, next));
+    apply(d.key === "type" ? { ...sel, types: next } : withUnits(next));
   };
   const clear = (d: FacetDef) => {
     if (d.key === "campus") return apply(toCampus("wcm"));
     if (d.key === "nih") return apply({ ...sel, nih: "all" });
     if (d.key === "type") return apply({ ...sel, types: [] });
-    if (d.key === "status") return apply({ ...sel, left: undefined });
+    if (d.key === "status") return apply({ ...sel, status: undefined, since: undefined });
     const mine = new Set(d.options.map((o) => o.value));
-    apply({ ...sel, units: sel.units.filter((u) => !mine.has(u)) });
+    apply(withUnits(sel.units.filter((u) => !mine.has(u))));
   };
 
   const labelOf = (d: FacetDef, v: string) =>
