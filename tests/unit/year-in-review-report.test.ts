@@ -124,6 +124,15 @@ describe("parseYear / fiscalYearLabel / personTypesFor / topCounts", () => {
       { name: "b", count: 2 },
     ]);
   });
+
+  it("counts names that differ only in case as one, in the most common spelling", () => {
+    expect(topCounts(["Anesthesiology Clinics", "Anesthesiology clinics"], 5)).toEqual([
+      { name: "Anesthesiology clinics", count: 2 },
+    ]);
+    expect(topCounts(["Pain Medicine", "Pain medicine", "Pain medicine"], 5)).toEqual([
+      { name: "Pain medicine", count: 3 },
+    ]);
+  });
 });
 
 describe("yearInReviewSentences", () => {
