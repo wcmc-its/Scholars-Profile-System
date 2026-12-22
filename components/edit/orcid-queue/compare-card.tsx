@@ -82,6 +82,7 @@ import {
   type OrcidSharedPaper,
   replaceLockedLine,
 } from "@/lib/edit/orcid-queue";
+import { givenNameClash } from "@/lib/names/given-name-clash";
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
@@ -745,20 +746,36 @@ export function CompareCard({
   const rejectOthers = alsoReject && !tooMany;
   /** Replace is refused for this iD on file (step 6): say why, no Confirm. */
   const locked = r.state === "conflict" ? replaceLockedLine(card.onFile) : null;
-  const confirm = () =>
-    locked
-      ? undefined
-      : void onDecide(r, "confirm", {
+  /** The first name on the record is another name than the scholar's. Quiet when the
+   *  record carries their verified email or the NetID fits it: that settles who it is. */
+  const clash =
+    d && !d.names.givenAgrees && !d.email && !d.netidFits
+      ? givenNameClash(card.scholarNames, d.names.orcid.given)
+      : null;
+  /** The pair whose name warning was raised by a first Confirm. */
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const asking = !!clash && askedFor === pairKey(r.cwid, r.orcid);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const confirm = (sure = false) => {
+    if (locked) return;
+    if (clash && !(asking && sure)) {
+      setAskedFor(pairKey(r.cwid, r.orcid));
+      confirmRef.current?.focus();
+      return;
+    }
+    void onDecide(r, "confirm", {
       others: rejectOthers ? others : [],
       retire: rejectOthers && retire,
     });
+  };
   const dismiss = () => void onDecide(r, "dismiss");
   const none =
     open.length > 1
       ? () => void onDecide(open[0]!, "dismiss", { others: open.slice(1), noneOfThese: true })
       : null;
   const keys = useRef<{ c: () => void; x: () => void; n: (() => void) | null } | null>(null);
-  keys.current = live ? { c: confirm, x: dismiss, n: none } : null;
+  // C raises the name warning but never answers it: only the button does.
+  keys.current = live ? { c: () => confirm(), x: dismiss, n: none } : null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const act =
@@ -1265,15 +1282,24 @@ export function CompareCard({
             </span>
           ) : (
             <Button
+              ref={confirmRef}
               type="button"
               size="sm"
               disabled={busy}
-              onClick={confirm}
+              // The second click of a double click does not answer the warning.
+              onClick={(e) => confirm(e.detail < 2)}
+              aria-describedby={clash ? "orcid-queue-name-clash" : undefined}
               className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
               data-testid="orcid-queue-confirm"
             >
-              {r.state === "conflict" ? "Replace with this iD" : "Confirm"}
-              <Kbd tone="dark">C</Kbd>
+              {r.state === "conflict"
+                ? asking
+                  ? "Replace anyway"
+                  : "Replace with this iD"
+                : asking
+                  ? "Confirm anyway"
+                  : "Confirm"}
+              {asking ? null : <Kbd tone="dark">C</Kbd>}
             </Button>
           )}
           <Button
@@ -1300,6 +1326,19 @@ export function CompareCard({
             >
               None of these <Kbd>N</Kbd>
             </Button>
+          ) : null}
+          {clash ? (
+            <span
+              id="orcid-queue-name-clash"
+              role="status"
+              className="text-apollo-amber basis-full"
+              data-testid="orcid-queue-name-clash"
+            >
+              The first name differs: {clash.theirs} on ORCID, {clash.ours} here.
+              {asking
+                ? ` If this is still the same person, choose ${r.state === "conflict" ? "Replace" : "Confirm"} anyway.`
+                : ""}
+            </span>
           ) : null}
           {/* Line two: what happens to the other candidates, then the key hint. */}
           {single ? null : <span className="h-0 basis-full" />}

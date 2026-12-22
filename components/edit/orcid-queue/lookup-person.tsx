@@ -66,6 +66,7 @@ import {
   workHref,
 } from "@/lib/edit/orcid-queue";
 import { profilePath } from "@/lib/profile-url";
+import { givenNameClash } from "@/lib/names/given-name-clash";
 import { cn } from "@/lib/utils";
 
 const DEST_LABEL = {
@@ -351,6 +352,8 @@ type Decide = {
   onQueue: (orcid: string) => void;
   onUndoQueue: (orcid: string) => void;
   /** Confirm was pressed; `ask`: the first look is not Strong, so ask first. */
+  /** The name on file, null when none; `who` is what a sentence calls them. */
+  name: string | null;
   onConfirm: (orcid: string, ask: boolean) => void;
   onCancelConfirm: () => void;
   onUndoConfirm: (orcid: string) => void;
@@ -452,6 +455,11 @@ function Records({
                   true,
                 )
               : null;
+            const names = r.facts?.names;
+            const clash =
+              names && !names.givenAgrees && r.look?.band !== "email_verified"
+                ? givenNameClash([decide.name], names.given)
+                : null;
             const asking = decide.asking === r.orcid && label !== null;
             return (
               <tbody key={r.orcid} data-row={r.orcid} data-testid={`orcid-person-row-${r.orcid}`}>
@@ -572,7 +580,7 @@ function Records({
                             type="button"
                             size="sm"
                             disabled={decide.busy || asking}
-                            onClick={() => decide.onConfirm(r.orcid, label !== "Strong")}
+                            onClick={() => decide.onConfirm(r.orcid, label !== "Strong" || clash !== null)}
                             aria-label={`Confirm for ${decide.who}: ORCID iD ${r.orcid}`}
                             className="text-[13px] font-normal"
                             data-confirm
@@ -635,6 +643,12 @@ function Records({
                         >
                           <span id={askId}>
                             Confirm this iD for {decide.who}? The first look rates it {label}.
+                            {clash ? (
+                              <span className="text-apollo-amber" data-testid="orcid-person-name-clash">
+                                {" "}
+                                The first name differs: {clash.theirs} on ORCID, {clash.ours} here.
+                              </span>
+                            ) : null}
                           </span>{" "}
                           <Button
                             type="button"
@@ -1116,6 +1130,7 @@ export function OrcidLookupPersonCard({
     confirmed,
     asking,
     who,
+    name: p.name,
     onConfirm: (orcid, ask) => (ask ? setAsking(orcid) : void confirm(orcid)),
     onCancelConfirm: () => setAsking(null),
     onUndoConfirm: (orcid) => void undoConfirm(orcid),
