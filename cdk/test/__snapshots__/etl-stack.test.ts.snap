@@ -2301,7 +2301,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -3202,7 +3202,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -4040,7 +4040,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -4809,7 +4809,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
@@ -6066,7 +6066,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
