@@ -344,8 +344,8 @@ export function TitleFact({ row: x, department }: { row: OrcidQueueRow; departme
         <>
           {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
           {titles.result === null
-            ? sameUnit(titles.orcid.department, department)
-              ? "Same department. Not counted: the title does not match"
+            ? sameUnit(titles.orcid.department, x.detail?.unitMatch ?? department)
+              ? `${sameUnit(titles.orcid.department, department) ? "Same department" : "Same division"}, different title`
               : "Title and department do not match ours"
             : TITLE_VERDICT[titles.result]}
           {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}

@@ -170,7 +170,7 @@ import {
 } from "./institution-match";
 import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
-import { titleDetailOf } from "./title-match";
+import { titleDetailOf, unitMatchOf } from "./title-match";
 import {
   bandOf,
   instMatchFacts,
@@ -498,6 +498,7 @@ type EvidenceScholar = NamedScholar & {
    *  Absent = not known: no title match. */
   primaryTitle?: string | null;
   primaryDepartment?: string | null;
+  division?: { name: string } | null;
   /** `scholar.campus`: "wcm" or "ithaca". Absent = WCM. */
   campus?: string | null;
 };
@@ -521,6 +522,8 @@ export type BandFlags = {
   /** `ORCID_UNIQUE_NAME_OWN_CAMPUS`: the unique-name rule asks for a line on the
    *  scholar's own campus (`campusLine`) instead of a Weill Cornell line. */
   uniqueNameOwnCampus?: boolean;
+  /** `ORCID_TWO_KINDS_BAND` */
+  twoKindsBand?: boolean;
 };
 
 type BandRow = Pick<
@@ -571,9 +574,42 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
       );
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
-    (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true))
+    (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true)) ||
+    (flags.twoKindsBand === true && isTwoKindsStrong(r))
     ? "strong"
     : lifted;
+}
+
+/** How many kinds of evidence, beyond the name, tie the record to the scholar:
+ *  a Cornell or WCM affiliation or email; our department or division on such an entry;
+ *  another institution from the scholar's own history (Identity repeats Cornell there,
+ *  which is the first kind, not a second); and publications (a shared paper, or an
+ *  uncontested accepted byline that prints the iD). Pure. */
+export function evidenceKinds(
+  r: Pick<BandRow, "instMatch" | "shared" | "evidenceDetail">,
+): number {
+  const d = r.evidenceDetail;
+  return [
+    r.instMatch,
+    d.unitMatch !== undefined,
+    (d.institutions ?? []).some((p) => p.ours.source !== "wcm" && !/cornell/i.test(p.orcid.name)),
+    r.shared >= 1 || bylineBandPapers(d.byline) >= 1,
+  ].filter(Boolean).length;
+}
+
+/** Two or more kinds of evidence (`evidenceKinds`), the names agree, nobody competes
+ *  and ReCiter rejected none of the iD's papers. Strong whatever the name-only cap
+ *  says. On prod's pairs rated below Strong, 2026-12-22: 255 confirmed, 1 whose
+ *  scholar has another iD, 599 open. Pure. */
+export function isTwoKindsStrong(
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "instMatch" | "shared" | "evidenceDetail">,
+): boolean {
+  return (
+    r.nameAgrees &&
+    !r.competitor &&
+    (r.evidenceDetail.rpmRejected ?? 0) === 0 &&
+    evidenceKinds(r) >= 2
+  );
 }
 
 /** The record lists a Weill Cornell line and no other ORCID record carries its
@@ -721,6 +757,8 @@ export function assembleEvidence(args: {
   titleSignal?: boolean;
   /** `ORCID_WEILL_LINE_BAND`. Absent = false: `weillLine` is stored, the band ignores it. */
   weillLineBand?: boolean;
+  /** `ORCID_TWO_KINDS_BAND`. Absent = false: `unitMatch` is stored, the band ignores it. */
+  twoKindsBand?: boolean;
   /** `ORCID_UNIQUE_NAME_BAND`. No effect here: `nameCount` is looked up after assembly. */
   uniqueNameBand?: boolean;
   /** cwid → the scholar's appointment years, for `weillLine`. Absent = none known. */
@@ -869,10 +907,12 @@ export function assembleEvidence(args: {
     };
     const sources = [...(args.sources?.get(key(p.cwid, p.orcid)) ?? [])].sort();
     // The title signal reads Cornell employment entries only (the inst_match test).
+    const cornellJobs = f.orgs.filter(
+      (o) => o.kind === "employment" && instMatchFacts({ emails: [], orgs: [o] }).pairs.length > 0,
+    );
+    const unitMatch = unitMatchOf(cornellJobs, [s.primaryDepartment, s.division?.name]);
     const titles = titleDetailOf(
-      f.orgs.filter(
-        (o) => o.kind === "employment" && instMatchFacts({ emails: [], orgs: [o] }).pairs.length > 0,
-      ),
+      cornellJobs,
       { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
     );
     const weillLine = weillLineOf(
@@ -911,6 +951,7 @@ export function assembleEvidence(args: {
       nameOnly: isNameOnly(sources),
       rpmRejected: args.rpmRejected?.get(key(p.cwid, p.orcid)) ?? 0,
       ...(titles ? { titles } : {}),
+      ...(unitMatch ? { unitMatch } : {}),
       ...(weillLine ? { weillLine } : {}),
       ...(campusLineOf(inst, s.campus) ? { campusLine: true as const } : {}),
       ...(s.campus === "ithaca" && !givenAgrees && rule !== null && netidFitsRecord(p.cwid, f)
@@ -1266,6 +1307,20 @@ export function titleSignalShift(
     { ...flags, nameOnlyCap: true, titleSignal: false },
     { ...flags, nameOnlyCap: true, titleSignal: true },
   );
+}
+
+/** `ORCID_TWO_KINDS_BAND`: exactly "on" rates a clean pair with two or more kinds of
+ *  evidence Strong. */
+export function isTwoKindsBandEnabled(): boolean {
+  return process.env.ORCID_TWO_KINDS_BAND === "on";
+}
+
+/** Rows whose band the two-kinds rule would change, as `nameOnlyCapShift`. Pure. */
+export function twoKindsShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(rows, { ...flags, twoKindsBand: false }, { ...flags, twoKindsBand: true });
 }
 
 /** `ORCID_UNIQUE_NAME_BAND`: exactly "on" rates a clean pair with a Weill Cornell
@@ -1718,6 +1773,7 @@ async function main(): Promise<number> {
       campus: true,
       primaryTitle: true,
       primaryDepartment: true,
+      division: { select: { name: true } },
     },
   });
   // WCM: active scholars. Cornell Ithaca rows join the scored population with
@@ -1943,6 +1999,7 @@ async function main(): Promise<number> {
     rpmRejectedContests: isRpmRejectedContestsEnabled(),
     titleSignal: isTitleSignalEnabled(),
     weillLineBand: isWeillLineBandEnabled(),
+    twoKindsBand: isTwoKindsBandEnabled(),
     uniqueNameBand: isUniqueNameBandEnabled(),
     uniqueNameOwnCampus: isUniqueNameOwnCampusEnabled(),
   };
@@ -2060,6 +2117,9 @@ async function main(): Promise<number> {
   );
   console.log(
     `unique-name rule, own-campus line ${flags.uniqueNameOwnCampus ? "ON" : "off (ORCID_UNIQUE_NAME_OWN_CAMPUS)"}: ${rows.filter((r) => r.evidenceDetail.campusLine).length} rows with a line on the scholar's own campus; band moves it makes with the unique-name rule on: ${JSON.stringify(bandMoves(rows, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: false }, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: true }))}`,
+  );
+  console.log(
+    `two-kinds rule ${flags.twoKindsBand ? "ON" : "off (ORCID_TWO_KINDS_BAND)"}: ${rows.filter((r) => r.evidenceDetail.unitMatch).length} rows naming our department or division; band moves it makes: ${JSON.stringify(twoKindsShift(rows, flags))}`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 
