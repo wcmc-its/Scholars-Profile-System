@@ -1436,9 +1436,13 @@ export class EtlStack extends Stack {
     // ORCID Connect client (scholars/<env>/orcid-api, see app-stack.ts), so the
     // weekly run gets its own ORCID rate limit instead of the shared anonymous
     // one (2026-12-20: 553 of 1,206 fetches failed late in an anonymous run). A
-    // refused token falls back to anonymous; staging holds a sandbox client,
-    // which pub.orcid.org refuses, so staging stays anonymous. addSecret grants
-    // the sources execution role read on this secret only.
+    // refused token falls back to anonymous. Staging's ORCID_CONNECT_* keys are a
+    // sandbox client, which pub.orcid.org refuses (2026-12-21: HTTP 401, then an
+    // anonymous run stopped by rate limits), so staging reads a copy of the
+    // production client under ORCID_PUBLIC_* in its own secret. Rotating the
+    // production client means updating that copy too. addSecret grants the
+    // sources execution role read on this secret only.
+    const orcidKey = env === "prod" ? "ORCID_CONNECT" : "ORCID_PUBLIC";
     const orcidApiSecret = secretsmanager.Secret.fromSecretNameV2(
       this,
       "EtlOrcidApiSecret",
@@ -1446,11 +1450,11 @@ export class EtlStack extends Stack {
     );
     sourcesUnit.container.addSecret(
       "ORCID_CLIENT_ID",
-      ecs.Secret.fromSecretsManager(orcidApiSecret, "ORCID_CONNECT_CLIENT_ID"),
+      ecs.Secret.fromSecretsManager(orcidApiSecret, `${orcidKey}_CLIENT_ID`),
     );
     sourcesUnit.container.addSecret(
       "ORCID_CLIENT_SECRET",
-      ecs.Secret.fromSecretsManager(orcidApiSecret, "ORCID_CONNECT_CLIENT_SECRET"),
+      ecs.Secret.fromSecretsManager(orcidApiSecret, `${orcidKey}_CLIENT_SECRET`),
     );
     // ASMS_TLS_VERIFY -- verify the ASMS SQL Server certificate (Amazon RDS for
     // SQL Server, chains to the RDS CA bundle in the image) instead of
