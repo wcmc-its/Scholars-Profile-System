@@ -54,13 +54,12 @@ const ITHACA_TYPE_OPTIONS = ITHACA_ROLES.map((value) => ({
 
 /** The Person type options for a campus view. They count the page's population, so
  *  they add up to its total: the facet load already holds exactly the rows the view
- *  reads (Cornell Ithaca rows only when shown). Cornell Ithaca lists all six roles
- *  but graduate students, whom the college view leaves out (plan decision 7). Pure. */
+ *  reads (Cornell Ithaca rows only when shown). Cornell Ithaca lists all six roles.
+ *  Pure. */
 export function typeOptions(roles: DataQualityFacets["roleCategories"], campus?: CampusView) {
-  if (campus === "all") return roles.filter((r) => r.value !== "ithaca_student_grad");
   if (campus !== "ithaca") return roles;
   const count = new Map(roles.map((r) => [r.value, r.count]));
-  return ITHACA_TYPE_OPTIONS.filter((o) => o.value !== "ithaca_student_grad").map((o) => ({
+  return ITHACA_TYPE_OPTIONS.map((o) => ({
     ...o,
     count: count.get(o.value) ?? 0,
   }));

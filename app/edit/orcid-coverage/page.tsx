@@ -86,7 +86,6 @@ import { orcidPeopleCapSentence } from "@/lib/edit/orcid-coverage-people";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { PERSON_TYPE_ANY, unitLabels } from "@/lib/edit/person-filter";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
-import { ITHACA_ROLES } from "@/lib/eligibility";
 import { formatRoleCategory } from "@/lib/role-display";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { cn } from "@/lib/utils";
@@ -743,7 +742,6 @@ function Body({
   const { params, impact, selected } = data;
   const both = params.campus === "all";
   const urgent = data.urgent ?? null;
-  const listed = listedParams(params, lens);
   const roster = (p: OrcidCoverageParams, orcid?: "missing" | "ask") =>
     rosterLinks ? orcidCoverageRosterHref(p, orcid) : null;
   const queueHref = (p: OrcidCoverageParams) =>
@@ -757,7 +755,7 @@ function Body({
   const rowHrefs = (narrow: (key: string) => Partial<OrcidCoverageParams> | null) => (r: CoverageRow) => {
     const to = r.key === null || r.partial ? null : narrow(r.key);
     if (to === null) return { ask: null, review: null };
-    const p = { ...listed, ...to };
+    const p = { ...params, ...to };
     return {
       ask: roster(p, "ask"),
       // The queue also lists people who hold an iD and have another suggested.
@@ -883,15 +881,15 @@ function Body({
             urgent={urgent}
             elsewhere={data.elsewhere}
             hrefs={{
-              people: roster(listed),
-              ask: roster(listed, "ask"),
-              queue: queueHref(listed),
+              people: roster(params),
+              ask: roster(params, "ask"),
+              queue: queueHref(params),
               // Every current NIH award passes every funding choice but the two "no award"
               // ones, where this number is zero and not linked.
               urgent:
                 urgent?.kind === "class"
                   ? "#start"
-                  : roster({ ...listed, nih: "current" }, "missing"),
+                  : roster({ ...params, nih: "current" }, "missing"),
             }}
           />
         )}
@@ -921,7 +919,7 @@ function Body({
         people={start}
         urgent={urgent}
         missing={missing}
-        allHref={roster(listed, "missing")}
+        allHref={roster(params, "missing")}
         canOpen={rosterLinks}
       />
 
@@ -978,14 +976,6 @@ function Body({
       ) : null}
     </>
   );
-}
-
-/** The people on screen, as another page's filter: the college lens leaves Cornell
- *  Ithaca grad students out, so the lists it opens must too. */
-function listedParams(params: OrcidCoverageParams, lens: OrcidUnitLens): OrcidCoverageParams {
-  if (lens !== "college") return params;
-  const types = params.types.length > 0 ? params.types : [...ITHACA_ROLES];
-  return { ...params, types: types.filter((t) => t !== "ithaca_student_grad") };
 }
 
 /** The queue page's own gate: flag, then `isOrcidQueueTabVisible` with the viewer's
@@ -1177,26 +1167,18 @@ export default async function EditOrcidCoveragePage({
           <p className="m-0 font-semibold" data-testid="orcid-coverage-scope">
             {onScreen}
           </p>
-          {coverage && ((coverage.data.leftOut?.length ?? 0) > 0 || coverage.data.neverCounted) ? (
+          {coverage?.data.leftOut && coverage.data.leftOut.length > 0 ? (
             <p
               className="text-muted-foreground m-0 text-[13.5px]"
               data-testid="orcid-coverage-left-out"
             >
-              {coverage.data.leftOut && coverage.data.leftOut.length > 0 ? (
-                <>
-                  Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
-                  <Link
-                    href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
-                    className={linkClass}
-                  >
-                    Include them
-                  </Link>
-                  {coverage.data.neverCounted ? "." : null}
-                </>
-              ) : null}
-              {coverage.data.neverCounted
-                ? ` Cornell Ithaca graduate students (${coverage.data.neverCounted.toLocaleString()}) are never counted here.`
-                : null}
+              Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
+              <Link
+                href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
+                className={linkClass}
+              >
+                Include them
+              </Link>
             </p>
           ) : null}
           {scope.all ? null : (

@@ -282,22 +282,6 @@ describe("/edit/orcid-coverage", () => {
     expect(h.mockReplace).toHaveBeenLastCalledWith("/edit/orcid-coverage?nih=all", { scroll: false });
   });
 
-  it("says Cornell Ithaca graduate students are never counted, with or without the default's line", async () => {
-    lensLoad(PEOPLE, DEPT_LENS, {
-      leftOut: [{ label: "Cornell Ithaca emeritus", people: 824 }],
-      neverCounted: 4051,
-    });
-    const note = async () => (await open()).getByTestId("orcid-coverage-left-out").textContent;
-    expect(await note()).toBe(
-      "Not counted: 824 Cornell Ithaca emeritus. Include them. Cornell Ithaca graduate students (4,051) are never counted here.",
-    );
-    cleanup();
-    lensLoad(PEOPLE, DEPT_LENS, { leftOut: [], neverCounted: 4051 });
-    expect((await note())!.trim()).toBe(
-      "Cornell Ithaca graduate students (4,051) are never counted here.",
-    );
-  });
-
   it("start with these: name, CWID, reason, one next step; then the rest in Profiles", async () => {
     h.mockStart.mockResolvedValue([
       { cwid: "abc0002", name: "Example Person", roleCategory: "full_time_faculty", home: "Div X", year: null, urgent: true, review: false, tier: "none", sources: 0, accepted: 0 },
@@ -539,14 +523,12 @@ describe("/edit/orcid-coverage — campus", () => {
       expect(p.queryByTestId("orcid-coverage-filter-nih")).toBeNull();
       p.el.querySelector('[data-testid="orcid-coverage-matching"]')?.remove();
       expect(p.el.textContent).not.toMatch(/NIH|eRA/);
-      expect(p.getByTestId("orcid-coverage-have").textContent).toContain("0 of 2 people");
+      expect(p.getByTestId("orcid-coverage-have").textContent).toContain("0 of 3 people");
       cleanup();
     }
-    // Grad students are not counted, so the list leaves them out too.
+    // Everyone on the page is in the list it opens: no person type narrows it.
     const p = await unitPage({ all: false, unitCodes: [], centerCodes: [], institutionCodes: ["Cornell"] });
-    const href = links(p.getByTestId("orcid-coverage-ask"))[0][1];
-    expect(href).toContain("type=ithaca_faculty");
-    expect(href).not.toContain("ithaca_student_grad");
+    expect(links(p.getByTestId("orcid-coverage-ask"))[0][1]).not.toContain("type=");
   });
 });
 
