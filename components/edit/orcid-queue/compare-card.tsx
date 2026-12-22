@@ -296,6 +296,7 @@ export function NameFact({ row: x, fallback }: { row: OrcidQueueRow; fallback?: 
               ? `${verdict.charAt(0).toUpperCase()}${verdict.slice(1)}`
               : `Differs: ${verdict}`}
           </span>
+          {x.detail?.netidFits ? ` · The NetID fits the name on ORCID` : ""}
           {n.aka.length > 0 ? ` · Also known as ${n.aka.join("; ")}` : ""}
         </>
       }

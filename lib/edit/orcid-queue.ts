@@ -458,6 +458,10 @@ export type OrcidEvidenceDetail = {
    *  a WCM scholar, a plain Cornell line or public @cornell.edu email for an Ithaca
    *  one. Absent when it lists none, and on rows an earlier run wrote. */
   campusLine?: true;
+  /** Cornell Ithaca, given names that differ: the surname agrees and the NetID's
+   *  letters are the initials of the record's name (`netidFitsRecord`). Absent
+   *  otherwise, and on rows an earlier run wrote. */
+  netidFits?: true;
   /** ORCID records with the record's exact given + family name, itself included
    *  (`nameCount`); 1 = unique. Looked up only for pairs the unique-name rule could
    *  move. Absent when not looked up or the look-up failed. */
