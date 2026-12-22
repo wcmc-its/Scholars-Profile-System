@@ -1300,16 +1300,6 @@ export default async function EditOrcidCoveragePage({
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   // Under the chosen person types, the units and the viewer's scope. Nobody chose a
   // type: affiliated and emeritus faculty count only where current ones do.
-  const leftPeople = leftR.status === "fulfilled" ? leftR.value : null;
-  // A failed check keeps the caution.
-  const notSearched =
-    leftPeople !== null &&
-    since < DEFAULT_SINCE &&
-    status.some((s) => s !== "current" && s !== "alumni") &&
-    !(await searchedEarlyLeavers(db.read, leftPeople).catch((err: unknown) => {
-      logFailure("orcid_coverage_searched_failed", err);
-      return false;
-    }));
   const left =
     coverage && leftR.status === "fulfilled" && leftR.value
       ? foldLeft(leftR.value, {
@@ -1321,6 +1311,14 @@ export default async function EditOrcidCoveragePage({
           picked: status,
         })
       : null;
+  // A failed check keeps the caution.
+  const notSearched =
+    left !== null &&
+    left.early > 0 &&
+    !(await searchedEarlyLeavers(db.read).catch((err: unknown) => {
+      logFailure("orcid_coverage_searched_failed", err);
+      return false;
+    }));
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
   const where = !unitsShown

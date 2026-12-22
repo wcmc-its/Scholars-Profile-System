@@ -807,7 +807,7 @@ describe("/edit/orcid-coverage — Status (Paul, 2026-12-22)", () => {
   });
 
   it("before 2020: says employees were not searched, until they have been", async () => {
-    h.mockLeft.mockResolvedValue(LEFT);
+    h.mockLeft.mockResolvedValue([...LEFT, leaver("x6", { year: 2011 })]);
     const caution = "We have not looked for iDs of faculty, postdocs or staff who left before 2020";
     const early = await open({ status: ["current", "faculty"], since: "any" });
     expect(h.mockLeft).toHaveBeenLastCalledWith(expect.anything(), 0);

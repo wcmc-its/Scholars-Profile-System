@@ -218,26 +218,37 @@ describe("loadLeftPeople: who is no longer here, once each, by the most recent r
   });
 });
 
-describe("searchedEarlyLeavers: the caution about people who left before 2020", () => {
-  const people = [
-    person({ cwid: "old1", year: 2012 }),
-    person({ cwid: "old2", year: 2012, type: "doctoral_student" }),
-    person({ cwid: "new1", year: 2022 }),
-  ];
-  const run = (matched: string[], profiles: string[] = []) =>
-    searchedEarlyLeavers(
-      {
-        personOrcidCandidate: { findMany: async () => matched.map((cwid) => ({ cwid })) },
-        scholar: { findMany: async () => profiles.map((cwid) => ({ cwid })) },
-      } as never,
-      people,
-    );
+describe("the caution about people who left before 2020", () => {
+  it("counts only employees of the picked groups who pass the filters", () => {
+    const people = [
+      person({ cwid: "a", year: 2012 }),
+      person({ cwid: "b", year: 2012, type: "doctoral_student", deptCode: null }),
+      person({ cwid: "c", year: 2022 }),
+    ];
+    const early = (o: object) => foldLeft(people, { ...OPTS, since: 0, ...o }).early;
+    expect(early({})).toBe(1);
+    expect(early({ units: ["dept:D2"] })).toBe(0);
+    expect(early({ picked: ["alumni"] })).toBe(0);
+    expect(early({ since: 2020 })).toBe(0);
+  });
+
+  const old = { isCurrent: false, endDate: new Date("2012-06-30") };
+  const run = (matched: string[], appts: object[], profiles: string[] = []) => {
+    const of = (rows: object[]) => ({ findMany: async () => rows });
+    return searchedEarlyLeavers({
+      personOrcidCandidate: of(matched.map((cwid) => ({ cwid }))),
+      scholar: of(profiles.map((cwid) => ({ cwid }))),
+      wcmAppointment: of(appts),
+    } as never);
+  };
   it("lifts only for a match that needed the wider search", async () => {
-    expect(await run([])).toBe(false);
-    expect(await run(["new1", "old2"])).toBe(false);
+    expect(await run([], [])).toBe(false);
+    // Left before 2020 once, and again since.
+    const back = { cwid: "a1", isCurrent: false, endDate: new Date("2022-06-30") };
+    expect(await run(["a1"], [{ cwid: "a1", ...old }, back])).toBe(false);
     // A hidden profile row was matched before the search widened.
-    expect(await run(["OLD1"], ["old1"])).toBe(false);
-    expect(await run(["OLD1"])).toBe(true);
+    expect(await run(["A1"], [{ cwid: "a1", ...old }], ["a1"])).toBe(false);
+    expect(await run(["A1"], [{ cwid: "a1", ...old }])).toBe(true);
   });
 });
 

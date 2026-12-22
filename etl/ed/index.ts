@@ -920,7 +920,7 @@ async function main() {
       console.log(`former_faculty_role rewritten: ${rows.length} CWIDs.`);
     }
 
-    // wcm_appointment — current and past appointments since 2020, for unit
+    // wcm_appointment — current and past appointments, every year, for unit
     // reports and the ORCID queue (people who have left). Best-effort like the
     // historical fetch above: on a failed or short read the old rows stay.
     try {

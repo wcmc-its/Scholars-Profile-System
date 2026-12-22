@@ -1,6 +1,6 @@
 /**
  * `former_faculty_grant`: the InfoEd awards led by former faculty
- * (`loadFormerFaculty`) that ran into the years `wcm_appointment` covers. Report
+ * (`loadFormerFaculty`) that ran into 2020 or later (`RECENT_SINCE`). Report
  * 29 counts them under "Faculty at the time".
  *
  * Kept apart from `grant` on purpose: that table feeds public pages and search.
