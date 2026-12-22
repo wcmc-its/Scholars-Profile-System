@@ -95,7 +95,9 @@ export function OrcidQueueGuide({
           <>
             <QueueTerm term="Strong">
               At least 3 shared papers, names that agree, and an affiliation with Cornell or with
-              an institution in the scholar&rsquo;s own history. Or, marked &ldquo;verified
+              an institution in the scholar&rsquo;s own history. Or: a Weill Cornell entry on the
+              ORCID record, names that agree, and no other ORCID record with the same first and
+              last name. Or, marked &ldquo;verified
               email&rdquo;: the ORCID record shows the scholar&rsquo;s own email, verified by
               ORCID. Those with no conflict may be confirmed automatically overnight; they show
               here with an Undo.
@@ -123,7 +125,8 @@ export function OrcidQueueGuide({
         </QueueTerm>
         <QueueTerm term="Strong">
           At least 3 shared papers, names that agree, and an affiliation with Cornell or with an
-          institution in the scholar&rsquo;s own history.
+          institution in the scholar&rsquo;s own history. Or: a Weill Cornell entry on the ORCID
+          record, names that agree, and no other ORCID record with the same first and last name.
         </QueueTerm>
         <QueueTerm term="Shared papers">
           At least 3 shared papers and names that agree, but no matching affiliation.
