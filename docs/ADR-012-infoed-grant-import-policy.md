@@ -95,7 +95,7 @@ Critically, **a backfilled row keeps its `grant_date_gap` row OPEN**. A derived 
 
 **D4a — the date backfill (shipped, #2140).** `etl/infoed`'s undated-award backfill now calls `api.reporter.nih.gov` directly. Evidence that the indirection was costing us: a live check against every open gap found the mirror missing **30 of 73** still-undated NIH awards RePORTER itself has a period for, including an active CDC-funded award. Calling RePORTER directly also removed the ReciterDB/VPC dependency from that ETL step.
 
-**D4b — enrichment (not yet done, #2182).** `etl/reporter` still reads `reciterdb.grant_reporter_project` for `applId`, `abstract`, `keywords` and `meshDescriptorUis` — the entire topical signal for every grant in the system — and `reciterdb.grant_provenance` for `grant_publication`.
+**D4b — enrichment (done, #2182).** `etl/reporter` now asks RePORTER directly, by core project number, for `applId`, `abstract`, `keywords` and `meshDescriptorUis` (#2184) and for the papers in `grant_publication`. One read remains: PubMed's own grant tags still come from `reciterdb.grant_provenance`, because Scholars has no other copy. The rest of this section describes the state before those changes.
 
 That mirror holds exactly **one** distinct `org_name`. An incoming subaward's core project number belongs to the *prime* institution, so it can never match. Measured over 66 grants belonging to four investigators named in an administrator report: **0 of 19 subaward grants are enriched**, and **50 of 66 (76%) carry no topical signal at all**, including 18 of the 28 currently active.
 

@@ -2615,12 +2615,12 @@ model PublicationConflictStatement {
 }
 
 /// Issue #85/#86 — materialized join between Grant and Publication.
-/// Bridges reciterdb.grant_provenance (where pub-grant linkages live, keyed
-/// by (personIdentifier, pmid, core_project_num)) into Postgres so the
-/// Funding API can serve pub counts and pub lists per grant without a
-/// runtime cross-DB query. Refreshed nightly by etl/reporter/index.ts.
+/// Lets the Funding API serve pub counts and pub lists per grant without a
+/// runtime cross-DB query. Rebuilt weekly by etl/reporter/index.ts.
 ///
-/// sourceReporter / sourceReciterdb mirror the provenance flags:
+/// sourceReporter: NIH RePORTER lists the paper under this award, asked
+/// directly by core project number (#2182). sourceReciterdb: PubMed's grant
+/// tags, read from reciterdb.grant_provenance.
 ///   - both true     → high confidence (RePORTER + PubMed agree)
 ///   - reporter only → high (RePORTER curated by grantee)
 ///   - reciter only  → unconfirmed by RePORTER; UI shows "Lower confidence"
