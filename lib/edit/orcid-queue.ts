@@ -450,6 +450,10 @@ export type OrcidEvidenceDetail = {
    *  beside ours. Absent when no such entry carries either, and on rows an
    *  earlier run wrote. */
   titles?: OrcidTitleDetail;
+  /** Our department or division, as we spell it, that a Cornell employment entry on the
+   *  record names (`unitMatchOf`). Absent when none does, and on rows an earlier run
+   *  wrote. */
+  unitMatch?: string;
   /** The record lists a Weill Cornell line (not plain "Cornell"); `dates`: its start
    *  or end year is within one of an appointment of ours. Absent when it lists
    *  none, and on rows an earlier run wrote. */

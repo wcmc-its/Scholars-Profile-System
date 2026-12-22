@@ -2847,7 +2847,7 @@ describe("client: the Confirmed mode", () => {
       );
       // The other scholar's record stores neither: said in place.
       expect(cells("orcid-confirmed-row-title")).toEqual([
-        "PhD Candidate, Department of SurgeryCornell University. Same department. Not counted: the title does not match",
+        "PhD Candidate, Department of SurgeryCornell University. Same department, different title",
         "Not stored from the ORCID record",
       ]);
     });

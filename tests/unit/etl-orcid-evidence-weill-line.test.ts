@@ -6,14 +6,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   campusLineOf,
+  evidenceKinds,
   isUniqueNameStrong,
   isWeillLineStrong,
   rowBand,
+  twoKindsShift,
   uniqueNameShift,
   wantsNameCount,
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
 import { instMatchFacts, isWeillCornellOrg } from "@/etl/orcid-evidence/pure";
+import { unitMatchOf } from "@/etl/orcid-evidence/title-match";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 
 const pair = (name: string, ours: string, start: number | null, end: number | null) =>
@@ -164,5 +167,67 @@ describe("the unique-name band", () => {
   it("uniqueNameShift counts the moves whatever the flag", () => {
     const rows = [row({}, { ...line, nameCount: 1 }), row({}, { ...line, nameCount: 5 })];
     expect(uniqueNameShift(rows as never, { nameOnlyCap: true })).toEqual({ "weak->strong": 1 });
+  });
+});
+
+describe("two kinds of evidence", () => {
+  const ON2 = { twoKindsBand: true, nameOnlyCap: true, historyBand: true, bylineBand: true };
+  const history = (name: string) => ({
+    institutions: [
+      { orcid: { name, kind: "employment", start: 2019, end: null }, ours: { name, source: "identity" } },
+    ],
+  });
+  const byline = (over: object = {}) => ({
+    byline: { papers: [], total: 1, rejected: 0, otherHolders: [], otherIds: [], ...over },
+  });
+  const none = { weillLine: undefined };
+  const noInst = { instMatch: false };
+
+  it.each([
+    ["Cornell and our department", {}, { unitMatch: "Surgery" }],
+    ["Cornell and another institution", {}, history("Example Cancer Center")],
+    ["Cornell and a shared paper", { shared: 1 }, {}],
+    ["another institution and a byline", noInst, { ...history("Example Cancer Center"), ...byline() }],
+  ] as const)("Strong on %s, past the name-only cap", (_, over, detail) => {
+    expect(rowBand(row(over, { ...none, ...detail }), ON2)).toBe("strong");
+    expect(rowBand(row(over, { ...none, ...detail }), { ...ON2, twoKindsBand: false })).not.toBe("strong");
+  });
+
+  it.each([
+    ["Cornell alone", {}, {}],
+    ["Cornell twice, once from Identity", {}, history("Cornell University")],
+    ["a shared paper and a byline, one kind", { ...noInst, shared: 1 }, byline()],
+    ["a contested byline", {}, byline({ rejected: 1 })],
+  ] as const)("one kind: %s keeps its rating", (_, over, detail) => {
+    const r = row(over, { ...none, ...detail });
+    expect(evidenceKinds(r)).toBe(1);
+    expect(rowBand(r, ON2)).toBe(rowBand(r, { ...ON2, twoKindsBand: false }));
+  });
+
+  it("not with a name that disagrees, a competitor or a ReCiter rejection", () => {
+    const two = { ...none, unitMatch: "Surgery" };
+    expect(rowBand(row({ nameAgrees: false }, two), ON2)).not.toBe("strong");
+    expect(rowBand(row({ competitor: true }, two), ON2)).not.toBe("strong");
+    expect(rowBand(row({}, { ...two, rpmRejected: 1 }), ON2)).not.toBe("strong");
+    expect(rowBand(row({ emailVerified: true }, two), ON2)).toBe("email_verified");
+  });
+
+  it("logs the moves with the flag off", () => {
+    const rows = [row({}, { ...none, unitMatch: "Surgery" }), row({}, none)] as unknown as Parameters<typeof twoKindsShift>[0];
+    expect(twoKindsShift(rows, { nameOnlyCap: true })).toEqual({ "weak->strong": 1 });
+  });
+});
+
+describe("unitMatchOf", () => {
+  const e = (department: string | null) => [{ department }];
+  it("matches our department or division, as we spell it", () => {
+    expect(unitMatchOf(e("Public & Ecosystem Health"), ["Public and Ecosystem Health", null])).toBe("Public and Ecosystem Health");
+    expect(unitMatchOf(e("Plastic Surgery"), ["Surgery", "Plastic Surgery"])).toBe("Plastic Surgery");
+    expect(unitMatchOf(e("Department of Food Science"), ["CALS Food Science"])).toBe("CALS Food Science");
+  });
+  it("never a part of a name, and never two blanks", () => {
+    expect(unitMatchOf(e("Plastic Surgery"), ["Surgery"])).toBeNull();
+    expect(unitMatchOf(e(null), [null, undefined, ""])).toBeNull();
+    expect(unitMatchOf([], ["Surgery"])).toBeNull();
   });
 });

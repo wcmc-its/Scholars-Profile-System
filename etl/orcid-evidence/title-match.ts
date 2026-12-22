@@ -40,6 +40,20 @@ const sameUnit = (a: string | null | undefined, b: string | null | undefined) =>
   return x !== "" && x === unitName(b);
 };
 
+/** The first of our units (department, division) that one of the entries names, as we
+ *  spell it. A Cornell Ithaca unit's college prefix ("CALS Food Science") is not part
+ *  of its name. The caller passes the record's Cornell employment entries only. Pure. */
+export function unitMatchOf(
+  entries: readonly Pick<TitleEntry, "department">[],
+  ours: readonly (string | null | undefined)[],
+): string | null {
+  return (
+    ours.find((o) =>
+      entries.some((e) => sameUnit(e.department?.trim().replace(/^CALS /, ""), o?.trim().replace(/^CALS /, ""))),
+    ) ?? null
+  );
+}
+
 export type TitleEntry = {
   title?: string | null;
   department?: string | null;
