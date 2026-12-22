@@ -12,6 +12,7 @@ import {
   rowBand,
   twoKindsShift,
   uniqueNameShift,
+  scholarAskName,
   wantsNameCount,
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
@@ -163,6 +164,19 @@ describe("the unique-name band", () => {
     expect(
       wantsNameCount(r("weak", {}, { ...line, names: { orcid: { given: "Ada", family: null } } })),
     ).toBe(false);
+  });
+  it("scholarAskName: the scholar's own first and last name, only when the record carries both", () => {
+    const lee = { fullName: "David M. Lee", preferredName: "David Lee" };
+    // A middle name on the record no longer narrows the count to that one record.
+    expect(scholarAskName(lee, { given: "David Jinsoo", family: "Lee" })).toEqual({
+      given: "david",
+      family: "lee",
+    });
+    expect(scholarAskName(lee, { given: "Dave", family: "Lee" })).toBeNull();
+    expect(scholarAskName(lee, { given: "David", family: null })).toBeNull();
+    expect(scholarAskName({ fullName: "J Smith", preferredName: "J Smith" }, { given: "J", family: "Smith" })).toBeNull();
+    expect(scholarAskName({ fullName: "José Muñoz", preferredName: "" }, { given: "Jose", family: "Munoz" })).toEqual({ given: "jose", family: "munoz" });
+    expect(scholarAskName(undefined, { given: "Ada", family: "Lee" })).toBeNull();
   });
   it("uniqueNameShift counts the moves whatever the flag", () => {
     const rows = [row({}, { ...line, nameCount: 1 }), row({}, { ...line, nameCount: 5 })];

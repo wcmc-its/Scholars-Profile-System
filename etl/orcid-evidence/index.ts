@@ -612,8 +612,8 @@ export function isTwoKindsStrong(
   );
 }
 
-/** The record lists a Weill Cornell line and no other ORCID record carries its
- *  exact given + family name (`nameCount` 1); the names agree, nobody competes,
+/** The record lists a Weill Cornell line and no other ORCID record carries the
+ *  scholar's first and last name (`nameCount` 1, `scholarAskName`); the names agree, nobody competes,
  *  and ReCiter rejected none of the iD's papers. Needs no dates and no shared
  *  paper. Strong whatever the name-only cap says. On prod's decided pairs,
  *  2026-12-21: 87 right, 0 wrong, 117 open. With `ownCampus`, the line must be on
@@ -631,6 +631,27 @@ export function isUniqueNameStrong(
     !r.competitor &&
     (d.rpmRejected ?? 0) === 0
   );
+}
+
+/** The name to count on ORCID for a pair: the scholar's own first and last name
+ *  (first and last word of preferredName, else fullName), and only when the record's
+ *  given and family names carry them. Counting the record's own spelling let a
+ *  record with a middle name ("David Jinsoo Lee") pass as unique for any David Lee
+ *  (prod, 2026-12-22: 12 Ithaca scholars with two Strong iDs). Null = no count, no
+ *  lift: an initial for a first name, a nickname the record does not carry. Pure. */
+export function scholarAskName(
+  scholar: { fullName: string; preferredName: string } | undefined,
+  record: { given: string | null; family: string | null },
+): { given: string; family: string } | null {
+  const words = (v: string | null | undefined) =>
+    fold(v ?? "").toLowerCase().split(/[^a-z0-9-]+/).filter(Boolean);
+  const mine = words(scholar?.preferredName).length >= 2 ? words(scholar?.preferredName) : words(scholar?.fullName);
+  const given = mine[0];
+  const family = mine.at(-1);
+  if (mine.length < 2 || !given || !family || given.replace(/-/g, "").length < 2) return null;
+  return words(record.given).includes(given) && words(record.family).includes(family)
+    ? { given, family }
+    : null;
 }
 
 /** The pairs worth a name count: everything `isUniqueNameStrong` asks but the count
@@ -2030,9 +2051,10 @@ async function main(): Promise<number> {
   // ponytail: asked again every run; keep the counts in a table if this step gets slow.
   let nameCountFailed = 0;
   for (const r of scored.filter(wantsNameCount)) {
-    const n = r.evidenceDetail.names.orcid;
+    const n = scholarAskName(byCwid.get(r.cwid), r.evidenceDetail.names.orcid);
+    if (!n) continue;
     try {
-      r.evidenceDetail.nameCount = await nameCount(n.given!, n.family!);
+      r.evidenceDetail.nameCount = await nameCount(n.given, n.family);
       r.band = rowBand(r, flags);
     } catch {
       nameCountFailed++;
