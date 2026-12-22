@@ -1190,9 +1190,10 @@ export class EtlStack extends Stack {
       // Cornell line for a WCM scholar, a plain Cornell line (Cornell University,
       // Cornell Tech, the Johnson school) or public @cornell.edu email for an Ithaca
       // one. Off, any scholar needs a Weill Cornell line. The run counts names for
-      // these pairs and logs the moves, flag on or off. Off in both envs until a
-      // staging run's logged moves are reviewed.
-      ORCID_UNIQUE_NAME_OWN_CAMPUS: env === "prod" ? "off" : "off",
+      // these pairs and logs the moves, flag on or off. On staging since the
+      // 2026-12-22 staging run logged its moves (1,160 Ithaca pairs to Strong, 14
+      // out); prod stays off until a sample of those is checked by hand.
+      ORCID_UNIQUE_NAME_OWN_CAMPUS: env === "prod" ? "off" : "on",
       // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
       // on file (same facts and band as a candidate) only when this is exactly "on",
       // writing those rows with on_file = true. Every reader of open candidates
