@@ -28,6 +28,7 @@ import {
   type OpenTrial,
   type OpenTrialsData,
 } from "@/lib/edit/cancer-open-trials";
+import { recentAppointment } from "@/lib/wcm-appointments";
 
 /** Where the faculty counts are taken: Weill Cornell Medicine full-time faculty. */
 const FACULTY_TYPE = "full_time_faculty";
@@ -480,7 +481,7 @@ export async function loadSummaryData(today: string = iso(new Date())): Promise<
         select: { cwid: true, preferredName: true, deptCode: true, divCode: true },
       }),
       db.read.wcmAppointment.findMany({
-        where: { cwid: { in: others }, deptCode: { not: null } },
+        where: { cwid: { in: others }, deptCode: { not: null }, ...recentAppointment },
         select: {
           cwid: true,
           givenName: true,

@@ -639,9 +639,9 @@ model FormerFacultyRole {
   @@map("former_faculty_role")
 }
 
-/// Every WCM academic appointment, current and past, that ran into 2020 or
-/// later, from the ED faculty SOR (etl/ed/wcm-appointments.ts, nightly full
-/// replace). Holds people who have LEFT, so there is no FK to scholar. Console
+/// Every WCM academic appointment, current and past, any year, from the ED
+/// faculty SOR (etl/ed/wcm-appointments.ts, nightly full replace). For 2020 and
+/// later only, filter with `recentAppointment` (lib/wcm-appointments.ts). Holds people who have LEFT, so there is no FK to scholar. Console
 /// reporting only: never read it from a public page, index or API.
 /// `personType` uses `scholar.role_category`'s vocabulary, derived per
 /// appointment (ED drops type codes on departure). `divCode` is null on older

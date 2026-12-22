@@ -44,6 +44,7 @@ import { JOURNAL_FAMILIES, journalSql } from "@/lib/edit/high-impact-pubs-report
 import { defaultPersonTypes, personFilterSql, UNIT_KINDS } from "@/lib/edit/person-filter";
 import type { ReportableUnitKind } from "@/lib/edit/cancer-center-reports";
 import { Prisma } from "@/lib/generated/prisma/client";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 
 /** The faculty a non-center unit counts (Paul, 2026-12-15). */
 export const YEAR_IN_REVIEW_PERSON_TYPES = ["full_time_faculty", "part_time_faculty"] as const;
@@ -571,6 +572,7 @@ export async function loadYearInReview(
             SELECT cwid, given_name, surname, dept_code, div_code, start_date, end_date
               FROM wcm_appointment
              WHERE person_type IN (${Prisma.join([...YEAR_IN_REVIEW_PERSON_TYPES])})
+               AND (is_current = 1 OR end_date >= ${RECENT_SINCE})
                AND ${
                  kind === "department"
                    ? Prisma.sql`dept_code = ${code}`

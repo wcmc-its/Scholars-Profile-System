@@ -2,7 +2,9 @@
  * ORCID registry sweep, second half: keep every swept record, and name-match the
  * ones that fit no live scholar row against people we hold a CWID for but no
  * live row (alumni mentees, PhD program rows, hidden former scholars, and
- * everyone whose WCM appointments ended in 2020 or later, `wcm_appointment`).
+ * everyone whose WCM appointments have ended, `wcm_appointment`). Those who left
+ * before 2020 are matched second, and only to records that fit nobody else, so they
+ * never turn an existing suggestion into a tie.
  *
  *   - `orcid_registry_record`  — one row per swept iD (names and institution names
  *                                as expanded-search returns them, and whether the
@@ -32,6 +34,7 @@
  */
 import { db } from "../../lib/db";
 import { lastNameKey } from "@/lib/last-name-key";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 import { namesMatch } from "@/etl/nih-profile/resolver";
 import { candidateNames, fold, givenNamesAgree, type SourceRow } from "./index";
 import type { ExpandedResult } from "./orcid-api";
@@ -214,7 +217,13 @@ export type MatchCounts = {
 export function matchPeople(
   records: ExpandedResult[],
   people: Person[],
-): { pairs: PersonMatch[]; ties: PersonMatch[]; counts: MatchCounts } {
+): {
+  pairs: PersonMatch[];
+  ties: PersonMatch[];
+  counts: MatchCounts;
+  /** The records behind `counts.nobody`. */
+  unmatched: ExpandedResult[];
+} {
   const idx = indexPeople(people);
   const counts: MatchCounts = {
     kept: { phd_alumnus: 0, postdoc_alumnus: 0, md_alumnus: 0, former_scholar: 0 },
@@ -225,6 +234,7 @@ export function matchPeople(
   };
   const pairs: PersonMatch[] = [];
   const ties: PersonMatch[] = [];
+  const unmatched: ExpandedResult[] = [];
   for (const r of records) {
     const names = candidateNames(r);
     const hits = matchesFor(names, idx).map((p): PersonMatch => ({
@@ -243,8 +253,10 @@ export function matchPeople(
       counts.kept[one.personKind]++;
       if (one.givenAgrees === "full") counts.fullGiven++;
       pairs.push(one);
-    } else if (hits.length === 0) counts.nobody++;
-    else {
+    } else if (hits.length === 0) {
+      counts.nobody++;
+      unmatched.push(r);
+    } else {
       const tied = full.length > 0 ? full : hits;
       if (tied.length > MAX_TIE) counts.tooMany++;
       else {
@@ -253,7 +265,7 @@ export function matchPeople(
       }
     }
   }
-  return { pairs, ties, counts };
+  return { pairs, ties, counts, unmatched };
 }
 
 /** mentee cwid → the largest co-publication count they have with any one mentor. Pure. */
@@ -279,7 +291,7 @@ export type PersonCandidateRow = PersonMatch & { mentorCopubs: number };
 /** Everything the pass reads and writes, so the tests can stand in for the database. */
 export type KeepStore = {
   loadAlumniSources(): Promise<AlumniSources>;
-  loadAppointees(): Promise<Parameters<typeof formerAppointees>[0]>;
+  loadAppointees(): Promise<Array<Parameters<typeof formerAppointees>[0][number] & { endDate: Date | null }>>;
   loadCopubs(cwids: string[]): Promise<Array<{ menteeCwid: string; count: number }>>;
   upsertRegistryRecords(rows: RegistryRecordRow[], now: Date): Promise<void>;
   countPersonCandidates(): Promise<number>;
@@ -318,7 +330,7 @@ export const prismaStore: KeepStore = {
 
   loadAppointees() {
     return db.write.wcmAppointment.findMany({
-      select: { cwid: true, givenName: true, surname: true, isCurrent: true },
+      select: { cwid: true, givenName: true, surname: true, isCurrent: true, endDate: true },
     });
   },
 
@@ -410,7 +422,9 @@ export async function runRegistryKeep(
   const { people: alumni, nameless } = buildAlumni(await store.loadAlumniSources(), live);
   // One person per CWID: the alumnus first, then the hidden scholar row, then the appointments.
   const byCwid = new Map(alumni.map((p) => [key(p.cwid), p]));
-  for (const p of [...formerScholars(scholars), ...formerAppointees(await store.loadAppointees())]) {
+  const appointees = await store.loadAppointees();
+  const recent = appointees.filter((a) => a.isCurrent || (a.endDate !== null && a.endDate >= RECENT_SINCE));
+  for (const p of [...formerScholars(scholars), ...formerAppointees(recent)]) {
     const k = key(p.cwid);
     const held = byCwid.get(k);
     if (live.has(k)) continue;
@@ -418,7 +432,13 @@ export async function runRegistryKeep(
     else for (const n of p.names) if (!held.names.includes(n)) held.names.push(n);
   }
   const former = byCwid.size - alumni.length;
-  const { pairs, ties, counts } = matchPeople(unclaimed, [...byCwid.values()]);
+  const first = matchPeople(unclaimed, [...byCwid.values()]);
+  // Left before 2020, and in none of the above.
+  const earlier = formerAppointees(appointees).filter((p) => !live.has(key(p.cwid)) && !byCwid.has(key(p.cwid)));
+  const second = matchPeople(first.unmatched, earlier);
+  const { counts } = first;
+  const pairs = [...first.pairs, ...second.pairs];
+  const ties = [...first.ties, ...second.ties];
   const copubs = maxCopubs(await store.loadCopubs([...new Set(pairs.map((p) => p.cwid))]));
   const rows: PersonCandidateRow[] = pairs.map((p) => ({ ...p, mentorCopubs: copubs.get(key(p.cwid)) ?? 0 }));
 
@@ -431,6 +451,11 @@ export async function runRegistryKeep(
       `${rows.filter((r) => r.mentorCopubs > 0).length} with mentor co-publications; ` +
       `${counts.ties} records fit several people (${ties.length} tied pairs), ${counts.tooMany} fit more than ${MAX_TIE}; ` +
       `${counts.nobody} fit nobody`,
+  );
+  console.log(
+    `Registry keep: of those, ${earlier.length} people who left before 2020 took ${second.pairs.length} pairs ` +
+      `(${second.counts.fullGiven} on a full given name), ${second.counts.ties} records fit several of them, ` +
+      `${second.counts.tooMany} fit more than ${MAX_TIE}; ${second.counts.nobody} still fit nobody`,
   );
   if (dryRun) {
     console.log("--dry-run: orcid_registry_record and person_orcid_candidate not written.");

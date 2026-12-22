@@ -9,7 +9,7 @@
  * Replaced whole each night; best-effort, so a failed or sharply smaller read
  * leaves the table as it was.
  */
-import { APPOINTMENT_CUTOFF } from "@/etl/ed/wcm-appointments";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 import { db } from "@/lib/db";
 import { assertSourceVolume } from "@/lib/etl-guard";
 import { loadFormerFaculty } from "@/lib/etl/former-faculty";
@@ -37,7 +37,7 @@ export function formerGrantRows(source: readonly LedGrantSource[]) {
   const kept = source.filter(
     (g) =>
       FORMER_LEAD_ROLES.includes(g.role) &&
-      g.endDate >= APPOINTMENT_CUTOFF &&
+      g.endDate >= RECENT_SINCE &&
       !isConfidentialTitle(g.title),
   );
   const rows = kept.map((g) => ({

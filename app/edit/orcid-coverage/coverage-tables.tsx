@@ -10,6 +10,7 @@ import * as React from "react";
 
 import { type CoverageRow, pct } from "@/lib/edit/orcid-coverage";
 import type { LeftCounts } from "@/lib/edit/orcid-coverage-left";
+import { ANY_YEAR } from "@/lib/edit/orcid-coverage-status";
 import { cn } from "@/lib/utils";
 
 export type RowHrefs = { ask: string | null; review: string | null };
@@ -116,7 +117,7 @@ export function CoverageTable({
                     scope="col"
                     className={cn(th, "bg-apollo-page border-apollo-border border-l text-right")}
                   >
-                    Left since {since}
+                    Left{since === ANY_YEAR ? ", any year" : ` since ${since}`}
                   </th>
                   <th scope="col" className={cn(th, "bg-apollo-page text-right")}>
                     Left, have an iD

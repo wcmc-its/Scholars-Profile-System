@@ -5,12 +5,13 @@
  * public page reads.
  */
 import { db } from "@/lib/db";
+import { recentAppointment } from "@/lib/wcm-appointments";
 
 /** CWID to name, as the directory holds both. */
 export async function loadFormerFaculty(): Promise<Map<string, string>> {
   const [appointments, scholars] = await Promise.all([
     db.write.wcmAppointment.findMany({
-      where: { personType: { in: ["full_time_faculty", "part_time_faculty"] } },
+      where: { personType: { in: ["full_time_faculty", "part_time_faculty"] }, ...recentAppointment },
       select: { cwid: true, givenName: true, surname: true },
     }),
     db.write.scholar.findMany({
