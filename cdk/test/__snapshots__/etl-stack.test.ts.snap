@@ -2301,7 +2301,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -3210,7 +3210,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -4056,7 +4056,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -4833,7 +4833,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -6098,7 +6098,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -16000,7 +16000,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -16909,7 +16909,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -17755,7 +17755,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -18532,7 +18532,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
@@ -19797,7 +19797,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TWO_KINDS_BAND",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_UNIQUE_NAME_BAND",
