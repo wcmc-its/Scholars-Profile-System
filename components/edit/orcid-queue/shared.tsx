@@ -17,7 +17,7 @@ import {
   type OrcidQueueBand,
   type OrcidQueueCard,
   type OrcidQueueRow,
-  type OrcidQueueSummary,
+  type OrcidQueueFacetSummary,
 } from "@/lib/edit/orcid-queue";
 import { cn } from "@/lib/utils";
 
@@ -159,7 +159,7 @@ export const openRows = (card: OrcidQueueCard, outcomes: Record<string, Outcome>
   card.candidates.filter((r) => !r.autoConfirmed && !outcomes[pairKey(r.cwid, r.orcid)]);
 
 /** The actor decided one of the scholar's iDs on this page. */
-export function decidedHere(s: OrcidQueueSummary, outcomes: Record<string, Outcome>): boolean {
+export function decidedHere(s: OrcidQueueFacetSummary, outcomes: Record<string, Outcome>): boolean {
   return s.candidates.some((c) => {
     const o = outcomes[pairKey(s.cwid, c.orcid)];
     return o === "confirmed" || o === "dismissed";
@@ -168,7 +168,7 @@ export function decidedHere(s: OrcidQueueSummary, outcomes: Record<string, Outco
 
 /** Decided: the ETL confirmed an iD, or every candidate was decided here, or
  *  one was confirmed here. Pure over the summary (the card may not be loaded). */
-export function isResolved(s: OrcidQueueSummary, outcomes: Record<string, Outcome>): boolean {
+export function isResolved(s: OrcidQueueFacetSummary, outcomes: Record<string, Outcome>): boolean {
   const o = (orcid: string) => outcomes[pairKey(s.cwid, orcid)];
   if (s.candidates.some((c) => o(c.orcid) === "confirmed")) return true;
   if (s.autoConfirmed && !s.candidates.some((c) => o(c.orcid) === "undone")) return true;

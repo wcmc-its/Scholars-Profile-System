@@ -882,6 +882,11 @@ export type OrcidQueueSummary = {
   /** For Name A–Z: the last word of the scholar's full name. */
   surname: string;
   department: string | null;
+  /** Raw `scholar.roleCategory`, for the Person type counts. */
+  roleCategory?: string | null;
+  /** The `unit` filter values this person matches (`dept:` / `div:` / `inst:` /
+   *  `college:`, and `center:` in a unit administrator's queue), for those counts. */
+  unitValues?: string[];
   candidates: OrcidQueueSummaryCandidate[];
   /** A different iD is on file: a possible error. */
   conflict: boolean;
@@ -899,15 +904,62 @@ export type OrcidQueueSummary = {
   decisions: { byScholar: boolean; byStaff: boolean; librarian: boolean; at: string | null } | null;
 };
 
+/** The server facets that count the queue. `unit` = departments, divisions,
+ *  centers and colleges, which are OR'd as one group (`personFilterWhere`);
+ *  institutions are their own, AND'd with it. */
+export const ORCID_QUEUE_FACET_GROUPS = ["source", "campus", "type", "unit", "inst"] as const;
+export type OrcidQueueFacetGroup = (typeof ORCID_QUEUE_FACET_GROUPS)[number];
+
+/** `filter` without that facet's own pick, or null when it has none. Pure. */
+export function withoutFacet(
+  filter: OrcidQueueFilter,
+  group: OrcidQueueFacetGroup,
+): OrcidQueueFilter | null {
+  if (group === "source") return filter.sources.length > 0 ? { ...filter, sources: [] } : null;
+  if (group === "campus") return filter.campuses.length > 0 ? { ...filter, campuses: [] } : null;
+  if (group === "type") return filter.types.length > 0 ? { ...filter, types: [] } : null;
+  const units = filter.units.filter((u) => u.startsWith("inst:") !== (group === "inst"));
+  return units.length < filter.units.length ? { ...filter, units } : null;
+}
+
+/** What a facet count reads of a summary: the rest of it (the list's own
+ *  columns) is most of the bytes, and a second list must not double the page. */
+export type OrcidQueueFacetSummary = Pick<
+  OrcidQueueSummary,
+  | "cwid"
+  | "name"
+  | "campus"
+  | "roleCategory"
+  | "unitValues"
+  | "conflict"
+  | "autoConfirmed"
+  | "decisions"
+> & { candidates: Pick<OrcidQueueSummaryCandidate, "orcid" | "band" | "sources">[] };
+
+/** Pure. */
+export function facetSummary(s: OrcidQueueSummary): OrcidQueueFacetSummary {
+  return {
+    cwid: s.cwid,
+    name: s.name,
+    campus: s.campus,
+    roleCategory: s.roleCategory,
+    unitValues: s.unitValues,
+    conflict: s.conflict,
+    autoConfirmed: s.autoConfirmed,
+    decisions: s.decisions,
+    candidates: s.candidates.map(({ orcid, band, sources }) => ({ orcid, band, sources })),
+  };
+}
+
 /** What the page hands the client: every scholar in the queue under the
  *  server-side filter. The selected scholar's card is fetched on demand
  *  (`GET /api/edit/orcid-queue/scholar`). */
 export type OrcidQueueData = {
   summaries: OrcidQueueSummary[];
   filter: OrcidQueueFilter;
-  /** The queue without the How discovered (`source`) or Campus (`campus`) pick,
-   *  for that facet's counts; set only when that facet has a pick. */
-  facetSummaries?: { source?: OrcidQueueSummary[]; campus?: OrcidQueueSummary[] };
+  /** The queue without one server facet's own pick, for that facet's counts; set
+   *  only when that facet has a pick (`withoutFacet`). */
+  facetSummaries?: Partial<Record<OrcidQueueFacetGroup, OrcidQueueFacetSummary[]>>;
   /** A unit administrator's queue: only the people in their units, one at a
    *  time (no Bulk review). Absent = every scholar (a superuser). */
   scoped?: true;
@@ -964,7 +1016,7 @@ export function competitorRules(
 
 /** v3 search: name, CWID, or ORCID iD with or without dashes. Pure. */
 export function matchesQueueSearch(
-  s: Pick<OrcidQueueSummary, "name" | "cwid" | "candidates">,
+  s: Pick<OrcidQueueFacetSummary, "name" | "cwid" | "candidates">,
   raw: string,
 ): boolean {
   const q = raw.trim().toLowerCase();

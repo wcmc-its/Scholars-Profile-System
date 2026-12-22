@@ -123,6 +123,7 @@ import {
   type OrcidQueueData,
   type OrcidQueueRow,
   type OrcidQueueSummary,
+  withoutFacet,
 } from "@/lib/edit/orcid-queue";
 
 const ORCID = "0000-0002-1825-0097";
@@ -422,7 +423,18 @@ describe("page gate", () => {
       { types: ["faculty"], units: ["center:X", "div:CARD"], sources: [], campuses: [] },
       { bylines: false, scope: { all: true } },
     );
-    expect(h.load).toHaveBeenCalledTimes(2);
+    // Person type's and Department's: each without its own pick, the others kept.
+    expect(h.load).toHaveBeenCalledWith(
+      {},
+      { types: [], units: ["center:X", "div:CARD"], sources: ["orcid_works"], campuses: [] },
+      { bylines: false, scope: { all: true } },
+    );
+    expect(h.load).toHaveBeenCalledWith(
+      {},
+      { types: ["faculty"], units: [], sources: ["orcid_works"], campuses: [] },
+      { bylines: false, scope: { all: true } },
+    );
+    expect(h.load).toHaveBeenCalledTimes(4);
     expect(h.shell).toHaveBeenCalledWith(expect.objectContaining({ active: "orcid-queue" }));
     // A superuser's grants are never read, and the copy is unchanged.
     expect(h.units).not.toHaveBeenCalled();
@@ -732,6 +744,7 @@ describe("loaders", () => {
       roleCategory: roles[c] ?? "faculty",
       primaryTitle: "Professor",
       primaryDepartment: "Medicine",
+      ...units[c],
       orcidConfirmMethod: c === "e00001" ? "email_verified" : null,
       orcidConfirmedAt: c === "e00001" ? new Date("2026-10-20T12:00:00Z") : null,
       orcidConfirmedBy: c === "e00001" ? "ETL" : null,
@@ -758,17 +771,20 @@ describe("loaders", () => {
         ]),
       },
       division: {
-        findMany: vi.fn(async (args: { where: { code: { in: string[] } } }) =>
-          args.where.code.in.filter((c) => opts.rosters?.[c]).map((code) => ({ code })),
+        findMany: vi.fn(async (args: { where: { code?: { in: string[] } } }) =>
+          Object.keys(opts.rosters ?? {})
+            .filter((c) => !args.where.code || args.where.code.in.includes(c))
+            .map((code) => ({ code })),
         ),
       },
       divisionMembership: {
         findMany: vi.fn(async (args: { where: { divisionCode: { in: string[] } } }) =>
           args.where.divisionCode.in.flatMap((d) =>
-            (opts.rosters?.[d] ?? []).map((cwid) => ({ cwid })),
+            (opts.rosters?.[d] ?? []).map((cwid) => ({ cwid, divisionCode: d })),
           ),
         ),
       },
+      centerMembership: { findMany: vi.fn(async () => []) },
       publicationAuthor: { count: vi.fn(async () => 42) },
       scholar: {
         findUnique: vi.fn(async (args: { where: { cwid: string } }) =>
@@ -1004,6 +1020,20 @@ describe("loaders", () => {
     });
     expect(cwidsOf(bySource)).toEqual(["a00001"]);
     expect(bySource.summaries[0]!.candidates).toHaveLength(2);
+  });
+
+  it("a summary carries what the person facets count: type, units, a manual division roster", async () => {
+    const { loadOrcidQueue } = await actual();
+    const q = await loadOrcidQueue(client({ rosters: { CARD: ["a00001", "d00001"] } }));
+    const of = (c: string) => q.summaries.find((s) => s.cwid === c);
+    expect(of("a00001")).toMatchObject({
+      roleCategory: "faculty",
+      unitValues: ["dept:MED", "div:CARD", "inst:WCM"],
+    });
+    expect(of("d00001")).toMatchObject({
+      roleCategory: "postdoc",
+      unitValues: ["dept:SURG", "inst:WCM", "div:CARD"],
+    });
   });
 
   it("the filter narrows the list: department, division (with its manual roster), institution", async () => {
@@ -1855,6 +1885,68 @@ describe("client", () => {
     fireEvent.click(screen.getByTestId("orcid-queue-filter-campus"));
     expect(opt("Cornell Ithaca")).toMatch(/0$/);
     expect(opt("Weill Cornell Medicine")).toMatch(/1$/);
+  });
+
+  it("Person type, Department, Institution and College count the queue under the other filters", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+    const jane = summaryOf(CARD({}, [ROW, SECOND]), {
+      roleCategory: "full_time_faculty",
+      unitValues: ["dept:MED", "div:CARD", "inst:WCM"],
+    });
+    const john = summaryOf(JOHN, {
+      roleCategory: "ithaca_faculty",
+      unitValues: ["inst:CU", "college:ENG"],
+    });
+    // The roster's own counts: never shown.
+    const opt = (value: string, label: string) => ({ value, label, count: 999 });
+    render(
+      <OrcidQueue
+        data={{
+          // Person type is picked, so the list is Jane alone; its own counts still see John.
+          summaries: [jane],
+          filter: { ...EMPTY_ORCID_QUEUE_FILTER, types: ["full_time_faculty"] },
+          facetSummaries: { type: [jane, john] },
+        }}
+        facets={{
+          roleCategories: [
+            opt("full_time_faculty", "Full-time faculty"),
+            opt("ithaca_faculty", "Cornell Ithaca faculty"),
+          ],
+          departments: [
+            { ...opt("dept:SURG", "Surgery"), divisions: [] },
+            { ...opt("dept:MED", "Medicine"), divisions: [opt("div:CARD", "Cardiology")] },
+          ],
+          centers: [],
+          institutions: [opt("inst:CU", "Cornell University"), opt("inst:WCM", "Weill Cornell")],
+          colleges: [opt("college:ENG", "Engineering")],
+        }}
+        basePath="/edit/orcid-queue"
+        readOnly={false}
+        pmBaseUrl={null}
+      />,
+    );
+    const read = (key: string) => {
+      fireEvent.click(screen.getByTestId(`orcid-queue-filter-${key}`));
+      const text = screen.getAllByRole("checkbox").map((e) => e.textContent);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      return text;
+    };
+    expect(read("type")).toEqual(["Full-time faculty1", "Cornell Ithaca faculty1"]);
+    // Largest first by the queue's own counts.
+    expect(read("dept")).toEqual(["Medicine1", "Surgery0", "Cardiology1"]);
+    expect(read("inst")).toEqual(["Weill Cornell1", "Cornell University0"]);
+    expect(read("college")).toEqual(["Engineering0"]);
+    // A browser filter (search) moves them too.
+    fireEvent.change(screen.getByTestId("orcid-queue-search"), { target: { value: "jane" } });
+    expect(read("type")).toEqual(["Full-time faculty1", "Cornell Ithaca faculty0"]);
+  });
+
+  it("withoutFacet drops that facet's pick only; institutions are apart from the other units", () => {
+    const f = { ...EMPTY_ORCID_QUEUE_FILTER, types: ["postdoc"], units: ["dept:MED", "inst:WCM"] };
+    expect(withoutFacet(f, "unit")).toEqual({ ...f, units: ["inst:WCM"] });
+    expect(withoutFacet(f, "inst")).toEqual({ ...f, units: ["dept:MED"] });
+    expect(withoutFacet(f, "type")).toEqual({ ...f, types: [] });
+    expect(withoutFacet(f, "source")).toBeNull();
   });
 
   it("v2.1: each new work shows its ReCiter status and the Publication Manager link that acts on it", async () => {
