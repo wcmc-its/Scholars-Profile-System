@@ -1037,6 +1037,14 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
       { label: "Unclassified", people: 1 },
       { label: "Cornell Ithaca emeritus", people: 1 },
     ]);
+    // Grad students (ig1-ig3) are named apart: every person type still leaves them out,
+    // and a picked type is not about them.
+    expect(r.neverCounted).toBe(3);
+    const under = async (q: Record<string, string>) =>
+      (await loadOrcidCoverage(client, parseOrcidCoverageParams(q))).neverCounted;
+    expect(await under({ campus: "all", type: "any" })).toBe(3);
+    expect(await under({ campus: "all", type: "postdoc" })).toBe(0);
+    expect(await under({})).toBe(0);
   });
 });
 

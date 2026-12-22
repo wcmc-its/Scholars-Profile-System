@@ -472,6 +472,10 @@ export function orcidCoverageQuery(params: OrcidCoverageParams): string {
   return `?${q.toString()}`;
 }
 
+/** The views whose population never holds Cornell Ithaca grad students (plan decision 7). */
+const leavesOutGradStudents = (lens: string | undefined, campus: CampusView | undefined) =>
+  lens === "college" || campus === "all";
+
 /**
  * The person types counted when nobody chose any: all that are present except
  * affiliated and emeritus faculty, who hold few iDs and would mostly measure how
@@ -1040,6 +1044,9 @@ export type OrcidCoverage = {
   elsewhere?: { people: number; orcid: number };
   /** Set by the loader: what the default person types leave out. */
   leftOut?: { label: string; people: number }[];
+  /** Set by the loader: Cornell Ithaca grad students among the people on screen, whom
+   *  no person type brings in (plan decision 7). 0 when a person type was picked. */
+  neverCounted?: number;
 };
 
 /** Distinct people with a (non-dismissed) candidate row matching each rule. */
@@ -1133,10 +1140,9 @@ export function buildOrcidCoverage(
 ): OrcidCoverage {
   // Cornell Ithaca grad students stay out of coverage's population for now (plan
   // decision 7): the college lens and the Both view alike.
-  const scholars =
-    lens?.kind === "college" || params.campus === "all"
-      ? allScholars.filter((s) => s.roleCategory !== "ithaca_student_grad")
-      : allScholars;
+  const scholars = leavesOutGradStudents(lens?.kind, params.campus)
+    ? allScholars.filter((s) => s.roleCategory !== "ithaca_student_grad")
+    : allScholars;
   const liveCandidates = withoutDismissed(candidates, dismissals);
   const tiers = orcidTiers(liveCandidates);
   const rowsOf = new Map<string, CandidateRow[]>();
@@ -1715,7 +1721,11 @@ export async function loadOrcidCoverage(
     openAuthorshipImpact(openAuthorship.rows, now, openAuthorship.confirmed),
     lensInput,
   );
-  return { ...coverage, leftOut };
+  const neverCounted =
+    params.types.length === 0 && leavesOutGradStudents(lensInput?.kind, params.campus)
+      ? scholars.filter((s) => s.roleCategory === "ithaca_student_grad").length
+      : 0;
+  return { ...coverage, leftOut, neverCounted };
 }
 
 /** How many names "Start with these" lists. */
