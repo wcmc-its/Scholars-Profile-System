@@ -1034,6 +1034,13 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
       { label: "Unclassified", people: 1 },
       { label: "Cornell Ithaca emeritus", people: 1 },
     ]);
+    expect(r.affiliatedByDefault).toBe(false);
+    // Nobody but affiliated faculty: they count without being asked for.
+    findMany.mockResolvedValue([s("af1", "affiliated_faculty", "Dept A")]);
+    const flag = async (q: Record<string, string>) =>
+      (await loadOrcidCoverage(client, parseOrcidCoverageParams(q))).affiliatedByDefault;
+    expect(await flag({})).toBe(true);
+    expect(await flag({ type: "any" })).toBe(false);
   });
 });
 
@@ -2344,18 +2351,18 @@ describe("whoThisCounts: the page says who it counts (Paul, 12-18)", () => {
   const WCM_DEFAULT = ["doctoral_student", "doctoral_student_md", "fellow", "full_time_faculty", "part_time_faculty", "postdoc"];
   it("names the types in career order, sharing the faculty noun, with where and status", () => {
     expect(whoThisCounts({ types: WCM_DEFAULT, where: null, nih: "all" })).toBe(
-      "Full-time and part-time faculty, postdocs, fellows, doctoral students and MD students at Weill Cornell Medicine, current people only.",
+      "Full-time and part-time faculty, postdocs, fellows, doctoral students and MD students at Weill Cornell Medicine.",
     );
   });
   it("every type is Everyone; units name themselves; funding narrows the sentence", () => {
     expect(whoThisCounts({ types: [], where: ["Anesthesiology"], nih: "federal" })).toBe(
-      "Everyone in Anesthesiology with a current federal award, current people only.",
+      "Everyone in Anesthesiology with a current federal award.",
     );
     expect(whoThisCounts({ types: ["any"], where: null, nih: "all", campus: "all" })).toBe(
-      "Everyone at Weill Cornell Medicine and Cornell Ithaca, current people only.",
+      "Everyone at Weill Cornell Medicine and Cornell Ithaca.",
     );
     expect(whoThisCounts({ types: [], where: Array.from({ length: 9 }, (_, i) => `U${i}`), nih: "all" })).toBe(
-      "Everyone in 9 units, current people only.",
+      "Everyone in 9 units.",
     );
   });
   it("Cornell Ithaca: no campus prefix on its own page, no funding", () => {
@@ -2366,9 +2373,9 @@ describe("whoThisCounts: the page says who it counts (Paul, 12-18)", () => {
         nih: "current",
         campus: "ithaca",
       }),
-    ).toBe("Faculty, RTE faculty, postdocs, research staff and graduate students at Cornell Ithaca, current people only.");
+    ).toBe("Faculty, RTE faculty, postdocs, research staff and graduate students at Cornell Ithaca.");
     expect(whoThisCounts({ types: ["full_time_faculty", "ithaca_faculty"], where: null, nih: "all", campus: "all" })).toBe(
-      "Full-time faculty and Cornell Ithaca faculty at Weill Cornell Medicine and Cornell Ithaca, current people only.",
+      "Full-time faculty and Cornell Ithaca faculty at Weill Cornell Medicine and Cornell Ithaca.",
     );
   });
 });
