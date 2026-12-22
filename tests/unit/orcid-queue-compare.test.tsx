@@ -975,6 +975,55 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  const named = (given: string, detail: Partial<OrcidEvidenceDetail> = {}) =>
+    CARD({}, [
+      {
+        ...ROW,
+        nameAgrees: false,
+        detail: {
+          ...DETAIL,
+          names: {
+            orcid: { credit: null, given, family: "Quill", other: [] },
+            givenAgrees: false,
+            surnameRule: "same",
+          },
+          ...detail,
+        },
+      },
+    ]);
+
+  it("another first name: the bar says so, and one Confirm or C is not enough", async () => {
+    const { posts } = mount([named("Julio"), NEXT]);
+    await compare();
+    const warning = () => screen.getByTestId("orcid-queue-name-clash").textContent;
+    const button = () => screen.getByTestId("orcid-queue-confirm");
+    expect(warning()).toBe("The first name differs: Julio on ORCID, Mara here.");
+    // C asks, however often it is pressed, and leaves the answer to the button.
+    fireEvent.keyDown(window, { key: "c" });
+    fireEvent.keyDown(window, { key: "c" });
+    expect(button().textContent).toBe("Confirm anyway");
+    expect(document.activeElement).toBe(button());
+    expect(warning()).toContain("If this is still the same person, choose Confirm anyway.");
+    // The second click of a double click is not an answer either.
+    fireEvent.click(button(), { detail: 2 });
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(button(), { detail: 1 });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({ cwid: "mq0001", orcid: ORCID, decision: "confirm" });
+  });
+
+  it.each([
+    ["an initial", "M.", {}],
+    ["the scholar's verified email on the record", "Julio", { email: "mq0001@example.edu" }],
+    ["a NetID that fits the record", "Julio", { netidFits: true as const }],
+  ])("no name warning with %s: one Confirm decides", async (_, given, detail) => {
+    const { posts } = mount([named(given, detail)]);
+    await compare();
+    expect(screen.queryByTestId("orcid-queue-name-clash")).toBeNull();
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
   it("read-only under View as: the compare, no decision bar, no shortcuts", async () => {
     const { posts } = mount([CARD()], { readOnly: true });
     await compare();

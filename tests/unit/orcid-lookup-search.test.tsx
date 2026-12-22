@@ -2059,6 +2059,17 @@ describe("the page", () => {
       expect(canConfirm({ others: [], status, look: null, here: null, facts: null }, false)).toBe(false);
   });
 
+  it("another first name on the record: the question before Confirm says so", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(confirmButton(ID_DIFF)!);
+    expect(within(ask(ID_DIFF)!).getByTestId("orcid-person-name-clash").textContent).toContain(
+      "The first name differs: Amara on ORCID, Adaeze here.",
+    );
+    expect(writes).toEqual([]);
+  });
+
   it("Confirm is offered on read, rated records of a person with no iD on file, and not for an iD on file for someone else", async () => {
     orcid = {
       ...DEFAULT_ORCID,
