@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  campusLineOf,
   isUniqueNameStrong,
   isWeillLineStrong,
   rowBand,
@@ -12,6 +13,7 @@ import {
   wantsNameCount,
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
+import { instMatchFacts, isWeillCornellOrg } from "@/etl/orcid-evidence/pure";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 
 const pair = (name: string, ours: string, start: number | null, end: number | null) =>
@@ -98,6 +100,54 @@ describe("the unique-name band", () => {
     expect(isUniqueNameStrong(row({}, { ...d, rpmRejected: 2 }))).toBe(false);
     expect(rowBand(row({ emailVerified: true }, d), UNIQUE)).toBe("email_verified");
   });
+  it("own-campus flag: the line must be on the scholar's own campus", () => {
+    const OWN = { ...UNIQUE, uniqueNameOwnCampus: true };
+    const own = { weillLine: undefined, campusLine: true, nameCount: 1 };
+    // An Ithaca scholar with a plain Cornell line: Strong only with the flag on.
+    expect(rowBand(row({}, own), OWN)).toBe("strong");
+    expect(rowBand(row({}, own), UNIQUE)).toBe("weak");
+    // An Ithaca scholar with only a Weill Cornell line: Strong only with the flag off.
+    const other = { ...line, nameCount: 1 };
+    expect(rowBand(row({}, other), OWN)).toBe("weak");
+    expect(rowBand(row({}, other), UNIQUE)).toBe("strong");
+    expect(rowBand(row({}, { ...own, nameCount: 2 }), OWN)).toBe("weak");
+    expect(rowBand(row({ competitor: true }, own), OWN)).not.toBe("strong");
+    expect(rowBand(row({}, own), { uniqueNameOwnCampus: true, nameOnlyCap: true })).toBe("weak");
+  });
+  it("campusLineOf: Weill Cornell for WCM, plain Cornell or @cornell.edu for Ithaca", () => {
+    const weill = pair("Weill Cornell Medicine", "Weill Cornell Medicine", null, null);
+    const plain = pair("Cornell University", "Cornell University", null, null);
+    const johnson = pair("Cornell SC Johnson College of Business", "Cornell University", null, null);
+    const at = (pairs: OrcidInstitutionPair[], email: string | null = null) => ({ pairs, email });
+    expect(campusLineOf(at([weill]), "wcm")).toBe(true);
+    expect(campusLineOf(at([plain]), "wcm")).toBe(false);
+    expect(campusLineOf(at([weill]), undefined)).toBe(true);
+    expect(campusLineOf(at([plain]), "ithaca")).toBe(true);
+    expect(campusLineOf(at([johnson]), "ithaca")).toBe(true);
+    expect(campusLineOf(at([weill]), "ithaca")).toBe(false);
+    expect(campusLineOf(at([], "ada@cornell.edu"), "ithaca")).toBe(true);
+    expect(campusLineOf(at([], "ada@med.cornell.edu"), "ithaca")).toBe(false);
+    expect(campusLineOf(at([], "ada@cornell.edu"), "wcm")).toBe(false);
+    expect(campusLineOf(at([]), "ithaca")).toBe(false);
+  });
+  it("a Cornell line: the name, a distinctive college name, or Cornell's ROR id", () => {
+    const lines = (orgs: { name: string | null; ror?: string }[]) =>
+      instMatchFacts({ emails: [], orgs: orgs.map((o) => ({ ror: null, ...o })) }).pairs.map(
+        (x) => x.ours.name,
+      );
+    expect(lines([{ name: "Cornell University" }])).toEqual(["Cornell University"]);
+    expect(lines([{ name: "SC Johnson College of Business" }])).toEqual(["Cornell University"]);
+    expect(lines([{ name: "Johnson Graduate School of Management" }])).toHaveLength(1);
+    expect(lines([{ name: "ILR School" }])).toHaveLength(1);
+    expect(lines([{ name: "College of Engineering" }])).toEqual([]);
+    expect(lines([{ name: "College of Engineering", ror: "https://ror.org/05bnh6r87" }])).toEqual([
+      "Cornell University (ROR)",
+    ]);
+    expect(lines([{ name: "Dyson School of Design Engineering" }])).toEqual([]);
+    // None of these is a Weill Cornell line.
+    expect(isWeillCornellOrg("SC Johnson College of Business", "Cornell University")).toBe(false);
+    expect(isWeillCornellOrg("College of Engineering", "Cornell University (ROR)")).toBe(false);
+  });
   it("wantsNameCount: only pairs the rule could move, with a name to ask with", () => {
     const r = (band: string, over = {}, detail: object = line) =>
       ({ ...row(over, detail), band }) as Parameters<typeof wantsNameCount>[0];
@@ -105,6 +155,8 @@ describe("the unique-name band", () => {
     expect(wantsNameCount(r("strong"))).toBe(false);
     expect(wantsNameCount(r("weak", { competitor: true }))).toBe(false);
     expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(false);
+    // An own-campus line gets a count too, so the run can log that flag's moves.
+    expect(wantsNameCount(r("weak", {}, { weillLine: undefined, campusLine: true }))).toBe(true);
     expect(
       wantsNameCount(r("weak", {}, { ...line, names: { orcid: { given: "Ada", family: null } } })),
     ).toBe(false);

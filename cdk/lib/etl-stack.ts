@@ -1186,6 +1186,13 @@ export class EtlStack extends Stack {
       // On prod's decided pairs 2026-12-21: 87 right, 0 wrong, 117 open. On in both
       // envs since 2026-12-21; the staging run moved 389 pairs, all to Strong.
       ORCID_UNIQUE_NAME_BAND: env === "prod" ? "on" : "on",
+      // The unique-name rule asks for a line on the scholar's own campus: a Weill
+      // Cornell line for a WCM scholar, a plain Cornell line (Cornell University,
+      // Cornell Tech, the Johnson school) or public @cornell.edu email for an Ithaca
+      // one. Off, any scholar needs a Weill Cornell line. The run counts names for
+      // these pairs and logs the moves, flag on or off. Off in both envs until a
+      // staging run's logged moves are reviewed.
+      ORCID_UNIQUE_NAME_OWN_CAMPUS: env === "prod" ? "off" : "off",
       // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
       // on file (same facts and band as a candidate) only when this is exactly "on",
       // writing those rows with on_file = true. Every reader of open candidates
