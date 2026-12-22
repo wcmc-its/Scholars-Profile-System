@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  campusLineOf,
   isUniqueNameStrong,
   isWeillLineStrong,
   rowBand,
@@ -98,15 +99,35 @@ describe("the unique-name band", () => {
     expect(isUniqueNameStrong(row({}, { ...d, rpmRejected: 2 }))).toBe(false);
     expect(rowBand(row({ emailVerified: true }, d), UNIQUE)).toBe("email_verified");
   });
-  it("any Cornell line counts only with the Cornell flag on", () => {
-    const plain = { weillLine: undefined, nameCount: 1 };
-    const CORNELL = { ...UNIQUE, uniqueNameCornell: true };
-    expect(rowBand(row({}, plain), CORNELL)).toBe("strong");
-    expect(rowBand(row({}, plain), UNIQUE)).toBe("weak");
-    expect(rowBand(row({ instMatch: false }, plain), CORNELL)).toBe("weak");
-    expect(rowBand(row({}, { ...plain, nameCount: 2 }), CORNELL)).toBe("weak");
-    expect(rowBand(row({ competitor: true }, plain), CORNELL)).not.toBe("strong");
-    expect(rowBand(row({}, plain), { uniqueNameCornell: true, nameOnlyCap: true })).toBe("weak");
+  it("own-campus flag: the line must be on the scholar's own campus", () => {
+    const OWN = { ...UNIQUE, uniqueNameOwnCampus: true };
+    const own = { weillLine: undefined, campusLine: true, nameCount: 1 };
+    // An Ithaca scholar with a plain Cornell line: Strong only with the flag on.
+    expect(rowBand(row({}, own), OWN)).toBe("strong");
+    expect(rowBand(row({}, own), UNIQUE)).toBe("weak");
+    // An Ithaca scholar with only a Weill Cornell line: Strong only with the flag off.
+    const other = { ...line, nameCount: 1 };
+    expect(rowBand(row({}, other), OWN)).toBe("weak");
+    expect(rowBand(row({}, other), UNIQUE)).toBe("strong");
+    expect(rowBand(row({}, { ...own, nameCount: 2 }), OWN)).toBe("weak");
+    expect(rowBand(row({ competitor: true }, own), OWN)).not.toBe("strong");
+    expect(rowBand(row({}, own), { uniqueNameOwnCampus: true, nameOnlyCap: true })).toBe("weak");
+  });
+  it("campusLineOf: Weill Cornell for WCM, plain Cornell or @cornell.edu for Ithaca", () => {
+    const weill = pair("Weill Cornell Medicine", "Weill Cornell Medicine", null, null);
+    const plain = pair("Cornell University", "Cornell University", null, null);
+    const johnson = pair("Cornell SC Johnson College of Business", "Cornell University", null, null);
+    const at = (pairs: OrcidInstitutionPair[], email: string | null = null) => ({ pairs, email });
+    expect(campusLineOf(at([weill]), "wcm")).toBe(true);
+    expect(campusLineOf(at([plain]), "wcm")).toBe(false);
+    expect(campusLineOf(at([weill]), undefined)).toBe(true);
+    expect(campusLineOf(at([plain]), "ithaca")).toBe(true);
+    expect(campusLineOf(at([johnson]), "ithaca")).toBe(true);
+    expect(campusLineOf(at([weill]), "ithaca")).toBe(false);
+    expect(campusLineOf(at([], "ada@cornell.edu"), "ithaca")).toBe(true);
+    expect(campusLineOf(at([], "ada@med.cornell.edu"), "ithaca")).toBe(false);
+    expect(campusLineOf(at([], "ada@cornell.edu"), "wcm")).toBe(false);
+    expect(campusLineOf(at([]), "ithaca")).toBe(false);
   });
   it("wantsNameCount: only pairs the rule could move, with a name to ask with", () => {
     const r = (band: string, over = {}, detail: object = line) =>
@@ -114,9 +135,9 @@ describe("the unique-name band", () => {
     expect(wantsNameCount(r("weak"))).toBe(true);
     expect(wantsNameCount(r("strong"))).toBe(false);
     expect(wantsNameCount(r("weak", { competitor: true }))).toBe(false);
-    // Any Cornell line gets a count, so the run can log the wider rule's moves.
-    expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(true);
-    expect(wantsNameCount(r("weak", { instMatch: false }, { weillLine: undefined }))).toBe(false);
+    expect(wantsNameCount(r("weak", {}, { weillLine: undefined }))).toBe(false);
+    // An own-campus line gets a count too, so the run can log that flag's moves.
+    expect(wantsNameCount(r("weak", {}, { weillLine: undefined, campusLine: true }))).toBe(true);
     expect(
       wantsNameCount(r("weak", {}, { ...line, names: { orcid: { given: "Ada", family: null } } })),
     ).toBe(false);

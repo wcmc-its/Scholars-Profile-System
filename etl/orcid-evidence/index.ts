@@ -497,6 +497,8 @@ type EvidenceScholar = NamedScholar & {
    *  Absent = not known: no title match. */
   primaryTitle?: string | null;
   primaryDepartment?: string | null;
+  /** `scholar.campus`: "wcm" or "ithaca". Absent = WCM. */
+  campus?: string | null;
 };
 
 /** Which optional band terms are switched on. Absent = off. */
@@ -515,8 +517,9 @@ export type BandFlags = {
   weillLineBand?: boolean;
   /** `ORCID_UNIQUE_NAME_BAND` */
   uniqueNameBand?: boolean;
-  /** `ORCID_UNIQUE_NAME_CORNELL`: the unique-name rule also takes any Cornell line. */
-  uniqueNameCornell?: boolean;
+  /** `ORCID_UNIQUE_NAME_OWN_CAMPUS`: the unique-name rule asks for a line on the
+   *  scholar's own campus (`campusLine`) instead of a Weill Cornell line. */
+  uniqueNameOwnCampus?: boolean;
 };
 
 type BandRow = Pick<
@@ -563,7 +566,7 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
     : affiliationManagerBand(band, r, r.evidenceDetail.sources);
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
-    (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameCornell === true))
+    (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true))
     ? "strong"
     : lifted;
 }
@@ -572,16 +575,16 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
  *  exact given + family name (`nameCount` 1); the names agree, nobody competes,
  *  and ReCiter rejected none of the iD's papers. Needs no dates and no shared
  *  paper. Strong whatever the name-only cap says. On prod's decided pairs,
- *  2026-12-21: 87 right, 0 wrong, 117 open. With `anyCornell`, any Cornell line
- *  or public cornell.edu email (`instMatch`) stands in for the Weill Cornell
- *  line: Ithaca, Cornell Tech, the Johnson school. Pure. */
+ *  2026-12-21: 87 right, 0 wrong, 117 open. With `ownCampus`, the line must be on
+ *  the scholar's own campus (`campusLine`): a Weill Cornell line for a WCM scholar,
+ *  a plain Cornell one for an Ithaca scholar. Pure. */
 export function isUniqueNameStrong(
-  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail" | "instMatch">,
-  anyCornell = false,
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail">,
+  ownCampus = false,
 ): boolean {
   const d = r.evidenceDetail;
   return (
-    (d.weillLine !== undefined || (anyCornell && r.instMatch)) &&
+    (ownCampus ? d.campusLine === true : d.weillLine !== undefined) &&
     d.nameCount === 1 &&
     r.nameAgrees &&
     !r.competitor &&
@@ -590,7 +593,7 @@ export function isUniqueNameStrong(
 }
 
 /** The pairs worth a name count: everything `isUniqueNameStrong` asks but the count
- *  (any Cornell line, so the run can log the wider rule's moves with its flag
+ *  (under either line test, so the run can log the own-campus moves with its flag
  *  off), a given and a family name to ask with, and a band the rule could raise. Pure. */
 export function wantsNameCount(r: Pick<EvidenceRow, keyof BandRow | "band">): boolean {
   const n = r.evidenceDetail.names.orcid;
@@ -599,7 +602,9 @@ export function wantsNameCount(r: Pick<EvidenceRow, keyof BandRow | "band">): bo
     r.band !== "email_verified" &&
     !!n.given?.trim() &&
     !!n.family?.trim() &&
-    isUniqueNameStrong({ ...r, evidenceDetail: { ...r.evidenceDetail, nameCount: 1 } }, true)
+    [false, true].some((own) =>
+      isUniqueNameStrong({ ...r, evidenceDetail: { ...r.evidenceDetail, nameCount: 1 } }, own),
+    )
   );
 }
 
@@ -619,6 +624,21 @@ export function isWeillLineStrong(
     !r.competitor &&
     (d.rpmRejected ?? 0) === 0
   );
+}
+
+/** The record lists a line on the scholar's own campus. WCM: a Weill Cornell line.
+ *  Ithaca: a Cornell line that is not Weill Cornell (Cornell University, Cornell
+ *  Tech, the Johnson school), or a public @cornell.edu email. A Cornell Ithaca
+ *  person is rarely listed under Weill Cornell, and a WCM person only now and then
+ *  under plain Cornell, so the other campus's line does not count. Pure. */
+export function campusLineOf(
+  inst: { pairs: readonly OrcidInstitutionPair[]; email: string | null },
+  campus: string | null | undefined,
+): boolean {
+  const weill = (p: OrcidInstitutionPair) => isWeillCornellOrg(p.orcid.name, p.ours.name);
+  return campus === "ithaca"
+    ? inst.pairs.some((p) => !weill(p)) || /@cornell\.edu$/i.test(inst.email ?? "")
+    : inst.pairs.some(weill);
 }
 
 /** A scholar's appointment years; `end` null = current. */
@@ -887,6 +907,7 @@ export function assembleEvidence(args: {
       rpmRejected: args.rpmRejected?.get(key(p.cwid, p.orcid)) ?? 0,
       ...(titles ? { titles } : {}),
       ...(weillLine ? { weillLine } : {}),
+      ...(campusLineOf(inst, s.campus) ? { campusLine: true as const } : {}),
     };
     rows.push({
       cwid: p.cwid,
@@ -1241,10 +1262,10 @@ export function isUniqueNameBandEnabled(): boolean {
   return process.env.ORCID_UNIQUE_NAME_BAND === "on";
 }
 
-/** `ORCID_UNIQUE_NAME_CORNELL`: exactly "on" lets the unique-name rule take any
- *  Cornell line, not only a Weill Cornell one. No effect unless that rule is on. */
-export function isUniqueNameCornellEnabled(): boolean {
-  return process.env.ORCID_UNIQUE_NAME_CORNELL === "on";
+/** `ORCID_UNIQUE_NAME_OWN_CAMPUS`: exactly "on" makes the unique-name rule ask for
+ *  a line on the scholar's own campus. No effect unless that rule is on. */
+export function isUniqueNameOwnCampusEnabled(): boolean {
+  return process.env.ORCID_UNIQUE_NAME_OWN_CAMPUS === "on";
 }
 
 /** Rows whose band the unique-name rule would change, as `nameOnlyCapShift`. Pure. */
@@ -1911,7 +1932,7 @@ async function main(): Promise<number> {
     titleSignal: isTitleSignalEnabled(),
     weillLineBand: isWeillLineBandEnabled(),
     uniqueNameBand: isUniqueNameBandEnabled(),
-    uniqueNameCornell: isUniqueNameCornellEnabled(),
+    uniqueNameOwnCampus: isUniqueNameOwnCampusEnabled(),
   };
   const scored = assembleEvidence({
     pairs,
@@ -2026,7 +2047,7 @@ async function main(): Promise<number> {
     `unique-name rule ${flags.uniqueNameBand ? "ON" : "off (ORCID_UNIQUE_NAME_BAND)"}: ${rows.filter((r) => r.evidenceDetail.nameCount !== undefined).length} rows with a name count (${rows.filter((r) => r.evidenceDetail.nameCount === 1).length} unique; ${nameCountFailed} look-ups failed, on-file rows included); band moves it makes: ${JSON.stringify(uniqueNameShift(rows, flags))}`,
   );
   console.log(
-    `unique-name rule, any Cornell line ${flags.uniqueNameCornell ? "ON" : "off (ORCID_UNIQUE_NAME_CORNELL)"}; band moves it adds with the unique-name rule on: ${JSON.stringify(bandMoves(rows, { ...flags, uniqueNameBand: true, uniqueNameCornell: false }, { ...flags, uniqueNameBand: true, uniqueNameCornell: true }))}`,
+    `unique-name rule, own-campus line ${flags.uniqueNameOwnCampus ? "ON" : "off (ORCID_UNIQUE_NAME_OWN_CAMPUS)"}: ${rows.filter((r) => r.evidenceDetail.campusLine).length} rows with a line on the scholar's own campus; band moves it makes with the unique-name rule on: ${JSON.stringify(bandMoves(rows, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: false }, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: true }))}`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 

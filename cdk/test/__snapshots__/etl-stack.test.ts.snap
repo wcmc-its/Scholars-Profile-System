@@ -2304,7 +2304,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -3209,7 +3209,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -4051,7 +4051,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -4824,7 +4824,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -6085,7 +6085,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -15983,7 +15983,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -16888,7 +16888,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -17730,7 +17730,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -18503,7 +18503,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
@@ -19764,7 +19764,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
-                "Name": "ORCID_UNIQUE_NAME_CORNELL",
+                "Name": "ORCID_UNIQUE_NAME_OWN_CAMPUS",
                 "Value": "off",
               },
               {
