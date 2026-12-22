@@ -30,6 +30,20 @@ export const MIN_SHARED = 3;
 /** The parent university's name and mail domain. The WCM values come from
  *  `INSTITUTIONS`; "Cornell" also covers its `orgPhrase` ("Weill Cornell"). */
 const CORNELL_ORG_PHRASE = "Cornell";
+/** Cornell University's ROR id: an entry tied to it is Cornell whatever its name says. */
+const CORNELL_ROR = "https://ror.org/05bnh6r87";
+/** Cornell colleges and schools whose own name is distinctive and may be written
+ *  without "Cornell". Generic names ("College of Engineering", "Law School") are
+ *  left out: every university has one, so those match by `CORNELL_ROR` only. */
+const CORNELL_UNIT_PHRASES = [
+  "Johnson College of Business",
+  "Johnson Graduate School of Management",
+  "Dyson School of Applied Economics",
+  "Nolan School of Hotel Administration",
+  "ILR School",
+  "School of Industrial and Labor Relations",
+  "Brooks School of Public Policy",
+];
 const CORNELL_EMAIL_DOMAIN = "cornell.edu";
 
 export const BANDS = ["email_verified", "strong", "shared_only", "moderate", "weak"] as const;
@@ -238,15 +252,18 @@ export function isEmailVerified(
 
 type OrgFact = Pick<OrcidAffiliation, "name" | "ror"> & Partial<OrcidAffiliation>;
 
-/** What made `inst_match`: each org that names Cornell or carries the WCM ROR
- *  id (paired with what it matched), and the first cornell.edu email. Pure. */
+/** What made `inst_match`: each org that names Cornell or one of its distinctive
+ *  colleges, or carries the WCM or Cornell ROR id (paired with what it matched),
+ *  and the first cornell.edu email. Pure. */
 export function instMatchFacts(facts: { emails: RecordFacts["emails"]; orgs: OrgFact[] }): {
   pairs: OrcidInstitutionPair[];
   email: string | null;
 } {
-  const phrases = [CORNELL_ORG_PHRASE, ...INSTITUTIONS.map((i) => i.orgPhrase)].map((p) =>
-    p.toLowerCase(),
-  );
+  const phrases = [
+    CORNELL_ORG_PHRASE,
+    ...CORNELL_UNIT_PHRASES,
+    ...INSTITUTIONS.map((i) => i.orgPhrase),
+  ].map((p) => p.toLowerCase());
   const wcmPhrases = INSTITUTIONS.map((i) => i.orgPhrase.toLowerCase());
   const rors = new Set(INSTITUTIONS.map((i) => i.ror.toLowerCase()));
   const domains = [CORNELL_EMAIL_DOMAIN, ...INSTITUTIONS.map((i) => i.emailDomain)];
@@ -254,7 +271,8 @@ export function instMatchFacts(facts: { emails: RecordFacts["emails"]; orgs: Org
   for (const o of facts.orgs) {
     const name = o.name?.toLowerCase() ?? "";
     const byRor = !!o.ror && rors.has(o.ror.trim().toLowerCase());
-    if (!byRor && !phrases.some((p) => name.includes(p))) continue;
+    const byCornellRor = o.ror?.trim().toLowerCase() === CORNELL_ROR;
+    if (!byRor && !byCornellRor && !phrases.some((p) => name.includes(p))) continue;
     pairs.push({
       orcid: {
         name: o.name?.trim() || o.ror || "",
@@ -266,7 +284,7 @@ export function instMatchFacts(facts: { emails: RecordFacts["emails"]; orgs: Org
         name:
           byRor || wcmPhrases.some((p) => name.includes(p))
             ? `Weill Cornell Medicine${byRor ? " (ROR)" : ""}`
-            : "Cornell University",
+            : `Cornell University${byCornellRor && !name.includes("cornell") ? " (ROR)" : ""}`,
         source: "wcm",
       },
     });

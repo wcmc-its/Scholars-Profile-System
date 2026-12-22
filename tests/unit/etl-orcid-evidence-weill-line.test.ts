@@ -13,6 +13,7 @@ import {
   wantsNameCount,
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
+import { instMatchFacts, isWeillCornellOrg } from "@/etl/orcid-evidence/pure";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 
 const pair = (name: string, ours: string, start: number | null, end: number | null) =>
@@ -128,6 +129,24 @@ describe("the unique-name band", () => {
     expect(campusLineOf(at([], "ada@med.cornell.edu"), "ithaca")).toBe(false);
     expect(campusLineOf(at([], "ada@cornell.edu"), "wcm")).toBe(false);
     expect(campusLineOf(at([]), "ithaca")).toBe(false);
+  });
+  it("a Cornell line: the name, a distinctive college name, or Cornell's ROR id", () => {
+    const lines = (orgs: { name: string | null; ror?: string }[]) =>
+      instMatchFacts({ emails: [], orgs: orgs.map((o) => ({ ror: null, ...o })) }).pairs.map(
+        (x) => x.ours.name,
+      );
+    expect(lines([{ name: "Cornell University" }])).toEqual(["Cornell University"]);
+    expect(lines([{ name: "SC Johnson College of Business" }])).toEqual(["Cornell University"]);
+    expect(lines([{ name: "Johnson Graduate School of Management" }])).toHaveLength(1);
+    expect(lines([{ name: "ILR School" }])).toHaveLength(1);
+    expect(lines([{ name: "College of Engineering" }])).toEqual([]);
+    expect(lines([{ name: "College of Engineering", ror: "https://ror.org/05bnh6r87" }])).toEqual([
+      "Cornell University (ROR)",
+    ]);
+    expect(lines([{ name: "Dyson School of Design Engineering" }])).toEqual([]);
+    // None of these is a Weill Cornell line.
+    expect(isWeillCornellOrg("SC Johnson College of Business", "Cornell University")).toBe(false);
+    expect(isWeillCornellOrg("College of Engineering", "Cornell University (ROR)")).toBe(false);
   });
   it("wantsNameCount: only pairs the rule could move, with a name to ask with", () => {
     const r = (band: string, over = {}, detail: object = line) =>
