@@ -69,7 +69,7 @@ describe("buildWcmAppointments", () => {
     expect(rows.find((r) => r.sorId === "2")).toMatchObject({ divCode: "N7453", endDate: null, isCurrent: true });
   });
 
-  it("drops what ended before 2020, has no end date, or never started", () => {
+  it("keeps every year; drops what has no end date or never started", () => {
     const rows = buildWcmAppointments({
       current: [],
       expired: [
@@ -80,7 +80,7 @@ describe("buildWcmAppointments", () => {
       ],
       people: [person()],
     });
-    expect(rows.map((r) => r.sorId)).toEqual(["kept"]);
+    expect(rows.map((r) => r.sorId)).toEqual(["old", "kept"]);
   });
 
   it("keeps the current record when an id is in both", () => {

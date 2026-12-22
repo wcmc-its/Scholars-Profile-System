@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   mockFacets: vi.fn(),
   mockStart: vi.fn(),
   mockLeft: vi.fn(),
+  mockSearched: vi.fn(),
   mockUnits: vi.fn(),
   mockReplace: vi.fn(),
   mockRedirect: vi.fn((url: string) => {
@@ -39,6 +40,7 @@ vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
 vi.mock("@/lib/edit/orcid-coverage-left", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/orcid-coverage-left")>()),
   loadLeftPeople: h.mockLeft,
+  searchedEarlyLeavers: h.mockSearched,
 }));
 vi.mock("@/lib/edit/manageable-units", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/manageable-units")>()),
@@ -103,6 +105,7 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   h.mockStart.mockResolvedValue([]);
   h.mockLeft.mockResolvedValue([]);
+  h.mockSearched.mockResolvedValue(false);
   h.mockUnits.mockResolvedValue({ departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 });
   h.mockFacets.mockResolvedValue(FACETS);
   h.mockGetEditSession.mockResolvedValue(ADMIN);
@@ -801,6 +804,26 @@ describe("/edit/orcid-coverage — Status (Paul, 2026-12-22)", () => {
     expect(links(page.getByTestId("orcid-coverage-left-out"))[0][1]).toBe(
       "/edit/orcid-coverage?type=any&nih=all&status=current&status=faculty&status=postdocs&since=2022",
     );
+  });
+
+  it("before 2020: says employees were not searched, until they have been", async () => {
+    h.mockLeft.mockResolvedValue([...LEFT, leaver("x6", { year: 2011 })]);
+    const caution = "We have not looked for iDs of faculty, postdocs or staff who left before 2020";
+    const early = await open({ status: ["current", "faculty"], since: "any" });
+    expect(h.mockLeft).toHaveBeenLastCalledWith(expect.anything(), 0);
+    expect(early.getByTestId("orcid-coverage-status-line").textContent).toContain(", any year: ");
+    expect(early.getByTestId("orcid-coverage-by-dept").textContent).toContain("Left, any year");
+    expect(document.body.textContent).toContain(caution);
+    cleanup();
+    await open({ status: "alumni", since: "any" });
+    expect(document.body.textContent).not.toContain(caution);
+    cleanup();
+    await open({ status: "faculty" });
+    expect(document.body.textContent).not.toContain(caution);
+    cleanup();
+    h.mockSearched.mockResolvedValue(true);
+    await open({ status: "faculty", since: "2010" });
+    expect(document.body.textContent).not.toContain(caution);
   });
 
   it("Current unticked: only the status table, nothing about current people", async () => {

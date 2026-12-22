@@ -106,6 +106,7 @@ import {
 import {
   foldLeft,
   loadLeftPeople,
+  searchedEarlyLeavers,
   type LeftCounts,
   type LeftCoverage,
 } from "@/lib/edit/orcid-coverage-left";
@@ -779,6 +780,7 @@ function Body({
   since,
   noRecord,
   left,
+  notSearched,
 }: {
   data: OrcidCoverage;
   /** The URL's filters, before the default person types were settled. */
@@ -809,6 +811,8 @@ function Body({
   noRecord: string | null;
   /** null = not read, or the read failed. */
   left: LeftCoverage | null;
+  /** Employees who left before 2020 count, and no search has covered them yet. */
+  notSearched: boolean;
 }) {
   const { params, impact, selected } = data;
   const both = params.campus === "all";
@@ -879,8 +883,15 @@ function Body({
     })),
   ];
   const statusNotes = [
+    ...(notSearched
+      ? [
+          "We have not looked for iDs of faculty, postdocs or staff who left before 2020, so these percentages read low.",
+        ]
+      : []),
     ...(former.includes("alumni")
-      ? ["MD graduates are only those with a research mentor on file."]
+      ? [
+          `${since < 2018 ? "PhD graduates go back to 2011 and MD graduates to 2018. " : ""}MD graduates are only those with a research mentor on file.`,
+        ]
       : []),
     ...((params.units.length > 0 ? params.units : ownUnits).some((u) => !/^(dept|div):/.test(u))
       ? [
@@ -1279,7 +1290,7 @@ export default async function EditOrcidCoveragePage({
     facetsP,
     canOpenQueue(session),
     // Read whatever is ticked: the Status list shows each group's count.
-    noRecord === null ? loadLeftPeople(db.read) : Promise.resolve(null),
+    noRecord === null ? loadLeftPeople(db.read, since) : Promise.resolve(null),
   ]);
   const view = await viewP;
   if (leftR.status === "rejected") logFailure("orcid_coverage_left_failed", leftR.reason);
@@ -1300,6 +1311,14 @@ export default async function EditOrcidCoveragePage({
           picked: status,
         })
       : null;
+  // A failed check keeps the caution.
+  const notSearched =
+    left !== null &&
+    left.early > 0 &&
+    !(await searchedEarlyLeavers(db.read).catch((err: unknown) => {
+      logFailure("orcid_coverage_searched_failed", err);
+      return false;
+    }));
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
   const where = !unitsShown
@@ -1426,6 +1445,7 @@ export default async function EditOrcidCoveragePage({
             since={since}
             noRecord={noRecord}
             left={left}
+            notSearched={notSearched}
           />
         )}
       </div>

@@ -32,6 +32,7 @@ import type { CampusView } from "@/lib/edit/orcid-coverage";
 import {
   type Status,
   type StatusParams,
+  ANY_YEAR,
   DEFAULT_SINCE,
   FIRST_SINCE,
   FORMER_GROUPS,
@@ -243,6 +244,7 @@ export function CoverageFilterBar({
                   {y}
                 </option>
               ))}
+              <option value={ANY_YEAR}>Any year</option>
             </select>
           </label>
         ) : null,

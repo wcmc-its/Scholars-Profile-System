@@ -19,6 +19,7 @@ import {
   type SummaryData,
   type SummaryScope,
 } from "@/lib/edit/cancer-trials-summary";
+import { recentAppointment } from "@/lib/wcm-appointments";
 
 /** The first year either tab shows. Older years count only toward "ever". */
 export const FIRST_YEAR = 2019;
@@ -291,7 +292,7 @@ export async function loadAccrualData(): Promise<AccrualData> {
         })
       : [],
     db.read.wcmAppointment.findMany({
-      where: { cwid: { in: cwids } },
+      where: { cwid: { in: cwids }, ...recentAppointment },
       select: { cwid: true, personType: true, startDate: true, endDate: true },
     }),
     db.read.scholar.findMany({

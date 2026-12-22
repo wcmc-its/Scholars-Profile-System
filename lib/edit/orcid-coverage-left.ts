@@ -21,6 +21,7 @@ import type { DataQualityScope } from "@/lib/edit/data-quality";
 import type { FormerGroup } from "@/lib/edit/orcid-coverage-status";
 import { PERSON_TYPE_ANY, parseUnitValue } from "@/lib/edit/person-filter";
 import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 
 /** Person type → group. A type not listed is in no group and is not counted. */
 const GROUP_OF: Record<string, FormerGroup> = {
@@ -59,6 +60,8 @@ export type LeftCoverage = {
   groups: Record<FormerGroup, LeftCounts>;
   /** Former affiliated and emeritus faculty, not in `groups`. */
   affiliatedOut: number;
+  /** Employees of the picked groups who left before 2020. */
+  early: number;
   /** Former employees of the picked groups, by unit value (`dept:`/`div:`) and by
    *  name (`department=`/`division=`), for tables keyed by one or the other. */
   byKey: Map<string, LeftCounts>;
@@ -103,6 +106,7 @@ export function foldLeft(
   const out: LeftCoverage = {
     groups: { alumni: none(), faculty: none(), postdocs: none(), staff: none() },
     affiliatedOut: 0,
+    early: 0,
     byKey: new Map(),
   };
   for (const p of people) {
@@ -118,6 +122,7 @@ export function foldLeft(
     }
     add(out.groups[group], p);
     if (!picked.includes(group)) continue;
+    if (group !== "alumni" && p.year < RECENT_SINCE.getUTCFullYear()) out.early += 1;
     const keys = [
       p.deptCode && `dept:${p.deptCode}`,
       p.divCode && `div:${p.divCode}`,
@@ -148,13 +153,18 @@ type Client = Pick<
   | "division"
 >;
 
-/** Everyone who left or graduated, every year on file, unfiltered (`foldLeft` narrows). */
+/** Everyone who left or graduated, unfiltered (`foldLeft` narrows). Appointments that
+ *  ended before `since` are not read: they cannot be anyone's most recent in range. */
 export async function loadLeftPeople(
   db: Client,
+  since: number,
   thisYear = new Date().getUTCFullYear(),
 ): Promise<LeftPerson[]> {
   const [appointments, active, depts, divs, phds, programs, mds] = await Promise.all([
     db.wcmAppointment.findMany({
+      where: {
+        OR: [{ isCurrent: true }, { endDate: { gte: new Date(Date.UTC(Math.max(since, 1900), 0, 1)) } }],
+      },
       select: {
         cwid: true,
         personType: true,
@@ -237,23 +247,15 @@ export async function loadLeftPeople(
   const cwids = [...latest.keys()];
   if (cwids.length === 0) return [];
   const [confirmed, profiles, candidates, dismissed] = await Promise.all([
-    db.personOrcid.findMany({
-      where: { cwid: { in: cwids } },
-      select: { cwid: true, orcid: true },
-    }),
+    // Whole tables: each is smaller than the list of people.
+    db.personOrcid.findMany({ select: { cwid: true, orcid: true } }),
     db.scholar.findMany({
       // An equal id on a Cornell Ithaca row can be someone else (etl/ithaca-roster/plan.ts).
-      where: { cwid: { in: cwids }, orcid: { not: null }, campus: { not: "ithaca" } },
+      where: { orcid: { not: null }, campus: { not: "ithaca" } },
       select: { cwid: true },
     }),
-    db.personOrcidCandidate.findMany({
-      where: { cwid: { in: cwids } },
-      select: { cwid: true, orcid: true },
-    }),
-    db.personOrcidDismissal.findMany({
-      where: { cwid: { in: cwids } },
-      select: { cwid: true, orcid: true },
-    }),
+    db.personOrcidCandidate.findMany({ select: { cwid: true, orcid: true } }),
+    db.personOrcidDismissal.findMany({ select: { cwid: true, orcid: true } }),
   ]);
   const hasId = new Set([...confirmed, ...profiles].map((r) => key(r.cwid)));
   const decided = new Set([...confirmed, ...dismissed].map((r) => `${key(r.cwid)}|${r.orcid}`));
@@ -276,4 +278,32 @@ export async function loadLeftPeople(
       review: !hasId.has(cwid) && open.has(cwid),
     };
   });
+}
+
+/**
+ * Whether the weekly ORCID search has covered employees who left before 2020
+ * (etl/orcid-registry/alumni.ts). A `former_scholar` match for someone with no profile
+ * row, hidden ones included, and only appointments that ended before 2020 can only have
+ * come from that search. Until then the page says their iDs were not looked for.
+ */
+export async function searchedEarlyLeavers(
+  db: Pick<PrismaClient, "personOrcidCandidate" | "scholar" | "wcmAppointment">,
+): Promise<boolean> {
+  const key = (r: { cwid: string }) => r.cwid.trim().toLowerCase();
+  const matched = await db.personOrcidCandidate.findMany({
+    where: { personKind: "former_scholar", source: "registry_name" },
+    select: { cwid: true },
+  });
+  const where = { cwid: { in: matched.map((m) => m.cwid) } };
+  const [profiles, appointments] = await Promise.all([
+    db.scholar.findMany({ where, select: { cwid: true } }),
+    db.wcmAppointment.findMany({ where, select: { cwid: true, isCurrent: true, endDate: true } }),
+  ]);
+  const known = new Set([
+    ...profiles.map(key),
+    ...appointments
+      .filter((a) => a.isCurrent || (a.endDate !== null && a.endDate >= RECENT_SINCE))
+      .map(key),
+  ]);
+  return appointments.some((a) => !known.has(key(a)));
 }

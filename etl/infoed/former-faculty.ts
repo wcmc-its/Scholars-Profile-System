@@ -1,6 +1,6 @@
 /**
  * `former_faculty_grant`: the InfoEd awards led by former faculty
- * (`loadFormerFaculty`) that ran into the years `wcm_appointment` covers. Report
+ * (`loadFormerFaculty`) that ran into 2020 or later (`RECENT_SINCE`). Report
  * 29 counts them under "Faculty at the time".
  *
  * Kept apart from `grant` on purpose: that table feeds public pages and search.
@@ -9,7 +9,7 @@
  * Replaced whole each night; best-effort, so a failed or sharply smaller read
  * leaves the table as it was.
  */
-import { APPOINTMENT_CUTOFF } from "@/etl/ed/wcm-appointments";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 import { db } from "@/lib/db";
 import { assertSourceVolume } from "@/lib/etl-guard";
 import { loadFormerFaculty } from "@/lib/etl/former-faculty";
@@ -37,7 +37,7 @@ export function formerGrantRows(source: readonly LedGrantSource[]) {
   const kept = source.filter(
     (g) =>
       FORMER_LEAD_ROLES.includes(g.role) &&
-      g.endDate >= APPOINTMENT_CUTOFF &&
+      g.endDate >= RECENT_SINCE &&
       !isConfidentialTitle(g.title),
   );
   const rows = kept.map((g) => ({

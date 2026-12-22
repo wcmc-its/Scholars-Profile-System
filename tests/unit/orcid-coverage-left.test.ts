@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { orcidCoverageQuery, parseOrcidCoverageParams } from "@/lib/edit/orcid-coverage";
-import { foldLeft, loadLeftPeople, type LeftPerson } from "@/lib/edit/orcid-coverage-left";
+import {
+  foldLeft,
+  loadLeftPeople,
+  searchedEarlyLeavers,
+  type LeftPerson,
+} from "@/lib/edit/orcid-coverage-left";
 import {
   FORMER_GROUPS,
   parseStatus,
@@ -130,7 +135,7 @@ describe("loadLeftPeople: who is no longer here, once each, by the most recent r
       ]),
       personOrcidDismissal: rows([{ cwid: "dec1", orcid: "X" }]),
     };
-    const out = await loadLeftPeople(db as never, 2026);
+    const out = await loadLeftPeople(db as never, 2020, 2026);
     return new Map(out.map((p) => [p.cwid, p]));
   };
 
@@ -213,6 +218,40 @@ describe("loadLeftPeople: who is no longer here, once each, by the most recent r
   });
 });
 
+describe("the caution about people who left before 2020", () => {
+  it("counts only employees of the picked groups who pass the filters", () => {
+    const people = [
+      person({ cwid: "a", year: 2012 }),
+      person({ cwid: "b", year: 2012, type: "doctoral_student", deptCode: null }),
+      person({ cwid: "c", year: 2022 }),
+    ];
+    const early = (o: object) => foldLeft(people, { ...OPTS, since: 0, ...o }).early;
+    expect(early({})).toBe(1);
+    expect(early({ units: ["dept:D2"] })).toBe(0);
+    expect(early({ picked: ["alumni"] })).toBe(0);
+    expect(early({ since: 2020 })).toBe(0);
+  });
+
+  const old = { isCurrent: false, endDate: new Date("2012-06-30") };
+  const run = (matched: string[], appts: object[], profiles: string[] = []) => {
+    const of = (rows: object[]) => ({ findMany: async () => rows });
+    return searchedEarlyLeavers({
+      personOrcidCandidate: of(matched.map((cwid) => ({ cwid }))),
+      scholar: of(profiles.map((cwid) => ({ cwid }))),
+      wcmAppointment: of(appts),
+    } as never);
+  };
+  it("lifts only for a match that needed the wider search", async () => {
+    expect(await run([], [])).toBe(false);
+    // Left before 2020 once, and again since.
+    const back = { cwid: "a1", isCurrent: false, endDate: new Date("2022-06-30") };
+    expect(await run(["a1"], [{ cwid: "a1", ...old }, back])).toBe(false);
+    // A hidden profile row was matched before the search widened.
+    expect(await run(["A1"], [{ cwid: "a1", ...old }], ["a1"])).toBe(false);
+    expect(await run(["A1"], [{ cwid: "a1", ...old }])).toBe(true);
+  });
+});
+
 describe("status= and since= in the URL", () => {
   const parse = (o: Record<string, string | string[]>) => {
     const { status, since } = parseOrcidCoverageParams(o);
@@ -223,6 +262,10 @@ describe("status= and since= in the URL", () => {
     expect(parse({})).toEqual(none);
     expect(parse({ status: "current", since: "2020" })).toEqual(none);
     expect(parse({ status: "junk", since: "1998" })).toEqual(none);
+    expect(parse({ since: "2004" }).since).toBe(2004);
+    const any = parseOrcidCoverageParams({ status: "staff", since: "any" });
+    expect(any.since).toBe(0);
+    expect(orcidCoverageQuery(any)).toContain("&status=staff&since=any");
     const p = parseOrcidCoverageParams({ status: ["staff", "current", "alumni"], since: "2023" });
     expect(p.status).toEqual(["current", "alumni", "staff"]);
     expect(orcidCoverageQuery(p)).toBe(
@@ -288,6 +331,8 @@ describe("the status in words", () => {
   it("the button", () => {
     expect(statusSummary(["current"], 2020)).toBe("Current");
     expect(statusSummary(["alumni"], 2020)).toBe("Alumni since 2020");
+    expect(statusSummary(["current", "alumni"], 0)).toBe("Current, Alumni, any year");
+    expect(statusSentence(["alumni"], 0, 2)).toBe("Alumni, any year: 2 iDs on file.");
     expect(statusSummary(["current", "alumni"], 2020)).toBe("Current, Alumni since 2020");
     expect(statusSummary(["current", "alumni", "staff"], 2021)).toBe(
       "Current and 2 former groups since 2021",

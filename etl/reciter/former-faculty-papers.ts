@@ -10,7 +10,7 @@
  * Replaced whole each night, after the main import. Best-effort there: a failed
  * or sharply smaller read leaves the table as it was.
  */
-import { APPOINTMENT_CUTOFF } from "@/etl/ed/wcm-appointments";
+import { RECENT_SINCE } from "@/lib/wcm-appointments";
 import { db } from "@/lib/db";
 import { assertSourceVolume } from "@/lib/etl-guard";
 import { loadFormerFaculty } from "@/lib/etl/former-faculty";
@@ -68,7 +68,7 @@ export async function syncFormerFacultyPapers(): Promise<void> {
              FROM analysis_summary_author s
              JOIN analysis_summary_article a ON a.pmid = s.pmid
             WHERE s.personIdentifier IN (?) AND a.articleYear >= ?`,
-          [batch, APPOINTMENT_CUTOFF.getUTCFullYear()],
+          [batch, RECENT_SINCE.getUTCFullYear()],
         )) as FormerPaperSource[]),
       );
     });

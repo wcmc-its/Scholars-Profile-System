@@ -1,7 +1,6 @@
 /**
- * `wcm_appointment`: every WCM academic appointment, current and past, that ran
- * into 2020 or later, with the person type it was held under. Rewritten nightly
- * by etl:ed. Console reporting only: no public page, index or API reads it.
+ * `wcm_appointment`: every WCM academic appointment the directory holds, current and
+ * past, with the person type it was held under. Rewritten nightly by etl:ed. Console reporting only: no public page, index or API reads it.
  *
  * Unit reports need "who was on this unit's faculty that year", and the ORCID
  * queue needs people who have left. Neither is answerable from `scholar` (a
@@ -20,8 +19,8 @@
  * that carry both. There is no such map for divisions, so `divCode` is null on
  * those rows.
  *
- * 2020 is ReCiter's own reach (Paul, 2026-12-16): it holds papers for nearly
- * everyone who left since, and for about a quarter of those who left earlier.
+ * YEARS. A reader that wants only 2020 and later filters with `recentAppointment`
+ * (lib/wcm-appointments.ts).
  */
 import type { Client } from "ldapts";
 
@@ -34,9 +33,6 @@ import {
   parseLdapGeneralizedTime,
   stripInternalHrAnnotation,
 } from "@/lib/sources/ldap";
-
-/** Appointments that ended before this are not kept. */
-export const APPOINTMENT_CUTOFF = new Date("2020-01-01T00:00:00Z");
 
 type Entry = Record<string, unknown>;
 
@@ -112,7 +108,7 @@ export function buildWcmAppointments(input: {
       if (!cwid || !sorId || !title || isPrestart(e)) continue;
       const endDate = parseLdapGeneralizedTime(firstString(e.weillCornellEduEndDate));
       // An expired record with no usable end date cannot be placed in a year.
-      if (!isCurrent && (!endDate || endDate < APPOINTMENT_CUTOFF)) continue;
+      if (!isCurrent && !endDate) continue;
       const person = people.get(cwid.toLowerCase());
       out.set(sorId, {
         sorId,

@@ -310,9 +310,9 @@ describe("runRegistryKeep", () => {
   const fakeStore = (sources: AlumniSources = noSources(), existing = 0) => {
     const store = {
       loadAlumniSources: vi.fn(async () => sources),
-      loadAppointees: vi.fn(async () => [
+      loadAppointees: vi.fn(async (): ReturnType<KeepStore["loadAppointees"]> => [
         // A live scholar's ended appointment never makes them a former person.
-        { cwid: "LIV1001", givenName: "Marisol", surname: "Quenby", isCurrent: false },
+        { cwid: "LIV1001", givenName: "Marisol", surname: "Quenby", isCurrent: false, endDate: new Date("2021-06-30") },
       ]),
       loadCopubs: vi.fn(async () => [{ menteeCwid: "alu2001", count: 4 }]),
       upsertRegistryRecords: vi.fn(async () => undefined),
@@ -364,6 +364,31 @@ describe("runRegistryKeep", () => {
     expect(rows).toEqual([
       { cwid: "alu2001", orcid: ID_A, personKind: "phd_alumnus", givenAgrees: "full", mentorCopubs: 4 },
     ]);
+  });
+
+  it("matches people who left before 2020 only to records that fit nobody else", async () => {
+    const store = fakeStore(alumni);
+    const ID_C = "0000-0002-0000-0003";
+    const old = { isCurrent: false, endDate: new Date("2009-06-30") };
+    store.loadAppointees.mockResolvedValue([
+      // The alumnus's namesake: together they would be a tie.
+      { cwid: "old3001", givenName: "Marisol", surname: "Quenby", ...old },
+      { cwid: "old3002", givenName: "Ottoline", surname: "Farrow", ...old },
+      // Left before 2020 once, and back since.
+      { cwid: "old3003", givenName: "Ottoline", surname: "Farrow", ...old },
+      { cwid: "old3003", givenName: "Ottoline", surname: "Farrow", isCurrent: true, endDate: null },
+    ]);
+    const farrow = rec({ "orcid-id": ID_C, "given-names": "Ottoline", "family-names": "Farrow" });
+    await runRegistryKeep(input({ records: [rec(), farrow] }), store, ON);
+    const [rows, ties] = store.replacePersonCandidates.mock.calls[0] as unknown as [
+      Array<{ cwid: string; orcid: string; personKind: string }>,
+      unknown[],
+    ];
+    expect(rows.map((r) => [r.cwid, r.orcid, r.personKind])).toEqual([
+      ["alu2001", ID_A, "phd_alumnus"],
+      ["old3002", ID_C, "former_scholar"],
+    ]);
+    expect(ties).toEqual([]);
   });
 
   it("writes nothing on a dry run", async () => {
