@@ -561,6 +561,9 @@ export function groupInstitutions(pairs: OrcidInstitutionPair[]) {
         : `${SOURCE_SIDE[p.ours.source]}: ${p.ours.name}`;
     if (!g.ours.includes(side)) g.ours.push(side);
   }
+  // One source often spells an institution several ways: its exact match says it.
+  for (const g of groups)
+    g.ours = g.ours.filter((o) => !g.ours.some((x) => o.startsWith(`${x}: `)));
   return groups;
 }
 

@@ -305,6 +305,59 @@ export function NameFact({ row: x, fallback }: { row: OrcidQueueRow; fallback?: 
   );
 }
 
+/** The organizations on an iD's record that match WCM, Cornell or the scholar's
+ *  own history, and a public Cornell address. */
+export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
+  const institutions = groupInstitutions(x.detail?.institutions ?? []);
+  return institutions.length > 0 || x.detail?.institutionEmail ? (
+    <span className="flex flex-col gap-1">
+      {institutions.map((g, i) => (
+        <Fact key={i} ok sub={`Matches ${g.ours.join(", ")}`}>
+          {g.orcid}
+          {g.years ? `,${g.years}` : ""}
+        </Fact>
+      ))}
+      {x.detail?.institutionEmail ? (
+        <Fact ok>A Cornell email on the record: {x.detail.institutionEmail}</Fact>
+      ) : null}
+    </span>
+  ) : x.instMatch || x.historyMatch ? (
+    <Fact ok>A matching institution on the record</Fact>
+  ) : (
+    <Fact ok={false}>No matching institution on the record</Fact>
+  );
+}
+
+/** The stored Cornell title and department of a record; null when it has neither. */
+export const titlesOf = (x: OrcidQueueRow) =>
+  x.detail?.titles?.orcid.title || x.detail?.titles?.orcid.department ? x.detail.titles : null;
+
+/** The title and department on the record's Cornell entry and whether they match
+ *  the scholar's. `department`: the scholar's own. */
+export function TitleFact({ row: x, department }: { row: OrcidQueueRow; department: string | null }) {
+  const titles = titlesOf(x);
+  return titles ? (
+    <Fact
+      ok={titles.result !== null && x.nameAgrees ? true : null}
+      sub={
+        <>
+          {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
+          {titles.result === null
+            ? sameUnit(titles.orcid.department, department)
+              ? "Same department. Not counted: the title does not match"
+              : "Title and department do not match ours"
+            : TITLE_VERDICT[titles.result]}
+          {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}
+        </>
+      }
+    >
+      {titleLine(titles.orcid)}
+    </Fact>
+  ) : (
+    <span className="text-muted-foreground">{NOT_STORED}</span>
+  );
+}
+
 /** "4 of 19" over a bar: the record's works a scholar shares. `onOpen`: the
  *  count opens the works it counts. */
 export function SharedOf({
@@ -736,8 +789,6 @@ export function CompareCard({
   const name = orcidDisplayName(r);
   const heldName = (heldRow ? orcidDisplayName(heldRow).main : null) ?? held?.name ?? null;
   const sources = r.sources.filter(isOrcidCandidateSource);
-  const titlesOf = (x: OrcidQueueRow) =>
-    x.detail?.titles?.orcid.title || x.detail?.titles?.orcid.department ? x.detail.titles : null;
   const schoolingOf = (x: OrcidQueueRow) =>
     (x.detail?.institutions ?? []).filter((p) => p.orcid.kind === "education");
   // Over the scholar's confirmed publications goes the confirmed part of the
@@ -755,26 +806,6 @@ export function CompareCard({
   const nameCell = (x: OrcidQueueRow, fallback?: string | null) => (
     <NameFact row={x} fallback={fallback} />
   );
-  const institutionsCell = (x: OrcidQueueRow) => {
-    const institutions = groupInstitutions(x.detail?.institutions ?? []);
-    return institutions.length > 0 || x.detail?.institutionEmail ? (
-      <span className="flex flex-col gap-1">
-        {institutions.map((g, i) => (
-          <Fact key={i} ok sub={`Matches ${g.ours.join(", ")}`}>
-            {g.orcid}
-            {g.years ? `,${g.years}` : ""}
-          </Fact>
-        ))}
-        {x.detail?.institutionEmail ? (
-          <Fact ok>A Cornell email on the record: {x.detail.institutionEmail}</Fact>
-        ) : null}
-      </span>
-    ) : x.instMatch || x.historyMatch ? (
-      <Fact ok>A matching institution on the record</Fact>
-    ) : (
-      <Fact ok={false}>No matching institution on the record</Fact>
-    );
-  };
   const worksCell = (x: OrcidQueueRow, w: Which) => {
     const { groups } = workGroups(x);
     const { confirmed, ofTheirs } = sharesOf(x);
@@ -841,29 +872,6 @@ export function CompareCard({
     ) : (
       <Fact ok={false}>Not listed on the record as verified</Fact>
     );
-  const titleCell = (x: OrcidQueueRow) => {
-    const titles = titlesOf(x);
-    return titles ? (
-      <Fact
-        ok={titles.result !== null && x.nameAgrees ? true : null}
-        sub={
-          <>
-            {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
-            {titles.result === null
-              ? sameUnit(titles.orcid.department, card.department)
-                ? "Same department. Not counted: the title does not match"
-                : "Title and department do not match ours"
-              : TITLE_VERDICT[titles.result]}
-            {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}
-          </>
-        }
-      >
-        {titleLine(titles.orcid)}
-      </Fact>
-    ) : (
-      <span className="text-muted-foreground">{NOT_STORED}</span>
-    );
-  };
   const degreesCell = (x: OrcidQueueRow) => {
     const schooling = schoolingOf(x);
     return schooling.length > 0 ? (
@@ -898,8 +906,8 @@ export function CompareCard({
                 </span>
               </span>
             }
-            held={heldCell(titleCell)}
-            theirs={titleCell(r)}
+            held={heldCell((x) => <TitleFact row={x} department={card.department} />)}
+            theirs={<TitleFact row={r} department={card.department} />}
           />,
         ]
       : []),
@@ -1490,8 +1498,8 @@ export function CompareCard({
               ) : null}
             </span>
           }
-          held={heldCell(institutionsCell)}
-          theirs={institutionsCell(r)}
+          held={heldCell((x) => <InstitutionsFact row={x} />)}
+          theirs={<InstitutionsFact row={r} />}
         />
         <Row
           label="Works"

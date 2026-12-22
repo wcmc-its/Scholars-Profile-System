@@ -2818,6 +2818,40 @@ describe("client: the Confirmed mode", () => {
       expect(within(card).queryByTestId("orcid-confirmed-also-fits")).toBeNull();
     });
 
+    it("the card: the institution, department and title the match rests on", async () => {
+      evidence().find((e) => e.cwid === "aa0001")!.detail = {
+        institutions: [
+          {
+            orcid: { name: "Example Cancer Center", kind: "employment", start: 2019, end: null },
+            ours: { name: "Example Cancer Center", source: "identity" },
+          },
+          {
+            orcid: { name: "Example Cancer Center", kind: "employment", start: 2019, end: null },
+            ours: { name: "ECC", source: "identity" },
+          },
+        ],
+        titles: {
+          orcid: { title: "PhD Candidate", department: "Department of Surgery", organization: "Cornell University" },
+          ours: { title: "Professor", department: "Surgery" },
+          result: null,
+        },
+      };
+      await openOnFile();
+      const table = within(screen.getByTestId("orcid-confirmed-card-aa0001")).getByTestId("orcid-confirmed-whose");
+      const cells = (id: string) =>
+        within(within(table).getByTestId(id))
+          .getAllByRole("cell")
+          .map((c) => c.textContent);
+      expect(cells("orcid-confirmed-row-institutions")[0]).toBe(
+        "Example Cancer Center, 2019–presentMatches ReCiter Identity",
+      );
+      // The other scholar's record stores neither: said in place.
+      expect(cells("orcid-confirmed-row-title")).toEqual([
+        "PhD Candidate, Department of SurgeryCornell University. Same department. Not counted: the title does not match",
+        "Not stored from the ORCID record",
+      ]);
+    });
+
     it("the card: the iD in the header chip, then and now side by side, and the two scholars in the compare card's cells", async () => {
       await openOnFile();
       const card = screen.getByTestId("orcid-confirmed-card-aa0001");
@@ -2865,6 +2899,12 @@ describe("client: the Confirmed mode", () => {
         "None",
       ]);
       expect(cells("orcid-confirmed-row-onfile")).toEqual(["This one", "None"]);
+      expect(cells("orcid-confirmed-row-institutions")).toEqual([
+        "A matching institution on the record",
+        "A matching institution on the record",
+      ]);
+      // Neither record stores a Cornell title or department: no row.
+      expect(within(table).queryByTestId("orcid-confirmed-row-title")).toBeNull();
       // Each publication count opens that scholar's publications.
       expect(within(table).getByTestId("orcid-confirmed-pubs-fit").getAttribute("href")).toBe("/bb0002");
       // The publications block is the compare card's, once per scholar.

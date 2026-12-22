@@ -26,6 +26,7 @@ import { CompetitorCallout, orcidDisplayName } from "@/components/edit/orcid-que
 import { FlagForLibrary } from "@/components/edit/orcid-queue/flag-for-library";
 import {
   BylineFact,
+  InstitutionsFact,
   type ListControl,
   type ListKey,
   listId,
@@ -33,6 +34,8 @@ import {
   Row,
   RpmRejected,
   SharedOf,
+  TitleFact,
+  titlesOf,
   type Which,
   WorksBlock,
 } from "@/components/edit/orcid-queue/compare-card";
@@ -909,6 +912,20 @@ export function OnFileEvidence({
               ours={<NameFact row={scored} fallback={f.name} />}
               theirs={fit ? <NameFact row={fit.row} fallback={f.name} /> : undefined}
             />
+            <Row
+              label="Institutions"
+              testId="orcid-confirmed-row-institutions"
+              ours={<InstitutionsFact row={scored} />}
+              theirs={fit ? <InstitutionsFact row={fit.row} /> : undefined}
+            />
+            {titlesOf(scored) || (fit && titlesOf(fit.row)) ? (
+              <Row
+                label="Department and title"
+                testId="orcid-confirmed-row-title"
+                ours={<TitleFact row={scored} department={card.department} />}
+                theirs={fit ? <TitleFact row={fit.row} department={fit.department} /> : undefined}
+              />
+            ) : null}
             <Row
               label="Shared works"
               testId="orcid-confirmed-row-shared"
