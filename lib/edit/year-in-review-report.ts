@@ -154,12 +154,21 @@ export type YearInReview = {
   pendingMentions: number;
 };
 
-/** Highest count first, then by name; the top `n`. */
+/** Highest count first, then by name; the top `n`. Names that differ only in case
+ *  are one name ("Anesthesiology clinics" and "Anesthesiology Clinics" are both on
+ *  file), shown in its most common spelling; a tie goes to the lowercase one. */
 export function topCounts(values: Iterable<string>, n: number): Array<{ name: string; count: number }> {
-  const m = new Map<string, number>();
-  for (const v of values) m.set(v, (m.get(v) ?? 0) + 1);
-  return [...m]
-    .map(([name, count]) => ({ name, count }))
+  const m = new Map<string, Map<string, number>>();
+  for (const v of values) {
+    const key = v.trim().toLowerCase();
+    const spellings = m.get(key) ?? new Map<string, number>();
+    m.set(key, spellings.set(v, (spellings.get(v) ?? 0) + 1));
+  }
+  return [...m.values()]
+    .map((spellings) => ({
+      name: [...spellings].sort(([a, x], [b, y]) => y - x || a.localeCompare(b, "en"))[0][0],
+      count: [...spellings.values()].reduce((t, c) => t + c, 0),
+    }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
     .slice(0, n);
 }
