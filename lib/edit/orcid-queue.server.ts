@@ -25,6 +25,7 @@ import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { fundingScholarWhere } from "@/lib/edit/funding-filter";
 import {
+  MANUAL_DIVISION_SOURCE,
   decodeUnitValues,
   isCurrentCenterMembership,
   loadSelectedDivisionRosterCwids,
@@ -32,6 +33,7 @@ import {
   unitCodes,
   utcToday,
 } from "@/lib/edit/person-filter";
+import { NO_COLLEGE, foldCollege } from "@/lib/institutions";
 import {
   resolveEditableUnitViaUnitAdmin,
   scholarsEditableViaUnitAdmin,
@@ -1502,6 +1504,54 @@ export const SCHOLAR_SELECT = {
   deletedAt: true,
 } as const;
 
+/** `scholar` columns behind a summary's `unitValues`. */
+const UNIT_SELECT = {
+  deptCode: true,
+  divCode: true,
+  primaryOrgCode: true,
+  collegeCode: true,
+} as const;
+
+/** `unit` filter values from the memberships the scholar row does not hold: the
+ *  hand-added rosters of manual divisions and (`centers`) current center members.
+ *  The rules of `resolveCandidateWhere`, read for the people listed. */
+async function loadMemberUnits(
+  client: Client,
+  cwids: string[],
+  centers: boolean,
+): Promise<Map<string, string[]>> {
+  const manual = await client.division.findMany({
+    where: { source: MANUAL_DIVISION_SOURCE },
+    select: { code: true },
+  });
+  const [divs, ctrs] = await Promise.all([
+    manual.length > 0
+      ? client.divisionMembership.findMany({
+          where: { divisionCode: { in: manual.map((d) => d.code) }, cwid: { in: cwids } },
+          select: { cwid: true, divisionCode: true },
+        })
+      : [],
+    centers
+      ? client.centerMembership.findMany({
+          where: { cwid: { in: cwids } },
+          select: {
+            cwid: true,
+            centerCode: true,
+            startDate: true,
+            endDate: true,
+            membershipRoleKey: true,
+          },
+        })
+      : [],
+  ]);
+  const out = new Map<string, string[]>();
+  const add = (cwid: string, v: string) => out.set(cwid, [...(out.get(cwid) ?? []), v]);
+  for (const d of divs) add(d.cwid, `div:${d.divisionCode}`);
+  const today = utcToday();
+  for (const c of ctrs) if (isCurrentCenterMembership(c, today)) add(c.cwid, `center:${c.centerCode}`);
+  return out;
+}
+
 export const publishedName = (
   s: Pick<ScholarRow, "preferredName" | "fullName" | "postnominal" | "roleCategory"> | undefined,
   cwid: string,
@@ -1686,12 +1736,16 @@ export async function loadOrcidQueue(
       .map((s): [string, CardPair[]] => [s.cwid, []]),
   ];
   const shownCwids = shown.map(([c]) => c);
-  const [scholarRows, seenRows] =
+  const [scholarRows, seenRows, memberUnits] =
     shown.length === 0
-      ? [[], []]
+      ? [[], [], new Map<string, string[]>()]
       : await Promise.all([
-          client.scholar.findMany({ where: { cwid: { in: shownCwids } }, select: SCHOLAR_SELECT }),
+          client.scholar.findMany({
+            where: { cwid: { in: shownCwids } },
+            select: { ...SCHOLAR_SELECT, ...UNIT_SELECT },
+          }),
           client.orcidPairSeen.findMany({ where: { cwid: { in: shownCwids } } }),
+          loadMemberUnits(client, shownCwids, !scope.all),
         ]);
   const scholars = new Map(scholarRows.map((s) => [s.cwid, s]));
   const seenAt = new Map(seenRows.map((r) => [pairKey(r.cwid, r.orcid), r.firstQueuedAt]));
@@ -1707,6 +1761,20 @@ export async function loadOrcidQueue(
       name: publishedName(s, cwid),
       surname: (s?.fullName ?? cwid).trim().split(/\s+/).pop()!.toLowerCase(),
       department: s?.primaryDepartment ?? null,
+      roleCategory: s?.roleCategory ?? null,
+      unitValues: [
+        ...new Set([
+          ...(s?.deptCode ? [`dept:${s.deptCode}`] : []),
+          ...(s?.divCode ? [`div:${s.divCode}`] : []),
+          ...(s?.primaryOrgCode ? [`inst:${s.primaryOrgCode}`] : []),
+          ...(s?.collegeCode
+            ? [`college:${foldCollege(s.collegeCode)}`]
+            : s?.campus === "ithaca"
+              ? [`college:${NO_COLLEGE}`]
+              : []),
+          ...(memberUnits.get(cwid) ?? []),
+        ]),
+      ],
       candidates: ps.map(
         ({ orcid, band, shared, worksTotal, newWorks, nameAgrees, competitor, instMatch }) => ({
           orcid,

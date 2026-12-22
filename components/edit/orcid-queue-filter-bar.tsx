@@ -13,9 +13,9 @@
  * Search, Confidence (the best iD's band), Decision and Possible errors (a
  * different iD on file) run in the browser over the loaded summaries
  * (`matchesQueueView`); the Confidence and Decision counts follow the faceting
- * rule (every other browser filter applied, not the facet's own). How discovered
- * and Campus count the page's queue loaded without their own pick
- * (`facetSummaries`), through every browser filter.
+ * rule (every other browser filter applied, not the facet's own). The server
+ * facets count the page's queue loaded without their own pick
+ * (`facetSummaries`), through every browser filter; `facets` gives their options.
  *
  * Under `ORCID_COMPARE_VIEW` the Confidence options are the four-label scale:
  * one option per label, each covering the stored bands that read that way
@@ -31,7 +31,7 @@ import * as React from "react";
 
 import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
 import { useCompareView } from "@/components/edit/orcid-queue/shared";
-import type { DataQualityFacets } from "@/lib/api/data-quality";
+import type { DataQualityFacetOption, DataQualityFacets } from "@/lib/api/data-quality";
 import {
   fundingApplies,
   type FundingFilter,
@@ -53,6 +53,8 @@ import {
   type OrcidQueueBand,
   type OrcidQueueCampus,
   type OrcidQueueData,
+  type OrcidQueueFacetGroup,
+  type OrcidQueueFacetSummary,
   type OrcidQueueFilter,
   type OrcidQueueSummary,
 } from "@/lib/edit/orcid-queue";
@@ -73,7 +75,7 @@ export type OrcidQueueDecisionFacet = "open" | "email" | "librarian" | "staff" |
 
 /** The summary has that decision. Pure; `open` is left to the caller (it also
  *  reads the decisions made on this page). */
-export function hasDecision(s: OrcidQueueSummary, d: Exclude<OrcidQueueDecisionFacet, "open">) {
+export function hasDecision(s: OrcidQueueFacetSummary, d: Exclude<OrcidQueueDecisionFacet, "open">) {
   if (d === "email") return s.autoConfirmed;
   if (d === "librarian") return !!s.decisions?.librarian;
   if (d === "staff") return !!s.decisions?.byStaff;
@@ -81,14 +83,14 @@ export function hasDecision(s: OrcidQueueSummary, d: Exclude<OrcidQueueDecisionF
 }
 
 /** Unassigned, from the summary alone; the page adds the decisions made on it. */
-const isUnassigned = (s: OrcidQueueSummary) => !s.autoConfirmed && s.candidates.length > 0;
+const isUnassigned = (s: OrcidQueueFacetSummary) => !s.autoConfirmed && s.candidates.length > 0;
 
 /** The scholar passes the browser filters. `skip` leaves one facet out, for that
  *  facet's own counts. Pure. */
 export function matchesQueueView(
-  s: OrcidQueueSummary,
+  s: OrcidQueueFacetSummary,
   view: OrcidQueueClientFilter,
-  isOpen: (s: OrcidQueueSummary) => boolean = isUnassigned,
+  isOpen: (s: OrcidQueueFacetSummary) => boolean = isUnassigned,
   skip?: "bands" | "decision",
 ): boolean {
   if (!matchesQueueSearch(s, view.q)) return false;
@@ -141,12 +143,12 @@ export function OrcidQueueFilterBar({
   onView: (v: OrcidQueueClientFilter) => void;
   /** For the Confidence, Decision and Possible errors counts. */
   summaries: OrcidQueueSummary[];
-  /** How discovered / Campus counts: the queue loaded without that facet's own
+  /** The server facets' counts: the queue loaded without that facet's own
    *  pick (`OrcidQueueData.facetSummaries`). Absent = nothing picked there, so
    *  `summaries` is that list already. */
   facetSummaries?: OrcidQueueData["facetSummaries"];
   /** Unassigned, counting the decisions made on this page. */
-  isOpen?: (s: OrcidQueueSummary) => boolean;
+  isOpen?: (s: OrcidQueueFacetSummary) => boolean;
   /** Bulk review: no Confidence or Decision filter. */
   bulk?: boolean;
   /** Bulk review's rule controls, in the same row. */
@@ -181,20 +183,30 @@ export function OrcidQueueFilterBar({
   const count = (pred: (s: OrcidQueueSummary) => boolean) => summaries.filter(pred).length;
   const forBands = summaries.filter((s) => matchesQueueView(s, view, isOpen, "bands"));
   const forDecision = summaries.filter((s) => matchesQueueView(s, view, isOpen, "decision"));
-  // How discovered and Campus are server facets: each counts its own unfiltered
-  // list, through every browser filter.
-  const forSource = (facetSummaries?.source ?? summaries).filter((s) =>
-    matchesQueueView(s, view, isOpen),
-  );
-  const forCampus = (facetSummaries?.campus ?? summaries).filter((s) =>
-    matchesQueueView(s, view, isOpen),
-  );
+  // Each server facet counts its own unfiltered list, through every browser filter.
+  const listFor = (g: OrcidQueueFacetGroup): OrcidQueueFacetSummary[] =>
+    (facetSummaries?.[g] ?? summaries).filter((s) => matchesQueueView(s, view, isOpen));
+  const forSource = listFor("source");
+  const forCampus = listFor("campus");
+  const tally = (list: OrcidQueueFacetSummary[], of: (s: OrcidQueueFacetSummary) => string[]) => {
+    const n = new Map<string, number>();
+    for (const s of list) for (const v of of(s)) n.set(v, (n.get(v) ?? 0) + 1);
+    return n;
+  };
+  const typeCounts = tally(listFor("type"), (s) => (s.roleCategory ? [s.roleCategory] : []));
+  const unitCounts = tally(listFor("unit"), (s) => s.unitValues ?? []);
+  const instCounts = tally(listFor("inst"), (s) => s.unitValues ?? []);
+  const counted = (options: DataQualityFacetOption[], n: Map<string, number>) =>
+    options.map((o) => ({ ...o, count: n.get(o.value) ?? 0 }));
+  const largestFirst = (options: DataQualityFacetOption[], n: Map<string, number>) =>
+    counted(options, n).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   const deptOptions = facets
     ? [
-        ...facets.departments,
-        ...facets.departments
-          .flatMap((d) => d.divisions)
-          .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+        ...largestFirst(facets.departments, unitCounts),
+        ...largestFirst(
+          facets.departments.flatMap((d) => d.divisions),
+          unitCounts,
+        ),
       ]
     : [];
   const confidence: FacetDef = {
@@ -231,13 +243,15 @@ export function OrcidQueueFilterBar({
           {
             key: "type",
             label: "Person type",
-            options: facets.roleCategories,
+            options: counted(facets.roleCategories, typeCounts),
             scope: SERVER_SCOPE,
           },
           {
             key: "dept",
             label: scoped ? "Unit" : "Department",
-            options: scoped ? [...deptOptions, ...facets.centers] : deptOptions,
+            options: scoped
+              ? [...deptOptions, ...largestFirst(facets.centers, unitCounts)]
+              : deptOptions,
             search: scoped
               ? "Search your units"
               : `Search ${deptOptions.length} departments and divisions`,
@@ -246,7 +260,7 @@ export function OrcidQueueFilterBar({
           {
             key: "inst",
             label: "Institution",
-            options: facets.institutions,
+            options: largestFirst(facets.institutions, instCounts),
             search: `Search ${facets.institutions.length} institutions`,
             scope: SERVER_SCOPE,
           },
@@ -256,7 +270,7 @@ export function OrcidQueueFilterBar({
                 {
                   key: "college",
                   label: "College",
-                  options: facets.colleges ?? [],
+                  options: counted(facets.colleges ?? [], unitCounts),
                   scope: SERVER_SCOPE,
                   wide: true,
                 },

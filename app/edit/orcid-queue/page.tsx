@@ -72,15 +72,19 @@ import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-qu
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
+  facetSummary,
   isOrcidCompareViewEnabled,
   isOrcidUnitAdminFlagEnabled,
   isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
   narrowQueueFacets,
+  ORCID_QUEUE_FACET_GROUPS,
+  type OrcidQueueData,
   orcidScopeLine,
   parseOrcidQueueFilter,
   publicationManagerBaseUrl,
+  withoutFacet,
 } from "@/lib/edit/orcid-queue";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { isOrcidLookupEnabled, isOrcidLookupSearchEnabled } from "@/lib/edit/orcid-lookup";
@@ -168,29 +172,23 @@ export default async function OrcidQueuePage({
   const codes = (us: Array<{ code: string }>) => us.map((u) => u.code);
   const [queue, facetSummaries, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars, coverageHref] = await Promise.all([
     loadOrcidQueue(db.read, filter, { scope }),
-    // How discovered and Campus count the queue without their own pick, so an
-    // unpicked source or campus shows who picking it would add. Read only for a
-    // facet with a pick (else `summaries` is that list).
+    // Every server facet counts the queue without its own pick, so an unpicked
+    // option shows who picking it would add. Read only for a facet with a pick
+    // (else `summaries` is that list).
     Promise.all(
-      (["sources", "campuses"] as const).map((k) =>
-        filter[k].length > 0
-          ? loadOrcidQueue(db.read, { ...filter, [k]: [] }, { bylines: false, scope }).then(
-              (d) => d.summaries,
-            )
-          : undefined,
-      ),
-    ).then(([source, campus]) => ({
-      ...(source ? { source } : {}),
-      ...(campus ? { campus } : {}),
-    })),
+      ORCID_QUEUE_FACET_GROUPS.map(async (g) => {
+        const f = withoutFacet(filter, g);
+        if (!f) return [];
+        const { summaries } = await loadOrcidQueue(db.read, f, { bylines: false, scope });
+        return [[g, summaries.map(facetSummary)] as const];
+      }),
+    ).then((xs) => Object.fromEntries(xs.flat()) as OrcidQueueData["facetSummaries"]),
     getSession(),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : Promise.resolve(null),
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : Promise.resolve(null),
     // Independent of the queue: a facet failure only narrows the filter bar.
-    loadDataQualityFacets(db.read, {
-      ithacaRoles: true,
-      selection: { types: filter.types, unitValues: filter.units },
-    }).catch((err: unknown) => {
+    // Options and labels only: the filter bar counts the queue itself.
+    loadDataQualityFacets(db.read, { ithacaRoles: true }).catch((err: unknown) => {
       console.error(
         JSON.stringify({
           event: "orcid_queue_facets_failed",
