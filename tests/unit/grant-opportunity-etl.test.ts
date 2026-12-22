@@ -36,6 +36,19 @@ function grant(id: string, over: Record<string, unknown> = {}) {
 
 const NOW = new Date("2026-06-20T00:00:00Z");
 
+/** Writer fake; `held` = the unsuppressed rows already in the table. */
+function fakeWriter(held: string[] = []) {
+  return {
+    opportunity: {
+      upsert: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue(held.map((opportunityId) => ({ opportunityId, title: "T" }))),
+      deleteMany: vi.fn(async (a: { where: { opportunityId: { in: string[] } } }) => ({
+        count: a.where.opportunityId.in.length,
+      })),
+    },
+  };
+}
+
 describe("projectGrantOpportunities", () => {
   it("scans across pages and upserts one row per kept item, keyed on opportunityId", async () => {
     const ddb = {
@@ -44,8 +57,8 @@ describe("projectGrantOpportunities", () => {
         .mockResolvedValueOnce({ Items: [grant("grants_gov:1")], LastEvaluatedKey: { k: 1 } })
         .mockResolvedValueOnce({ Items: [grant("grants_gov:2")] }),
     };
-    const upsert = vi.fn().mockResolvedValue({});
-    const writer = { opportunity: { upsert } };
+    const writer = fakeWriter();
+    const { upsert } = writer.opportunity;
 
     const res = await projectGrantOpportunities(ddb, writer, { table: "reciterai", now: NOW });
 
@@ -65,13 +78,42 @@ describe("projectGrantOpportunities", () => {
         Items: [grant("grants_gov:1"), grant("grants_gov:2", { is_research: false })],
       }),
     };
-    const upsert = vi.fn().mockResolvedValue({});
+    const writer = fakeWriter();
 
-    const res = await projectGrantOpportunities(ddb, { opportunity: { upsert } }, { table: "reciterai", now: NOW });
+    const res = await projectGrantOpportunities(ddb, writer, { table: "reciterai", now: NOW });
 
     expect(res.upserted).toBe(1);
     expect(res.skipped.nonResearch).toBe(1);
-    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(writer.opportunity.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `grants_gov:${i}`);
+  const scanOf = (items: unknown[]) => ({ send: vi.fn().mockResolvedValueOnce({ Items: items }) });
+
+  it("removes rows whose GRANT# item is gone, keeping skipped items and suppressed rows", async () => {
+    const present = ids(60);
+    const writer = fakeWriter([...present, "funder_page:gone"]);
+    const items = present.map((id, i) => grant(id, i === 0 ? { is_research: false } : {}));
+
+    const res = await projectGrantOpportunities(scanOf(items), writer, { table: "reciterai", now: NOW });
+
+    expect(res.removed).toBe(1);
+    expect(writer.opportunity.findMany.mock.calls[0][0].where).toEqual({ suppressedAt: null });
+    expect(writer.opportunity.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { opportunityId: { in: ["funder_page:gone"] }, suppressedAt: null },
+    });
+  });
+
+  it("removes nothing when the scan is empty or implausibly short", async () => {
+    for (const n of [0, 60]) {
+      const writer = fakeWriter(ids(200));
+      const res = await projectGrantOpportunities(scanOf(ids(n).map((id) => grant(id))), writer, {
+        table: "reciterai",
+        now: NOW,
+      });
+      expect(res.removed).toBe(0);
+      expect(writer.opportunity.deleteMany).not.toHaveBeenCalled();
+    }
   });
 });
 

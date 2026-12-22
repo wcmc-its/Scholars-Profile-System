@@ -246,6 +246,11 @@ export function deriveEligibilityFlags(
   return deriveEligibilityFlagsFromProse(eligibilityRaw);
 }
 
+/** The `opportunity` key for one `GRANT#` item. */
+export function opportunityIdOf(it: GrantRecordInput): string {
+  return trimStr(it.opportunity_id) || parseOpportunityId(it.PK);
+}
+
 /** Build `opportunity` upsert writes from a flat list of `GRANT#` items. */
 export function buildOpportunityWrites(items: GrantRecordInput[]): BuildOpportunityResult {
   const writes: OpportunityWrite[] = [];
@@ -259,7 +264,7 @@ export function buildOpportunityWrites(items: GrantRecordInput[]): BuildOpportun
       continue;
     }
 
-    const opportunityId = trimStr(it.opportunity_id) || parseOpportunityId(it.PK);
+    const opportunityId = opportunityIdOf(it);
     const title = trimStr(it.title);
     const synopsis = trimStr(it.synopsis);
     if (!opportunityId || !title || !synopsis) {
