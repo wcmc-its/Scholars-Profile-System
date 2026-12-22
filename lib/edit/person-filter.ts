@@ -35,7 +35,7 @@
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import type { EditRosterUnitFilter } from "@/lib/api/edit-roster";
 import { Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
-import { collegeCodesFor, NO_COLLEGE } from "@/lib/institutions";
+import { COLLEGE_CODES, collegeCodesFor, NO_COLLEGE, OTHER_CORNELL_UNITS } from "@/lib/institutions";
 import { INVITED_ROLE_KEY } from "@/lib/org-unit-roles";
 
 /** Reserved URL param names. A report must not reuse them for anything else. */
@@ -60,8 +60,9 @@ export const UNIT_KINDS = {
   division: { prefix: "div", sql: "div_code", prisma: "divCode", roster: true },
   institution: { prefix: "inst", sql: "primary_org_code", prisma: "primaryOrgCode", roster: false },
   center: { prefix: "center", sql: null, prisma: null, roster: false },
-  // A Cornell college: JCB also matches Dyson and the Hotel School, and `NONE`
-  // matches Cornell Ithaca people with no college (`collegeCodesFor`).
+  // A Cornell college: JCB also matches Dyson and the Hotel School, `OTHER` the
+  // codes that are not colleges, and `NONE` Cornell Ithaca people with no college
+  // (`collegeCodesFor`).
   college: { prefix: "college", sql: "college_code", prisma: "collegeCode", roster: false },
 } as const satisfies Record<
   UnitKind,
@@ -323,6 +324,12 @@ export function personFilterSql(
       if (kind === "college") {
         const folded = collegeCodesFor(codes);
         if (folded.length > 0) ors.push(Prisma.sql`${col(column!)} IN (${Prisma.join(folded)})`);
+        if (codes.includes(OTHER_CORNELL_UNITS)) {
+          // NOT IN never matches a NULL, so people with no college stay out.
+          ors.push(
+            Prisma.sql`(${col("campus")} = 'ithaca' AND ${col(column!)} NOT IN (${Prisma.join([...COLLEGE_CODES])}))`,
+          );
+        }
         if (codes.includes(NO_COLLEGE)) {
           ors.push(Prisma.sql`(${col("campus")} = 'ithaca' AND ${col(column!)} IS NULL)`);
         }
@@ -388,6 +395,9 @@ export function personFilterWhere(
       if (kind === "college") {
         const folded = collegeCodesFor(codes);
         if (folded.length > 0) ors.push({ collegeCode: { in: folded } });
+        // NOT IN never matches a NULL, so people with no college stay out.
+        if (codes.includes(OTHER_CORNELL_UNITS))
+          ors.push({ campus: "ithaca", collegeCode: { notIn: [...COLLEGE_CODES] } });
         if (codes.includes(NO_COLLEGE)) ors.push({ campus: "ithaca", collegeCode: null });
       } else if (field) {
         if (codes.length > 0) ors.push({ [field]: { in: codes } });

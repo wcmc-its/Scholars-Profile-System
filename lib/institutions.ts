@@ -72,7 +72,8 @@ export const ITHACA_INSTITUTION_CODE = "Cornell";
  * (`Scholar.collegeCode`, written by `etl/ithaca-roster`). Colleges and schools
  * only, plus Cornell Tech (a campus, which the roster codes like a college).
  * The roster also uses codes for non-academic units (the library, the research
- * division, vice-provost offices); those have no entry and show as the bare code.
+ * division, vice-provost offices); those have no entry and count together as
+ * `OTHER_CORNELL_UNITS`.
  */
 export const CORNELL_COLLEGES: Readonly<Record<string, string>> = {
   CALS: "College of Agriculture and Life Sciences",
@@ -94,18 +95,29 @@ export const CORNELL_COLLEGES: Readonly<Record<string, string>> = {
 /** The Johnson Graduate School (`GM`, how the roster files it), Dyson and the Hotel
  *  School count under the SC Johnson College of Business. */
 const COLLEGE_FOLD: Readonly<Record<string, string>> = { GM: "JCB", AEM: "JCB", SHA: "JCB" };
-/** The college a code counts under (Dyson and the Hotel School → JCB). */
-export const foldCollege = (code: string): string => COLLEGE_FOLD[code] ?? code;
+/** `unit=college:OTHER`: Cornell Ithaca people under a code that is not a college
+ *  (the library, the research division, campus offices). */
+export const OTHER_CORNELL_UNITS = "OTHER";
+export const OTHER_CORNELL_UNITS_LABEL = "Other Cornell units";
+/** Every stored code that counts under a college; any other code is an office. */
+export const COLLEGE_CODES: readonly string[] = [
+  ...Object.keys(CORNELL_COLLEGES),
+  ...Object.keys(COLLEGE_FOLD).filter((c) => !Object.hasOwn(CORNELL_COLLEGES, c)),
+];
+/** The college a stored code counts under: Dyson and the Hotel School → JCB, an
+ *  office → `OTHER_CORNELL_UNITS`. */
+export const foldCollege = (code: string): string =>
+  COLLEGE_FOLD[code] ?? (Object.hasOwn(CORNELL_COLLEGES, code) ? code : OTHER_CORNELL_UNITS);
 /** `unit=college:NONE`: Cornell Ithaca people with no college on file. */
 export const NO_COLLEGE = "NONE";
 export const NO_COLLEGE_LABEL = "No college on file";
 /** The `collegeCode` values picked colleges match: each code, plus the codes that
- *  fold into it (JCB also matches AEM and SHA). `NONE` is not a code; callers
- *  handle it apart. */
+ *  fold into it (JCB also matches AEM and SHA). `NONE` and `OTHER` are not codes;
+ *  callers handle them apart. */
 export function collegeCodesFor(codes: readonly string[]): string[] {
   const out = new Set<string>();
   for (const c of codes) {
-    if (c === NO_COLLEGE) continue;
+    if (c === NO_COLLEGE || c === OTHER_CORNELL_UNITS) continue;
     out.add(c);
     for (const [from, to] of Object.entries(COLLEGE_FOLD)) if (to === c) out.add(from);
   }
@@ -122,9 +134,10 @@ export function isGrantableCollege(code: string): boolean {
 export const GRANTABLE_COLLEGES: readonly string[] =
   Object.keys(CORNELL_COLLEGES).filter(isGrantableCollege);
 
-/** Name for a college code; the bare code when the map has none. */
+/** Name for a college code; the bare code when the map has none (a stored code goes
+ *  through `foldCollege` first, so an office never shows as its code). */
 export function cornellCollegeName(code: string): string {
-  return CORNELL_COLLEGES[code] ?? code;
+  return code === OTHER_CORNELL_UNITS ? OTHER_CORNELL_UNITS_LABEL : (CORNELL_COLLEGES[code] ?? code);
 }
 
 /** ED `weillCornellEduPrimaryOrganization` code for the home institution. */

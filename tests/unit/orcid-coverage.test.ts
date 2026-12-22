@@ -1984,15 +1984,19 @@ describe("unit lens", () => {
       cu("jb4", "ithaca_faculty", "GM", "Johnson Graduate School"),
       cu("cv1", "ithaca_faculty", "CVM", "Microbiology"),
       cu("nc1", "ithaca_faculty", null, "Library"),
+      // Codes that are not colleges: one row together, never the bare code.
+      cu("lb1", "ithaca_faculty", "LIBR", "Mann Library"),
+      cu("rs1", "ithaca_postdoc", "RSRCH", "Weill Institute"),
     ];
     const r = await loadOrcidCoverage(
       client(rows).db,
-      { ...ALL_TYPES, units: ["college:JCB", "college:CVM", "college:NONE"] },
+      { ...ALL_TYPES, units: ["college:JCB", "college:CVM", "college:OTHER", "college:NONE"] },
       { all: true },
       "college",
     );
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
       ["Johnson College of Business", 4],
+      ["Other Cornell units", 2],
       ["College of Veterinary Medicine", 1],
       ["No college on file", 1],
     ]);

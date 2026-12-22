@@ -130,7 +130,7 @@ describe("buildOrcidPersonRow", () => {
     expect(row({ campus: "ithaca", status: "external", roleCategory: "ithaca_faculty" }).profileUrl).toBe("");
   });
 
-  it("NIH is blank for Cornell Ithaca; college is the name, or the bare code", () => {
+  it("NIH is blank for Cornell Ithaca; college is the name, an office is Other Cornell units", () => {
     expect(row({}, { nih: true }).nih).toBe("yes");
     expect(row({}, { nih: false }).nih).toBe("no");
     const ith = { campus: "ithaca", status: "external", roleCategory: "ithaca_faculty" };
@@ -138,7 +138,7 @@ describe("buildOrcidPersonRow", () => {
       nih: "",
       college: "College of Arts and Sciences",
     });
-    expect(row({ ...ith, collegeCode: "ZZZ" }).college).toBe("ZZZ");
+    expect(row({ ...ith, collegeCode: "ZZZ" }).college).toBe("Other Cornell units");
     // Dyson and the Hotel School read as Johnson, as in the college table.
     expect(row({ ...ith, collegeCode: "AEM" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
     expect(row({ ...ith, collegeCode: "SHA" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
