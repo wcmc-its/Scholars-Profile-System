@@ -10,7 +10,8 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { evidencePageUrls, mergeForScholars, toCandidates, webPageDetail } from "@/etl/orcid-candidates/index";
 import { orcidEvidenceLine } from "@/lib/edit/orcid";
-import { affiliationManagerBand, planAutoConfirm } from "@/etl/orcid-evidence/index";
+import { affiliationManagerBand, assembleEvidence, planAutoConfirm } from "@/etl/orcid-evidence/index";
+import { netidFitsRecord, type RecordFacts } from "@/etl/orcid-evidence/pure";
 import { orcidCoverageQuery, orcidVerdict, parseOrcidCoverageParams } from "@/lib/edit/orcid-coverage";
 import { orcidQueueFilterKey, parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { assertOrcidFree, OrcidQueueRefused } from "@/lib/edit/orcid-queue.server";
@@ -82,6 +83,69 @@ describe("affiliationManagerBand", () => {
     expect(affiliationManagerBand("moderate", { ...ok, competitor: true }, am)).toBe("moderate");
     expect(affiliationManagerBand("moderate", { ...ok, nameAgrees: false }, am)).toBe("moderate");
     expect(affiliationManagerBand("moderate", ok, ["identity"])).toBe("moderate");
+  });
+  it("takes a differing given name when the NetID fits the record's, from Affiliation Manager only", () => {
+    const netid = { competitor: false, nameAgrees: false, netidFits: true };
+    expect(affiliationManagerBand("moderate", netid, am)).toBe("strong");
+    expect(affiliationManagerBand("weak", netid, am)).toBe("strong");
+    expect(affiliationManagerBand("moderate", { ...netid, competitor: true }, am)).toBe("moderate");
+    expect(affiliationManagerBand("moderate", netid, ["web_page_seed"])).toBe("moderate");
+    expect(affiliationManagerBand("moderate", netid, ["identity"])).toBe("moderate");
+  });
+});
+
+describe("netidFitsRecord", () => {
+  it.each([
+    ["ce12", "Chenhao", "Example", true],
+    ["hme3", "Ho Yin", "Example", true],
+    ["qb7", "Quinn", "Example-Baker", true],
+    ["as45", "Árni", "Šample", true],
+    ["le12", "Chenhao", "Example", false], // our name's initial, not the record's
+    ["cx12", "Chenhao", "Example", false],
+    ["ce12", "Chenhao", null, false], // no public surname
+    ["ce12", null, "Example", false],
+    ["abc2001x", "Ada", "Cample", false], // not a NetID
+  ])("%s against %s %s: %s", (netid, given, family, fits) => {
+    expect(netidFitsRecord(netid, { given, family })).toBe(fits);
+  });
+});
+
+describe("assembleEvidence with a NetID that fits", () => {
+  const run = (campus: string, given: string, sources = ["cornell_affiliation_manager"]) =>
+    assembleEvidence({
+      pairs: [{ cwid: "ce12", orcid: ID }],
+      facts: new Map([
+        [
+          ID,
+          {
+            names: [`${given.toLowerCase()} example`],
+            given,
+            family: "Example",
+            emails: [],
+            orgs: [{ name: "Cornell University", ror: null, kind: "education", start: null, end: null }],
+            workIds: new Set<string>(),
+            works: [],
+            modifiedAt: null,
+          } as RecordFacts,
+        ],
+      ]),
+      scholars: new Map([
+        ["ce12", { cwid: "ce12", fullName: "Luke Example", preferredName: "Luke Example", email: null, campus }],
+      ]),
+      active: [],
+      works: new Map(),
+      onFile: new Set(),
+      sources: new Map([[`ce12|${ID}`, sources]]),
+    })[0]!;
+  it("rates Strong and says why; the names still read as differing", () => {
+    const r = run("ithaca", "Chenhao");
+    expect(r).toMatchObject({ band: "strong", nameAgrees: false });
+    expect(r.evidenceDetail.netidFits).toBe(true);
+  });
+  it("not when the initial differs, on the WCM campus, or from another source", () => {
+    expect(run("ithaca", "Dana").band).toBe("moderate");
+    expect(run("wcm", "Chenhao").evidenceDetail.netidFits).toBeUndefined();
+    expect(run("ithaca", "Chenhao", ["orcid_works"]).band).toBe("moderate");
   });
 });
 

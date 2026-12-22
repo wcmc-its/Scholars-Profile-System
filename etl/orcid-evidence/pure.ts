@@ -386,6 +386,23 @@ export function surnameRule(
   return null;
 }
 
+/** A Cornell NetID starts with the initials of the person's name on file at Cornell,
+ *  so it can vouch for a record under a first name we don't hold ("Luke Example",
+ *  NetID ce12, "Chenhao Example" on ORCID). True when the NetID's first letter is the
+ *  initial of the record's given name and its last letter an initial of the family
+ *  name. Says nothing without a public family name. Pure. */
+export function netidFitsRecord(
+  netid: string,
+  facts: Pick<RecordFacts, "given" | "family">,
+): boolean {
+  const letters = /^([a-z]{2,3})\d+$/i.exec(netid)?.[1]?.toLowerCase();
+  if (!letters || !facts.given || !facts.family) return false;
+  const initials = (v: string) => (fold(v).toLowerCase().match(/[a-z]+/g) ?? []).map((t) => t[0]);
+  return (
+    initials(facts.given)[0] === letters[0] && initials(facts.family).includes(letters.at(-1)!)
+  );
+}
+
 /** The record's public name shares neither a given name nor the surname with
  *  the scholar: a coauthor's iD, never theirs (sfs2002 had three, 2026-10-26).
  *  A record with no public name can't be judged and stays. Pure. */

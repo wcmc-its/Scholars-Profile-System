@@ -1047,3 +1047,12 @@ The Not in Scholars tab is now "Former and alumni". Files, flags, routes and the
 - **Who**: "Former scholars" reads "Faculty and staff who left", and a row reads "Left 2024 · Nephrology". Someone with a current appointment and no profile reads "No longer in Scholars".
 - **Counts** are of open matches (one person with one iD), on the tab and in the table. They were of people.
 - **Bulk confirm** (superusers only): tick boxes on open Strong matches with no competing iD, and one at the top for all of them under the current filters. A match sent from Publication Manager, or whose iD an active profile also rates Strong for, has no box. `POST /api/edit/orcid-queue/not-in-scholars/bulk-confirm { pairs, undo? }`, at most `ORCID_BULK_MAX` pairs a request, checks each pair again (`assertPersonBulkConfirmable`) and writes it as a single Confirm, in its own transaction, with `bulk: true` on the audit row. Refused pairs stay on the list with the reason. "Undo all" takes back the actor's own confirms for 15 minutes.
+
+## Cornell Ithaca: the NetID vouches for a differing given name (2026-12-22)
+
+An Affiliation Manager pair (Cornell's own NetID to iD list) is Strong when nobody competes and the names agree. The names often differ only because the person goes by a nickname or a chosen English name. A NetID starts with the initials of the name on file at Cornell, so the pair now also rates Strong when the surname agrees and the NetID's first and last letters are the initials of the record's given and family names (`netidFitsRecord`, stored as `evidence_detail.netidFits`).
+
+- On prod 2026-12-22, 104 open Affiliation Manager pairs showed a surname and failed the name check. The rule takes 95. Where our given name and the record's start with different letters (38 pairs), the NetID fits the record in 37.
+- `name_agrees` stays false and the card still says the given name differs, with "The NetID fits the name on ORCID".
+- Bulk review still refuses a name that does not agree, so these are confirmed one at a time.
+- Not for a record with no public surname, a web-page pair, or any other source.

@@ -178,6 +178,7 @@ import {
   MIN_SHARED,
   nameAgrees,
   nameDisagrees,
+  netidFitsRecord,
   recordFacts,
   recordFamilyName,
   surnameRule,
@@ -563,7 +564,11 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
   });
   const lifted = terms.rpmContested
     ? band
-    : affiliationManagerBand(band, r, r.evidenceDetail.sources);
+    : affiliationManagerBand(
+        band,
+        { ...r, netidFits: r.evidenceDetail.netidFits },
+        r.evidenceDetail.sources,
+      );
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
     (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true))
@@ -908,6 +913,9 @@ export function assembleEvidence(args: {
       ...(titles ? { titles } : {}),
       ...(weillLine ? { weillLine } : {}),
       ...(campusLineOf(inst, s.campus) ? { campusLine: true as const } : {}),
+      ...(s.campus === "ithaca" && !givenAgrees && rule !== null && netidFitsRecord(p.cwid, f)
+        ? { netidFits: true as const }
+        : {}),
     };
     rows.push({
       cwid: p.cwid,
@@ -1104,15 +1112,19 @@ const ITHACA_STRONG_SOURCES = ["cornell_affiliation_manager", "web_page_seed"];
 /**
  * Ithaca ORCID plan, step 2: a Cornell Affiliation Manager pair (the library's
  * NetID→ORCID map), or a web-page inference (step 5), is a strong suggestion when
- * no other scholar claims the iD and the record's name agrees. Ithaca rows have no SPS publications, so the shared-paper
+ * no other scholar claims the iD and the record's name agrees. For an Affiliation
+ * Manager pair the name also counts as agreeing when only the given name differs and
+ * the NetID fits the record's (`netidFits`): nicknames and chosen English names. On
+ * prod 2026-12-22, 95 of the 104 open pairs whose names differed. Ithaca rows have no SPS publications, so the shared-paper
  * rule could never get them there. Never above `email_verified`. Pure.
  */
 export function affiliationManagerBand(
   band: Band,
-  e: { competitor: boolean; nameAgrees: boolean },
+  e: { competitor: boolean; nameAgrees: boolean; netidFits?: boolean },
   sources: readonly string[] | undefined,
 ): Band {
-  if (!ITHACA_STRONG_SOURCES.some((x) => sources?.includes(x)) || e.competitor || !e.nameAgrees)
+  const named = e.nameAgrees || (e.netidFits === true && isAffiliationManagerPair(sources));
+  if (!ITHACA_STRONG_SOURCES.some((x) => sources?.includes(x)) || e.competitor || !named)
     return band;
   return band === "email_verified" || band === "strong" ? band : "strong";
 }
