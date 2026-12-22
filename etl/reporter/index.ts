@@ -5,18 +5,17 @@
  *      RePORTER's /projects/search, keyed by core project number
  *      (idempotent; only writes diffs).
  *
- *   2. Materialize grant_publication from reciterdb.grant_provenance,
- *      bridging the two databases so the Funding API can serve pub counts
- *      and the expanded pub list per grant without a runtime cross-DB
- *      query. Scoped to (grant, pmid) pairs where both the grant exists
- *      in our Postgres and the pmid exists in our Publication table.
+ *   2. Materialize grant_publication from NIH RePORTER's
+ *      /publications/search (same key) plus PubMed's grant tags, so the
+ *      Funding API can serve pub counts and the expanded pub list per grant
+ *      without a runtime cross-DB query. Scoped to (grant, pmid) pairs where
+ *      both the grant and the pmid exist in our database. Rules:
+ *      ./publication-links.ts.
  *
  * Source of truth chain:
  *   step 1: NIH RePORTER /projects/search → grant.{applId, abstract, keywords}
- *   step 2: NIH RePORTER /publications/search
- *             → reciterdb.grant_provenance
- *               (populated by ReCiterDB's update/retrieveReporter.py — #85)
- *             → grant_publication
+ *   step 2: NIH RePORTER /publications/search → grant_publication
+ *           PubMed grant tags → reciterdb.grant_provenance → grant_publication
  *
  * #2182 — step 1 read `reciterdb.grant_reporter_project` until 2026-08-04.
  * That mirror is scoped to WCM-as-prime-org (one distinct `org_name`), and an
@@ -27,10 +26,10 @@
  * grant has, such grants render on a profile but are invisible to every
  * disease-filtered view. Fetching by `project_nums` applies no org filter.
  *
- * Step 2 still reads reciterdb and is the remaining violation of the
- * InfoEd-and-RePORTER-only rule (ADR-012 D4). /publications/search is the
- * direct equivalent; it is deliberately a separate change because publication
- * linkage has different volume and matching characteristics.
+ * Step 2 took its RePORTER side from reciterdb.grant_provenance until
+ * 2026-12: same mirror, same gap, so papers on awards held at another
+ * institution showed "Lower confidence" although RePORTER lists them. Only the
+ * PubMed tags still come from reciterdb; SPS has no other copy.
  *
  * Why this lives here and not in etl/reciter: that pipeline rebuilds
  * publications/authorships from scratch each run. This one operates on
@@ -41,8 +40,7 @@
  * Matching key: NIH RePORTER's `core_project_num` (e.g. "R01DK127777"),
  * reconstructed from grant.awardNumber by lib/award-number's
  * coreProjectNum() helper. For grant.applId we pick MAX(appl_id) per core
- * (most recent FY's award). For grant_publication we use the full
- * (personIdentifier, pmid, core_project_num) keying from grant_provenance.
+ * (most recent FY's award).
  *
  * Usage: `npm run etl:reporter`
  */
@@ -51,10 +49,14 @@ import { repairEncodingOrNull } from "@/lib/text/repair-encoding";
 import { reporterAbstractIsAnotherProjects } from "@/lib/grant-abstract-match";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
-import { fetchProjectEnrichmentByCoreProjectNums } from "../nih-profile/fetcher";
+import {
+  fetchProjectEnrichmentByCoreProjectNums,
+  fetchPublicationsByCoreProjectNums,
+} from "../nih-profile/fetcher";
 import { coreProjectNum } from "@/lib/award-number";
 import { parseReporterTerms } from "@/lib/reporter-terms";
 import { resolveGrantKeywords } from "./mesh";
+import { buildGrantPublicationRows, type LinkGrant, type PubmedLink } from "./publication-links";
 import { withEtlRun } from "@/lib/etl-run";
 import { assertSourceVolume } from "../../lib/etl-guard";
 
@@ -65,16 +67,6 @@ function chunks<T>(arr: T[], size: number): T[][] {
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
 }
-
-type ProvenanceRow = {
-  personIdentifier: string;
-  pmid: number;
-  core_project_num: string;
-  source_reporter: number;
-  source_reciterdb: number;
-  reporter_first_seen: Date | null;
-  reciterdb_first_seen: Date | null;
-};
 
 async function step1_GrantAbstracts() {
   console.log("\n=== Step 1: Grant abstracts + applId ===");
@@ -226,116 +218,125 @@ async function step1_GrantAbstracts() {
   console.log(`Updated ${updated} grant rows.`);
 }
 
+/** Core project number → PMIDs RePORTER lists under it, with no org filter. */
+async function loadReporterLinks(
+  grants: LinkGrant[],
+  cores: string[],
+  authored: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Map<string, Set<string>>> {
+  console.log(`Fetching RePORTER publications for ${cores.length} core project numbers...`);
+  const overCap = new Set<string>();
+  const links = await fetchPublicationsByCoreProjectNums(cores, undefined, overCap);
+  // Center grants list more papers than RePORTER will page through. Ask again
+  // for only the papers their WCM holders wrote, which is all the bridge uses.
+  for (const core of overCap) {
+    const pmids = new Set<number>();
+    for (const g of grants) {
+      if (g.core === core) for (const p of authored.get(g.cwid) ?? []) pmids.add(Number(p));
+    }
+    links.push(...(await fetchPublicationsByCoreProjectNums([core], pmids)));
+  }
+  const listed = new Map<string, Set<string>>();
+  for (const l of links) {
+    const core = l.coreProjectNum?.toUpperCase();
+    if (!core) continue;
+    const set = listed.get(core);
+    if (set) set.add(String(l.pmid));
+    else listed.set(core, new Set([String(l.pmid)]));
+  }
+  console.log(`RePORTER lists publications for ${listed.size} of ${cores.length} cores.`);
+  return listed;
+}
+
 async function step2_GrantPublications() {
   console.log("\n=== Step 2: grant_publication materialization ===");
 
-  // Load all our grants with awardNumber (we need awardNumber to derive
-  // the join key). Index by (cwid, core_project_num) since that's the
-  // composite key used in grant_provenance.
   console.log("Loading WCM grants for join...");
   const grants = await db.write.grant.findMany({
     where: { awardNumber: { not: null } },
     select: { id: true, cwid: true, awardNumber: true },
   });
-  const grantsByKey = new Map<string, string[]>(); // "cwid|core" → [grantId, ...]
-  for (const g of grants) {
+  const nihGrants: LinkGrant[] = grants.flatMap((g) => {
     const core = coreProjectNum(g.awardNumber);
-    if (!core) continue;
-    const key = `${g.cwid}|${core}`;
-    const list = grantsByKey.get(key);
-    if (list) list.push(g.id);
-    else grantsByKey.set(key, [g.id]);
-  }
-  console.log(`${grants.length} grants → ${grantsByKey.size} distinct (cwid, core_project_num) keys.`);
+    return core ? [{ id: g.id, cwid: g.cwid, core }] : [];
+  });
+  const cwids = [...new Set(nihGrants.map((g) => g.cwid))];
+  const cores = [...new Set(nihGrants.map((g) => g.core))];
+  console.log(`${grants.length} grants, ${cores.length} distinct core project numbers.`);
 
-  // Load all our publication PMIDs as the second filter — we only
-  // materialize linkages for pubs the Scholars system actually knows
-  // about (Postgres FK on pmid).
-  console.log("Loading publication PMIDs...");
   const pubs = await db.write.publication.findMany({ select: { pmid: true } });
   const ourPmids = new Set(pubs.map((p) => p.pmid));
   console.log(`${ourPmids.size} publications in our DB.`);
 
-  // Pull grant_provenance scoped to our scholars. Single big query —
-  // ~108K rows in prod, fits comfortably in memory.
-  console.log("Loading grant_provenance from reciterdb...");
-  const provRows: ProvenanceRow[] = [];
-  await withReciterConnection(async (conn) => {
-    const cwids = Array.from(new Set(grants.map((g) => g.cwid)));
-    if (cwids.length === 0) return;
-    for (const batch of chunks(cwids, 500)) {
-      const rows = (await conn.query(
-        `SELECT personIdentifier, pmid, core_project_num,
-                source_reporter, source_reciterdb,
-                reporter_first_seen, reciterdb_first_seen
-         FROM grant_provenance
-         WHERE personIdentifier IN (?)`,
-        [batch],
-      )) as ProvenanceRow[];
-      provRows.push(...rows);
-    }
-  });
-  console.log(`Got ${provRows.length} grant_provenance rows.`);
-
-  // Derive the GrantPublication rows: for each (cwid, core, pmid) provenance
-  // row, look up the matching grantIds and the pmid in our DB, and emit one
-  // row per (grantId, pmid) pair. Multiple Postgres Grant rows can share
-  // (cwid, core) — e.g. duplicate InfoEd entries — and they should each get
-  // the linkage.
-  type PubRow = {
-    id: string;
-    grantId: string;
-    pmid: string;
-    sourceReporter: boolean;
-    sourceReciterdb: boolean;
-    reporterFirstSeen: Date | null;
-    reciterdbFirstSeen: Date | null;
-  };
-  const seen = new Set<string>(); // dedupe (grantId|pmid)
-  const toInsert: PubRow[] = [];
-  let provNoGrant = 0;
-  let provNoPub = 0;
-  for (const p of provRows) {
-    const pmidStr = String(p.pmid);
-    if (!ourPmids.has(pmidStr)) {
-      provNoPub++;
-      continue;
-    }
-    const grantIds = grantsByKey.get(`${p.personIdentifier}|${(p.core_project_num || "").toUpperCase()}`);
-    if (!grantIds || grantIds.length === 0) {
-      provNoGrant++;
-      continue;
-    }
-    for (const grantId of grantIds) {
-      const dedup = `${grantId}|${pmidStr}`;
-      if (seen.has(dedup)) continue;
-      seen.add(dedup);
-      toInsert.push({
-        id: crypto.randomUUID(),
-        grantId,
-        pmid: pmidStr,
-        sourceReporter: !!p.source_reporter,
-        sourceReciterdb: !!p.source_reciterdb,
-        reporterFirstSeen: p.reporter_first_seen,
-        reciterdbFirstSeen: p.reciterdb_first_seen,
-      });
+  const authored = new Map<string, Set<string>>();
+  for (const batch of chunks(cwids, 500)) {
+    const rows = await db.write.publicationAuthor.findMany({
+      where: { cwid: { in: batch }, isConfirmed: true },
+      select: { cwid: true, pmid: true },
+    });
+    for (const r of rows) {
+      if (!r.cwid) continue;
+      const mine = authored.get(r.cwid);
+      if (mine) mine.add(r.pmid);
+      else authored.set(r.cwid, new Set([r.pmid]));
     }
   }
+
+  const listed = await loadReporterLinks(nihGrants, cores, authored);
+
+  // PubMed's grant tags. Their RePORTER counterpart in this table is the
+  // WCM-only mirror and is deliberately not read (#2182).
+  console.log("Loading PubMed grant tags from reciterdb...");
+  const pubmedLinks: PubmedLink[] = [];
+  if (cwids.length > 0) {
+    await withReciterConnection(async (conn) => {
+      for (const batch of chunks(cwids, 500)) {
+        const rows = (await conn.query(
+          `SELECT personIdentifier, pmid, core_project_num, reciterdb_first_seen
+           FROM grant_provenance
+           WHERE source_reciterdb = 1 AND personIdentifier IN (?)`,
+          [batch],
+        )) as PubmedLink[];
+        pubmedLinks.push(...rows);
+      }
+    });
+  }
+  console.log(`Got ${pubmedLinks.length} PubMed grant tags.`);
+
+  // The table is rebuilt below, so carry over when each link was first seen.
+  const previous = await db.write.grantPublication.findMany({
+    where: { sourceReporter: true, reporterFirstSeen: { not: null } },
+    select: { grantId: true, pmid: true, reporterFirstSeen: true },
+  });
+  const toInsert = buildGrantPublicationRows({
+    grants: nihGrants,
+    ourPmids,
+    authored,
+    listed,
+    pubmedLinks,
+    firstSeen: new Map(previous.map((p) => [`${p.grantId}|${p.pmid}`, p.reporterFirstSeen!])),
+    now: new Date(),
+  });
+  const inReporter = toInsert.filter((r) => r.sourceReporter).length;
   console.log(
     `${toInsert.length} (grant, pmid) pairs to materialize ` +
-    `(${provNoPub} provenance rows skipped — pmid not in our publications, ` +
-    `${provNoGrant} skipped — (cwid, core) not in our grants).`
+    `(${inReporter} listed by RePORTER, ${toInsert.length - inReporter} tagged by PubMed only).`
   );
 
-  // An empty/truncated grant_provenance read reaches here with toInsert=[] and
-  // would wipe the whole bridge below, then hit the "Nothing to insert" early
-  // return — the delete must not run on an implausibly shrunken rebuild set.
+  // Either source can come back empty or cut short without an error. Rebuilding
+  // from that would drop links, or mark real ones "Lower confidence", so check
+  // the whole set and the RePORTER side before the delete runs.
   assertSourceVolume("reporter:grant-publication-bridge", {
     incoming: toInsert.length,
     existing: await db.write.grantPublication.count({
       where: { grantId: { in: grants.map((g) => g.id) } },
     }),
     maxDropPct: 50,
+  });
+  assertSourceVolume("reporter:publication-links", {
+    incoming: inReporter,
+    existing: await db.write.grantPublication.count({ where: { sourceReporter: true } }),
+    maxDropPct: 20,
   });
 
   // Truncate-reload in ONE interactive transaction so a mid-write crash — or a

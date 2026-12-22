@@ -402,6 +402,10 @@ async function fetchPublicationPages(
         criteria: pmids ? { core_project_nums: cores, pmids } : { core_project_nums: cores },
         limit: PAGE_LIMIT,
         offset,
+        // Unsorted, RePORTER reorders rows between pages: some repeat and others
+        // are lost, a different set each run. Sorted by PMID it returns them all.
+        sort_field: "pmid",
+        sort_order: "asc",
       }),
       cache: "no-store",
     });

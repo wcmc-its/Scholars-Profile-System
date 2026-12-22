@@ -682,7 +682,7 @@ export type ProfilePayload = {
      *  | 'cdmrp' | 'gates'. Null when no abstract is populated. */
     abstractSource: string | null;
     /** Issue #85/#86 — pub-grant linkages for this grant from
-     *  reciterdb.grant_provenance via the grant_publication bridge.
+     *  NIH RePORTER and PubMed via the grant_publication bridge.
      *  Sorted by year desc → citation count desc. */
     publications: Array<{
       pmid: string;

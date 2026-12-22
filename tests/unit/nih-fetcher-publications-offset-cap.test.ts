@@ -140,4 +140,17 @@ describe("fetchPublicationsByCoreProjectNums offset cap (#2592)", () => {
     // batch, BIG alone (over cap), BIG restricted to PMIDs, SMALL alone.
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  it("asks for a fixed order, so no row is lost between pages (#2182)", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(mockResp(200, { meta: { total: 0 }, results: [] }));
+    const p = fetchPublicationsByCoreProjectNums(["R01CA000002"]);
+    await vi.runAllTimersAsync();
+    await p;
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({
+      sort_field: "pmid",
+      sort_order: "asc",
+    });
+  });
 });
