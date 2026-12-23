@@ -46,6 +46,7 @@ import {
   instMatchFacts,
   nameAgrees,
   nameDisagrees,
+  recordAffiliations,
   recordFacts,
   recordFamilyName,
   surnameRule,
@@ -622,6 +623,7 @@ export async function loadFirstLookEvidence(
           surnameRule: names.surnameRule,
         },
         institutions,
+        affiliations: recordAffiliations(f.orgs),
         institutionEmail: row.facts.institutionEmail,
         email: row.facts.email,
         shared: row.facts.shared.map(({ pmid, doi, title, year, journal }) => ({

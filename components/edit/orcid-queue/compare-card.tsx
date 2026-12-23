@@ -41,6 +41,7 @@ import {
   orcidDisplayName,
   TITLE_VERDICT,
   titleLine,
+  years,
 } from "@/components/edit/orcid-queue/candidate-row";
 import { bylineContestText, pmActionOf, PubItem } from "@/components/edit/orcid-queue/publications";
 import { onFileProvenance, RuledOut } from "@/components/edit/orcid-queue/scholar-detail";
@@ -79,6 +80,7 @@ import {
   type OrcidQueueCard,
   type OrcidQueueRow,
   type OrcidQueueWork,
+  type OrcidRecordAffiliation,
   type OrcidSharedPaper,
   replaceLockedLine,
 } from "@/lib/edit/orcid-queue";
@@ -327,6 +329,71 @@ export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
     <Fact ok>A matching institution on the record</Fact>
   ) : (
     <Fact ok={false}>No matching institution on the record</Fact>
+  );
+}
+
+/** Entries listed before "Show N more". */
+const ENTRIES_SHOWN = 6;
+
+/** Does either side's record have an entry of this kind to list? */
+export const hasEntries = (x: OrcidQueueRow, kind: OrcidRecordAffiliation["kind"]) =>
+  !!x.detail?.affiliations?.entries.some((e) => e.kind === kind);
+
+/** Every education or job entry on an iD's public record: a tick on one whose
+ *  institution matched ours, and who added it when the record's holder did not. */
+export function EntriesFact({
+  row: x,
+  kind,
+}: {
+  row: OrcidQueueRow;
+  kind: OrcidRecordAffiliation["kind"];
+}) {
+  const all = x.detail?.affiliations;
+  if (!all) return <span className="text-muted-foreground">{NOT_STORED}</span>;
+  const entries = all.entries.filter((e) => e.kind === kind);
+  if (entries.length === 0)
+    return <span className="text-muted-foreground">None public on the ORCID record</span>;
+  const item = (e: OrcidRecordAffiliation, i: number) => {
+    const what = [e.title, e.department].filter(Boolean).join(", ");
+    const where = `${e.name ?? "No institution given"}${years(e.start, e.end)}`;
+    const matched = x.detail!.institutions.some(
+      (p) =>
+        p.orcid.kind === kind &&
+        p.orcid.name === e.name &&
+        p.orcid.start === e.start &&
+        p.orcid.end === e.end,
+    );
+    return (
+      <Fact
+        key={i}
+        ok={matched || null}
+        sub={
+          e.added
+            ? `Added by ${e.added.by}${e.added.on ? ` on ${e.added.on}` : ""}`
+            : undefined
+        }
+      >
+        {what || where}
+        {what ? <span className={SUB}> · {where}</span> : null}
+      </Fact>
+    );
+  };
+  const rest = entries.slice(ENTRIES_SHOWN);
+  // Education is stored first: what the cap drops is jobs.
+  const beyond = kind === "employment" ? all.total - all.entries.length : 0;
+  return (
+    <span className="flex flex-col gap-1">
+      {entries.slice(0, ENTRIES_SHOWN).map(item)}
+      {rest.length > 0 ? (
+        <details>
+          <summary className={cn(LINK, "cursor-pointer")}>Show {fmt(rest.length)} more</summary>
+          <span className="mt-1 flex flex-col gap-1">{rest.map(item)}</span>
+        </details>
+      ) : null}
+      {beyond > 0 ? (
+        <span className={SUB}>The record has {fmt(beyond)} more jobs, not stored</span>
+      ) : null}
+    </span>
   );
 }
 
@@ -891,6 +958,8 @@ export function CompareCard({
       <Fact ok={false}>Not listed on the record as verified</Fact>
     );
   const degreesCell = (x: OrcidQueueRow) => {
+    if (x.detail?.affiliations) return <EntriesFact row={x} kind="education" />;
+    // ponytail: rows scored before `affiliations` was stored; delete once a weekly run has replaced them.
     const schooling = schoolingOf(x);
     return schooling.length > 0 ? (
       <Fact ok={null} sub="Education on the record that matches ours. The degree is not stored.">
@@ -929,7 +998,8 @@ export function CompareCard({
           />,
         ]
       : []),
-    ...((facts?.degrees.length ?? 0) > 0 || shown.some((x) => schoolingOf(x).length > 0)
+    ...((facts?.degrees.length ?? 0) > 0 ||
+    shown.some((x) => schoolingOf(x).length > 0 || hasEntries(x, "education"))
       ? [
           <Row
             key="degrees"
@@ -952,6 +1022,28 @@ export function CompareCard({
             }
             held={heldCell(degreesCell)}
             theirs={degreesCell(r)}
+          />,
+        ]
+      : []),
+    ...(shown.some((x) => hasEntries(x, "employment"))
+      ? [
+          <Row
+            key="jobs"
+            label="Jobs"
+            testId="orcid-compare-row-jobs"
+            ours={
+              <span className="flex flex-col gap-px">
+                <span className={card.title ? undefined : "text-muted-foreground"}>
+                  {card.title ?? "No title in WCM Identity"}
+                </span>
+                <span className={SUB}>
+                  {home}
+                  {facts?.since ? `, ${facts.since}–` : ""}
+                </span>
+              </span>
+            }
+            held={heldCell((x) => <EntriesFact row={x} kind="employment" />)}
+            theirs={<EntriesFact row={r} kind="employment" />}
           />,
         ]
       : []),

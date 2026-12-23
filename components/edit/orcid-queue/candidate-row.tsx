@@ -539,7 +539,7 @@ const SOURCE_SIDE: Record<OrcidInstitutionPair["ours"]["source"], string> = {
   identity: "ReCiter Identity",
 };
 
-const years = (start: number | null, end: number | null) =>
+export const years = (start: number | null, end: number | null) =>
   // No start year on the record: "until 1997", never "?–1997".
   start ? ` ${start}–${end ?? "present"}` : end ? ` until ${end}` : "";
 

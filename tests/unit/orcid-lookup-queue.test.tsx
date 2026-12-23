@@ -604,6 +604,13 @@ describe("Send to the queue: the write", () => {
         expect.objectContaining({ ours: { name: "Weill Cornell Medicine", source: "wcm" } }),
         expect.objectContaining({ ours: { name: "University of Ibadan", source: "education" } }),
       ],
+      affiliations: {
+        total: 2,
+        entries: [
+          expect.objectContaining({ name: "University of Ibadan", kind: "education" }),
+          expect.objectContaining({ name: "Weill Cornell Medicine", kind: "employment" }),
+        ],
+      },
       institutionEmail: null,
       email: null,
       shared: ["31000003", "31000002", "31000001"].map((pmid) => ({

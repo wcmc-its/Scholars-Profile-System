@@ -350,6 +350,25 @@ export type OrcidInstitutionPair = {
   ours: { name: string; source: "wcm" | "education" | "appointment" | "identity" };
 };
 
+/** Every education and job entry on an iD's public record. Shown, never scored. */
+export type OrcidRecordAffiliations = {
+  /** All of the record's entries; `entries` is capped. */
+  total: number;
+  entries: OrcidRecordAffiliation[];
+};
+export type OrcidRecordAffiliation = {
+  name: string | null;
+  kind: "employment" | "education";
+  start: number | null;
+  end: number | null;
+  /** The job title, or on an education entry the degree and often its field. */
+  title: string | null;
+  department: string | null;
+  /** The organization or site that wrote the entry, and the day (ISO). Absent when
+   *  the record's holder wrote it. */
+  added?: { by: string; on: string | null };
+};
+
 export type OrcidSharedPaper = {
   pmid: string;
   doi: string | null;
@@ -420,6 +439,8 @@ export type OrcidEvidenceDetail = {
   };
   /** inst_match (`wcm`) and history_match pairs. */
   institutions: OrcidInstitutionPair[];
+  /** What the record lists, matched or not. Absent on rows an earlier run wrote. */
+  affiliations?: OrcidRecordAffiliations;
   /** A cornell.edu address on the record (an inst_match fact on its own). */
   institutionEmail: string | null;
   /** The scholar's email the record lists as verified. */

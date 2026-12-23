@@ -714,6 +714,40 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     ]);
   });
 
+  it("lists every degree and job on the record, ticks ours, and says who added one", async () => {
+    const entry = { name: "Example Clinic", kind: "employment" as const, start: 2001, end: 2002, title: null, department: null };
+    mount([
+      CARD({}, [
+        {
+          ...ROW,
+          band: "moderate",
+          detail: {
+            ...DETAIL,
+            affiliations: {
+              total: 12,
+              entries: [
+                { name: "Example State University", kind: "education", start: 2008, end: 2012, title: "PhD", department: "Biology" },
+                { name: "Example College", kind: "education", start: 2004, end: 2008, title: "BS", department: "Chemistry" },
+                { ...entry, added: { by: "Example University", on: "2024-01-29" } },
+                ...Array.from({ length: 7 }, () => entry),
+              ],
+            },
+          },
+        },
+      ]),
+    ]);
+    await compare();
+    expect(cells("orcid-compare-row-degrees")[1]).toBe(
+      "PhD, Biology · Example State University 2008–2012BS, Chemistry · Example College 2004–2008",
+    );
+    // Only the institution that is also ours is ticked.
+    expect(screen.getByTestId("orcid-compare-row-degrees").querySelectorAll("svg")).toHaveLength(1);
+    const jobs = cells("orcid-compare-row-jobs")[1]!;
+    expect(jobs).toContain("Example Clinic 2001–2002Added by Example University on 2024-01-29");
+    expect(jobs).toContain("Show 2 more");
+    expect(jobs).toContain("The record has 2 more jobs, not stored");
+  });
+
   it("Context is open otherwise: a Moderate match, or a competitor", async () => {
     mount([
       CARD({}, [{ ...ROW, band: "moderate" }]),

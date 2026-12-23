@@ -64,6 +64,14 @@ export type AffiliationOrg = {
 };
 /** An ORCID fuzzy date; only the year is read. */
 export type OrcidDate = { year: Value<string> | null } | null;
+/** Who wrote an entry: a client (`source-client-id`, an organization or a site) or
+ *  the record's holder (`source-orcid`). `assertion-origin-*`: on whose behalf. */
+export type AffiliationSource = {
+  "source-client-id"?: { path?: string | null } | null;
+  "source-name"?: Value<string> | null;
+  "assertion-origin-orcid"?: { path?: string | null } | null;
+  "assertion-origin-name"?: Value<string> | null;
+};
 type AffiliationGroups = {
   "affiliation-group": Array<{
     summaries: Array<
@@ -76,6 +84,8 @@ type AffiliationGroups = {
           "department-name"?: string | null;
           "start-date"?: OrcidDate;
           "end-date"?: OrcidDate;
+          "created-date"?: Value<number> | null;
+          source?: AffiliationSource | null;
         } | null
       >
     > | null;
