@@ -1058,6 +1058,63 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
 
+  const degree = (detail: Partial<OrcidEvidenceDetail>) =>
+    CARD({}, [
+      {
+        ...ROW,
+        detail: {
+          ...DETAIL,
+          affiliations: {
+            total: 1,
+            entries: [
+              { name: "Sample University", kind: "education", start: 1991, end: 1995, title: "MD", department: null },
+            ],
+          },
+          ...detail,
+        },
+      },
+    ]);
+  const pair = {
+    orcid: { name: "Sample University", title: "MD", end: 1995 },
+    ours: { degree: "MD", institution: "Example State University", year: 2008 },
+  };
+
+  it("a doctorate that is not ours: both are named, and Confirm asks once more", async () => {
+    const { posts } = mount([degree({ degrees: { conflict: pair } }), NEXT]);
+    await compare();
+    expect(cells("orcid-compare-row-degrees")[1]).toContain(
+      "Ours: MD, Example State University, 2008",
+    );
+    expect(screen.getByTestId("orcid-queue-name-clash").textContent).toBe(
+      "The degree differs: MD, Sample University, 1995 on ORCID; MD, Example State University, 2008 here.",
+    );
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"), { detail: 1 });
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"), { detail: 1 });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it.each([
+    ["a matching degree", { degrees: { match: pair } }],
+    ["a verified email on the record", { degrees: { conflict: pair }, email: "mq0001@example.edu" }],
+  ])("no degree warning with %s", async (_, detail) => {
+    mount([degree(detail)]);
+    await compare();
+    expect(screen.queryByTestId("orcid-queue-name-clash")).toBeNull();
+  });
+
+  it("a department match with no title on the record is not called a different title", async () => {
+    const titles = {
+      orcid: { title: null, department: "Medicine", organization: "Example Medical College" },
+      ours: { title: "Professor of Medicine", department: "Medicine" },
+      result: null,
+    };
+    // The degree conflict opens Context, where the row is.
+    mount([degree({ titles, unitMatch: "Medicine", degrees: { conflict: pair } })]);
+    await compare();
+    expect(cells("orcid-compare-row-title")[1]).toMatch(/Same department$/);
+  });
+
   it("read-only under View as: the compare, no decision bar, no shortcuts", async () => {
     const { posts } = mount([CARD()], { readOnly: true });
     await compare();

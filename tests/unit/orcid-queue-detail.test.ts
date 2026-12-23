@@ -24,6 +24,16 @@ describe("asDetail", () => {
     expect(asDetail(STORED)).not.toHaveProperty("netidFits");
   });
 
+  it("keeps what the degrees say, and drops a shape it does not know", () => {
+    const match = {
+      orcid: { name: "Example College", title: "BS", end: 2012 },
+      ours: { degree: "B.S.", institution: "Example College", year: 2012 },
+    };
+    expect(asDetail({ ...STORED, degrees: { match, conflict: {} } })?.degrees).toEqual({ match });
+    expect(asDetail({ ...STORED, degrees: { match: "x" } })).not.toHaveProperty("degrees");
+    expect(asDetail(STORED)).not.toHaveProperty("degrees");
+  });
+
   it("keeps the record's education and jobs; an earlier run's row has none", () => {
     const affiliations = {
       total: 1,

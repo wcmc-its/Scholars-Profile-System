@@ -71,6 +71,8 @@ import {
   type OrcidCompareFacts,
   type OrcidEvidenceDetail,
   type OrcidIdentity,
+  type OrcidDegreeDetail,
+  type OrcidDegreePair,
   type OrcidRecordAffiliations,
   type OrcidTitleDetail,
   type OrcidOnFile,
@@ -1419,8 +1421,19 @@ export function asDetail(v: unknown): OrcidEvidenceDetail | null {
     ...(typeof d.unitMatch === "string" && d.unitMatch ? { unitMatch: d.unitMatch } : {}),
     ...(d.netidFits === true ? { netidFits: true as const } : {}),
     ...(asAffiliations(d.affiliations) ? { affiliations: asAffiliations(d.affiliations)! } : {}),
+    ...(asDegrees(d.degrees) ? { degrees: asDegrees(d.degrees)! } : {}),
     ...(d.firstLook === true ? { firstLook: true as const } : {}),
   };
+}
+
+/** `evidence_detail.degrees`, or null when the row has none. */
+function asDegrees(v: unknown): OrcidDegreeDetail | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { match, conflict } = v as OrcidDegreeDetail;
+  const ok = (p: OrcidDegreePair | undefined) => !!p?.orcid?.name && !!p.ours?.institution;
+  return ok(match) || ok(conflict)
+    ? { ...(ok(match) ? { match } : {}), ...(ok(conflict) ? { conflict } : {}) }
+    : null;
 }
 
 /** `evidence_detail.affiliations`, or null on an earlier run's row. */
