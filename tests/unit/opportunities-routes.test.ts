@@ -215,7 +215,7 @@ describe("GET /api/opportunities/[opportunityId] (detail)", () => {
   });
 });
 
-describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () => {
+describe("GET /api/opportunities (browse list, admin-gated, live only)", () => {
   it("403s when not a superuser or developer", async () => {
     getEffectiveEditSession.mockResolvedValue(null);
     const resp = await listGET(req("/api/opportunities"));
@@ -230,7 +230,7 @@ describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () 
     expect(resp.status).toBe(200);
   });
 
-  it("excludes grants.gov by default and orders curated first", async () => {
+  it("excludes grants.gov by default and orders by title within equal prestige", async () => {
     getEffectiveEditSession.mockResolvedValue({ cwid: "dev", isSuperuser: false, isDeveloper: true });
     opportunityFindMany.mockResolvedValue([
       { opportunityId: "wcm_curated:z", title: "Zeta Prize", source: "wcm_curated" },
@@ -243,18 +243,17 @@ describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () 
       expect.objectContaining({ where: expect.objectContaining({ source: { not: "grants_gov" } }) }),
     );
     const body = await resp.json();
-    // curated tier, then alphabetical by title
     expect(body.opportunities.map((o: { opportunityId: string }) => o.opportunityId)).toEqual([
       "wcm_curated:a",
       "wcm_curated:z",
     ]);
   });
 
-  it("folds in grants.gov when includeGrantsGov=1, with curated still first", async () => {
+  it("folds in grants.gov when includeGrantsGov=1, best prestige first whatever the source", async () => {
     getEffectiveEditSession.mockResolvedValue({ cwid: "admin", isSuperuser: true });
     opportunityFindMany.mockResolvedValue([
-      { opportunityId: "grants_gov:1", title: "AAA NOFO", source: "grants_gov" },
-      { opportunityId: "wcm_curated:x", title: "ZZZ Award", source: "wcm_curated" },
+      { opportunityId: "wcm_curated:x", title: "AAA Award", source: "wcm_curated", prestige: { score: 0.2, label: "Standard" } },
+      { opportunityId: "grants_gov:1", title: "ZZZ NOFO", source: "grants_gov", prestige: { score: 0.9, label: "Flagship" } },
     ]);
     const resp = await listGET(req("/api/opportunities?includeGrantsGov=1"));
     expect(resp.status).toBe(200);
@@ -262,11 +261,36 @@ describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () 
     const callArg = opportunityFindMany.mock.calls[0][0] as { where: Record<string, unknown> };
     expect(callArg.where.source).toBeUndefined();
     const body = await resp.json();
-    // curated leads despite a later title, then grants.gov
     expect(body.opportunities.map((o: { opportunityId: string }) => o.opportunityId)).toEqual([
-      "wcm_curated:x",
       "grants_gov:1",
+      "wcm_curated:x",
     ]);
+  });
+
+  it("asks for live grants only; includeClosed=1 lifts that", async () => {
+    getEffectiveEditSession.mockResolvedValue({ cwid: "admin", isSuperuser: true });
+    const today = new Date(new Date().toISOString().slice(0, 10));
+    await listGET(req("/api/opportunities"));
+    expect(opportunityFindMany.mock.calls[0][0].where).toMatchObject({
+      status: { in: ["open", "posted", "forecasted", "continuous"] },
+      OR: [{ dueDate: null }, { dueDate: { gte: today } }, { status: "continuous" }],
+      AND: { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+    });
+    await listGET(req("/api/opportunities?includeClosed=1"));
+    const where = opportunityFindMany.mock.calls[1][0].where;
+    expect(where).not.toHaveProperty("status");
+    expect(where).not.toHaveProperty("OR");
+    expect(where).not.toHaveProperty("AND");
+  });
+
+  it("reports the full match count when the limit cuts the list", async () => {
+    getEffectiveEditSession.mockResolvedValue({ cwid: "admin", isSuperuser: true });
+    opportunityFindMany.mockResolvedValue(
+      ["a", "b", "c"].map((id) => ({ opportunityId: `spin:${id}`, title: id, source: "spin" })),
+    );
+    const body = await (await listGET(req("/api/opportunities?limit=2"))).json();
+    expect(body.opportunities).toHaveLength(2);
+    expect(body).toMatchObject({ count: 2, total: 3 });
   });
 
   it("admits only rows positively classified non-honorific — `false`, never `not: true` (#2041)", async () => {
@@ -274,7 +298,7 @@ describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () 
     // exclude them by stating `false`, not by leaning on Prisma's three-valued `not: true`, and a
     // "keeps null/false" rewrite (e.g. `not: true` + `OR null`) would put prizes in the browse.
     getEffectiveEditSession.mockResolvedValue({ cwid: "admin", isSuperuser: true });
-    await listGET(req("/api/opportunities?includeGrantsGov=1&includeSuppressed=1"));
+    await listGET(req("/api/opportunities?includeGrantsGov=1&includeSuppressed=1&includeClosed=1"));
     const callArg = opportunityFindMany.mock.calls[0][0] as { where: Record<string, unknown> };
     expect(callArg.where.isHonorific).toBe(false);
     expect(callArg.where.OR).toBeUndefined();

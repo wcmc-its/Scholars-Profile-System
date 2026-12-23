@@ -15,7 +15,7 @@
  * next/link renders a plain <a> under jsdom (see browse-by-method-section.test).
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const { routerPush } = vi.hoisted(() => ({ routerPush: vi.fn() }));
 
@@ -594,29 +594,32 @@ describe("BrowseList — rail facets, filter chips and Clear all", () => {
     expect(screen.queryByRole("button", { name: "show" })).toBeNull();
   });
 
-  /**
-   * 🔴 AVAILABILITY-CHIP GUARD. Deleting the whole `if (filters.openOnly)` push from
-   * `ActiveFilterChips` left every test in the repo green — Sponsor and Mechanism are pinned
-   * above, this one was not. It is also the only chip fed by a radio rather than a checkbox,
-   * so it is the only one whose removal has to put a sibling control back.
-   */
-  it("chips the availability filter and clears it back to Open and past", async () => {
+  it("hides closed grants by default; the Sources box refetches with them", async () => {
     await renderBrowse(FILTER_OPPS);
-    expect(screen.queryByText("Filtering by:")).toBeNull();
+    const urls = () => vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls()).toEqual(["/api/opportunities?limit=2000"]);
+    fireEvent.click(within(rail()).getByRole("checkbox", { name: "Include closed and past" }));
+    await waitFor(() => expect(urls()).toHaveLength(2));
+    expect(urls()[1]).toBe("/api/opportunities?limit=2000&includeClosed=1");
+    // Let the refetch settle so its state update lands inside the test.
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+  });
 
-    fireEvent.click(within(rail()).getByRole("radio", { name: "Only open" }));
-    await waitFor(() => expect(screen.getByText("Filtering by:")).toBeTruthy());
-    expect(screen.getByText("Availability: Only open")).toBeTruthy();
-    // `active` and the chip row's render test must stay the SAME condition, in both
-    // directions. Dropping `openOnly` from `active` alone kept every other test green
-    // while leaving "Clear all" on screen with no "reset all" beside it.
-    expect(within(rail()).getByRole("button", { name: "reset all" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove filter: Availability: Only open" }));
-    await waitFor(() => expect(screen.queryByText("Filtering by:")).toBeNull());
-    expect(
-      (within(rail()).getByRole("radio", { name: "Open and past" }) as HTMLInputElement).checked,
-    ).toBe(true);
+  it("says when the server cut the list, and only then", async () => {
+    await renderBrowse(FILTER_OPPS);
+    expect(screen.queryByTestId("browse-cut-note")).toBeNull();
+    cleanup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ opportunities: FILTER_OPPS, total: 2500 }),
+      })),
+    );
+    render(<BrowseList hrefFor={hrefFor} />);
+    const note = await screen.findByTestId("browse-cut-note");
+    expect(note.textContent).toContain(`Only the first ${FILTER_OPPS.length} of 2,500 grants`);
   });
 
   /**

@@ -37,13 +37,6 @@ describe("matchesBrowseFilters", () => {
     expect(matchesBrowseFilters(opp(), { ...EMPTY_BROWSE_FILTERS, q: "RESEARCH" }, now)).toBe(true);
   });
 
-  it("openOnly drops passed deadlines but keeps undated and future ones", () => {
-    const f = { ...EMPTY_BROWSE_FILTERS, openOnly: true };
-    expect(matchesBrowseFilters(opp({ dueDate: "2026-06-01T00:00:00Z" }), f, now)).toBe(false);
-    expect(matchesBrowseFilters(opp({ dueDate: null }), f, now)).toBe(true);
-    expect(matchesBrowseFilters(opp(), f, now)).toBe(true);
-  });
-
   it("hides awards no faculty PI can hold BY DEFAULT, and fails open on an absent flag", () => {
     // The gate is on in EMPTY_BROWSE_FILTERS — this is the one filter whose default is restrictive,
     // so the default-filters case is the one that must be pinned.
@@ -168,6 +161,12 @@ describe("deadlineLabel", () => {
 
   it("a dateless forecast is a date TBD, not a rolling deadline (#1608)", () => {
     expect(deadlineLabel(null, "forecasted", now)).toBe("Date TBD");
+  });
+
+  it("says Closed for a closed grant, even one with a future or missing date", () => {
+    expect(deadlineLabel(null, "closed", now)).toBe("Closed");
+    expect(deadlineLabel("2026-07-19T00:00:00.000Z", "closed", now)).toBe("Closed");
+    expect(deadlineLabel("2026-06-01T00:00:00.000Z", "closed", now)).toBe("Jun 1, 2026 (passed)");
   });
 
   it("falls back to an em dash when nothing in the model says it rolls", () => {

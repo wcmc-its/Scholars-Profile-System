@@ -189,7 +189,7 @@ describe("BrowseList — admin gating (default off)", () => {
     );
 
     // The exact pre-Phase-1b URL — no includeSuppressed param leaks in.
-    expect(calls[0].url).toBe("/api/opportunities?limit=500");
+    expect(calls[0].url).toBe("/api/opportunities?limit=2000");
     expect(screen.queryByTestId("corpus-freshness")).toBeNull();
     expect(screen.queryByRole("checkbox", { name: /Show suppressed/ })).toBeNull();
     expect(screen.queryByTestId("opportunity-suppress")).toBeNull();

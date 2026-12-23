@@ -100,16 +100,20 @@ export function combineScore(axes: MatchAxes, weights: MatchWeights = DEFAULT_WE
  *  (ReciterAI `pipeline_grants/normalize.py`); the other sources write `open`. */
 export const OPEN_OPPORTUNITY_STATUSES = ["open", "posted", "forecasted", "continuous"];
 
-/** Hard filters for the candidate-retrieval query. Pure, so the honorific gate
- *  is assertable without an OpenSearch client. */
-export function candidateQueryFilters(stage: CareerStage, now: Date): unknown[] {
-  const nowIso = now.toISOString();
-  const filters: unknown[] = [
+/**
+ * What "live" means, for the search index: an open status, a sponsor deadline of today or
+ * later (or none), and a WCM internal deadline that has not passed. Compared by day, so the
+ * deadline day itself still counts. `liveOpportunityWhere` is the same rule for the database;
+ * change both together.
+ */
+export function liveOpportunityFilters(now: Date): unknown[] {
+  const today = now.toISOString().slice(0, 10);
+  return [
     { terms: { status: OPEN_OPPORTUNITY_STATUSES } },
     {
       bool: {
         should: [
-          { range: { dueDate: { gte: nowIso } } },
+          { range: { dueDate: { gte: today } } },
           { term: { status: "continuous" } },
           { bool: { must_not: { exists: { field: "dueDate" } } } },
         ],
@@ -117,8 +121,28 @@ export function candidateQueryFilters(stage: CareerStage, now: Date): unknown[] 
       },
     },
     // WCM's own deadline comes before the sponsor's. Once it passes, a WCM person can no
-    // longer apply. Compared by day, so the deadline day itself still counts.
-    { bool: { must_not: { range: { wcmInternalDeadline: { lt: nowIso.slice(0, 10) } } } } },
+    // longer apply.
+    { bool: { must_not: { range: { wcmInternalDeadline: { lt: today } } } } },
+  ];
+}
+
+/** `liveOpportunityFilters` as a Prisma `where`. Spread it, or nest it under `AND` if the
+ *  caller has its own `OR`/`AND`. */
+export function liveOpportunityWhere(now: Date) {
+  const today = new Date(now.toISOString().slice(0, 10));
+  return {
+    status: { in: OPEN_OPPORTUNITY_STATUSES },
+    OR: [{ dueDate: null }, { dueDate: { gte: today } }, { status: "continuous" }],
+    // Spelled as OR because SQL drops nulls from a bare `gte`.
+    AND: { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+  };
+}
+
+/** Hard filters for the candidate-retrieval query. Pure, so the honorific gate
+ *  is assertable without an OpenSearch client. */
+export function candidateQueryFilters(stage: CareerStage, now: Date): unknown[] {
+  const filters: unknown[] = [
+    ...liveOpportunityFilters(now),
     { term: { eligibilityFlags: "us_eligible" } },
     { term: { eligibilityFlags: requiredEligibilityFlag(stage) } },
     // Honorific gate (GRANT# contract v2): never recommend nomination-based prizes

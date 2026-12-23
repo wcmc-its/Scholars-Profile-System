@@ -268,6 +268,11 @@ describe("candidateQueryFilters — honorific gate (§2.9)", () => {
     });
   });
 
+  it("keeps a grant on its due day", () => {
+    const filters = candidateQueryFilters("mid", new Date("2027-01-13T15:00:00Z"));
+    expect(has(filters, (s) => s.includes('"dueDate":{"gte":"2027-01-13"}'))).toBe(true);
+  });
+
   it("keeps student-only opportunities out of non-grad stages", () => {
     const grad = candidateQueryFilters("grad", new Date("2026-07-10T00:00:00Z"));
     const mid = candidateQueryFilters("mid", new Date("2026-07-10T00:00:00Z"));

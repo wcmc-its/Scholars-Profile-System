@@ -3,14 +3,15 @@
  * ADMIN-ONLY (superuser OR development-role), mirroring the reverse-matcher route;
  * `force-dynamic` so it's never CloudFront-cached.
  *
- * Curated-first: the hand-curated WCM awards (`source = "wcm_curated"`) are the
- * point of the tool — they're not widely known, so surfacing them IS the value.
- * Grants.gov NOFOs duplicate a public site and would bury the curated list, so
- * they're excluded by default; pass `includeGrantsGov=1` to fold them in.
+ * Live grants only, by the same rule the recommendations use (`liveOpportunityWhere`);
+ * pass `includeClosed=1` for closed and past ones too. Grants.gov NOFOs duplicate a public
+ * site and would bury the rest, so they're excluded by default; pass `includeGrantsGov=1`
+ * to fold them in. `total` is the match count before `limit` cuts the list.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
 import { apiError } from "@/lib/api/error-response";
+import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { nameOr, resolvePersonNames } from "@/lib/edit/person-names";
@@ -19,10 +20,8 @@ import { FACULTY_STAGES, facultyPiMayHold, requirementsFrom } from "@/lib/fundin
 
 export const dynamic = "force-dynamic";
 
-const MAX_LIMIT = 500;
-// Lower rank sorts first. Curated leads — hand-vetted WCM awards and staff-submitted
-// URLs (`manual_url`, the opportunity-intake queue) — everything else trails.
-const SOURCE_RANK: Record<string, number> = { wcm_curated: 0, manual_url: 0 };
+// About 1,150 grants were live on 2026-12-22 with Grants.gov included.
+const MAX_LIMIT = 2000;
 
 /**
  * Sentence-case a snake_case topic slug (`implementation_science` → "Implementation science") —
@@ -104,6 +103,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const q = (sp.get("q") ?? "").trim();
   const includeGrantsGov =
     sp.get("includeGrantsGov") === "1" || sp.get("includeGrantsGov") === "true";
+  const includeClosed = sp.get("includeClosed") === "1" || sp.get("includeClosed") === "true";
   // Matcha-admin Phase 1b: manually-suppressed rows are excluded by default;
   // the admin view passes includeSuppressed=1 to render them muted + Restore.
   const includeSuppressed =
@@ -133,6 +133,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       // non-honorific. Same 304 rows either way. The index now agrees — `lib/search.ts` indexes
       // unclassified AS honorific, so the recommender excludes these too (#2041).
       isHonorific: false,
+      ...(includeClosed ? {} : liveOpportunityWhere(new Date())),
       ...(includeGrantsGov ? {} : { source: { not: "grants_gov" } }),
       ...(includeSuppressed ? {} : { suppressedAt: null }),
       ...(q ? { title: { contains: q } } : {}),
@@ -175,14 +176,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const topicLabels = new Map(topicRows.map((t) => [t.id, t.label]));
   const labelOf = (id: string) => topicLabels.get(id) ?? humanizeSlug(id);
 
-  // ponytail: the whole corpus is small (hundreds), so sort curated-first in JS
-  // rather than leaning on a fragile source-string orderBy; slice to the cap.
-  // ponytail: curated-first is preserved as the PRIMARY key; prestige leads within
-  // a source group (flip to global prestige-first later if the owner wants).
+  // Prestige first, then title. Sorted in JS because the score lives inside a JSON column
+  // and the whole corpus is about 2,000 rows.
   rows.sort((a, b) => {
-    const ra = SOURCE_RANK[a.source ?? ""] ?? 1;
-    const rb = SOURCE_RANK[b.source ?? ""] ?? 1;
-    if (ra !== rb) return ra - rb;
     const pa = asPrestige(a.prestige)?.score ?? 0;
     const pb = asPrestige(b.prestige)?.score ?? 0;
     if (pa !== pb) return pb - pa;
@@ -227,5 +223,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }))
     .sort((a, b) => a.source.localeCompare(b.source));
 
-  return NextResponse.json({ count: opportunities.length, opportunities, sources });
+  return NextResponse.json({
+    count: opportunities.length,
+    total: rows.length,
+    opportunities,
+    sources,
+  });
 }

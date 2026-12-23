@@ -10,7 +10,7 @@
  * The pure `rankResearchers` core carries the unit coverage; the async
  * `rankResearchersForOpportunity` wrapper is integration-gated (MySQL).
  */
-import { OPEN_OPPORTUNITY_STATUSES, topicAffinity } from "@/lib/api/match-opportunities";
+import { liveOpportunityWhere, topicAffinity } from "@/lib/api/match-opportunities";
 import {
   careerStageBucket,
   DEGREE_EARLY_MAX_YEARS,
@@ -687,15 +687,7 @@ export async function opportunitiesInTopMatches(
   // L2-normalization cancels in the per-scholar ranking, so raw weights are fine.
   const opps = await db.read.opportunity.findMany({
     where: {
-      status: { in: OPEN_OPPORTUNITY_STATUSES },
-      OR: [{ dueDate: null }, { dueDate: { gte: now } }, { status: "continuous" }],
-      // WCM's own deadline, by day. Spelled as OR because SQL drops nulls from a bare `gte`.
-      AND: {
-        OR: [
-          { wcmInternalDeadline: null },
-          { wcmInternalDeadline: { gte: new Date(now.toISOString().slice(0, 10)) } },
-        ],
-      },
+      ...liveOpportunityWhere(now),
       // Manually-suppressed rows (matcha-admin Phase 1b) never count as a match.
       suppressedAt: null,
     },

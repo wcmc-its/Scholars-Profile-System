@@ -10,7 +10,7 @@
  * downstream (extracted concepts, weight sliders, ranked researchers) is unchanged Matcha.
  *
  * ponytail: the picker IS `find-researchers`'s `<BrowseList>` — same table, same facet rail,
- * same curated-first ordering — parameterized by `hrefFor`. The selection lives in the URL
+ * same ordering — parameterized by `hrefFor`. The selection lives in the URL
  * (`?opp=<id>`), not component state, so the page is deep-linkable and browser Back returns to
  * the table.
  *
