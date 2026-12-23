@@ -1870,6 +1870,24 @@ model ScholarIdentityLink {
   @@map("scholar_identity_link")
 }
 
+/// "Not the same person" on report 22: a (cwid, netid) pair a superuser ruled
+/// out. Its own table because `scholar_identity_link` is replaced every week, and
+/// no foreign key so the decision outlives both sides. `band` is the evidence at
+/// the time: the pair stays hidden while its band is no stronger, and comes back
+/// if a later run rates it higher (`lib/edit/identity-links-report.ts`).
+model IdentityLinkDismissal {
+  cwid        String   @db.VarChar(32)
+  netid       String   @db.VarChar(32)
+  /// strong | possible
+  band        String   @db.VarChar(16)
+  note        String?  @db.VarChar(500)
+  dismissedBy String   @map("dismissed_by") @db.VarChar(32)
+  dismissedAt DateTime @default(now()) @map("dismissed_at")
+
+  @@id([cwid, netid])
+  @@map("identity_link_dismissal")
+}
+
 model WcmNamesake {
   cwid      String   @id @db.VarChar(32)
   scholar   Scholar  @relation(fields: [cwid], references: [cwid], onDelete: Cascade)
