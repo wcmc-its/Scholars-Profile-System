@@ -310,8 +310,11 @@ export function NameFact({ row: x, fallback }: { row: OrcidQueueRow; fallback?: 
   );
 }
 
+const ownDegree = ({ ours }: OrcidDegreePair) =>
+  [ours.degree, ours.institution, ours.year].filter(Boolean).join(", ");
+
 /** The organizations on an iD's record that match WCM, Cornell or the scholar's
- *  own history, and a public Cornell address. */
+ *  own history, a degree that is ours, and a public Cornell address. */
 export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
   const institutions = groupInstitutions(x.detail?.institutions ?? []);
   return institutions.length > 0 || x.detail?.institutionEmail ? (
@@ -322,6 +325,9 @@ export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
           {g.years ? `,${g.years}` : ""}
         </Fact>
       ))}
+      {x.detail?.degrees?.match ? (
+        <Fact ok>Same school, degree and year as ours: {ownDegree(x.detail.degrees.match)}</Fact>
+      ) : null}
       {x.detail?.institutionEmail ? (
         <Fact ok>A Cornell email on the record: {x.detail.institutionEmail}</Fact>
       ) : null}
@@ -339,9 +345,6 @@ const ENTRIES_SHOWN = 6;
 /** Does either side's record have an entry of this kind to list? */
 export const hasEntries = (x: OrcidQueueRow, kind: OrcidRecordAffiliation["kind"]) =>
   !!x.detail?.affiliations?.entries.some((e) => e.kind === kind);
-
-const ownDegree = ({ ours }: OrcidDegreePair) =>
-  [ours.degree, ours.institution, ours.year].filter(Boolean).join(", ");
 
 /** Every education or job entry on an iD's public record: a tick on one whose
  *  institution matched ours, and who added it when the record's holder did not. */
