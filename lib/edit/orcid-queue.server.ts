@@ -71,6 +71,7 @@ import {
   type OrcidCompareFacts,
   type OrcidEvidenceDetail,
   type OrcidIdentity,
+  type OrcidRecordAffiliations,
   type OrcidTitleDetail,
   type OrcidOnFile,
   type OrcidOnFileHow,
@@ -1026,7 +1027,7 @@ export type OrcidFirstLookEvidence = {
   recordModifiedAt: Date | null;
   detail: Pick<
     OrcidEvidenceDetail,
-    "names" | "institutions" | "institutionEmail" | "email" | "shared" | "worksDropped"
+    "names" | "institutions" | "affiliations" | "institutionEmail" | "email" | "shared" | "worksDropped"
   >;
   rivals: Array<{ orcid: string; shared: number }>;
 };
@@ -1415,7 +1416,21 @@ export function asDetail(v: unknown): OrcidEvidenceDetail | null {
       ? { rpmRejected: d.rpmRejected }
       : {}),
     ...(asTitles(d.titles) ? { titles: asTitles(d.titles)! } : {}),
+    ...(typeof d.unitMatch === "string" && d.unitMatch ? { unitMatch: d.unitMatch } : {}),
+    ...(d.netidFits === true ? { netidFits: true as const } : {}),
+    ...(asAffiliations(d.affiliations) ? { affiliations: asAffiliations(d.affiliations)! } : {}),
     ...(d.firstLook === true ? { firstLook: true as const } : {}),
+  };
+}
+
+/** `evidence_detail.affiliations`, or null on an earlier run's row. */
+function asAffiliations(v: unknown): OrcidRecordAffiliations | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const a = v as Partial<OrcidRecordAffiliations>;
+  if (!Array.isArray(a.entries)) return null;
+  return {
+    entries: a.entries,
+    total: typeof a.total === "number" ? a.total : a.entries.length,
   };
 }
 

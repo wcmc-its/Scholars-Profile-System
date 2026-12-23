@@ -14,9 +14,10 @@ import {
   INSTITUTIONS,
   WCM_FORMER_NAMES,
 } from "@/etl/orcid-registry/pure";
-import type { RecordResponse } from "@/etl/orcid-registry/orcid-api";
+import type { AffiliationSource, RecordResponse } from "@/etl/orcid-registry/orcid-api";
 import type {
   OrcidInstitutionPair,
+  OrcidRecordAffiliations,
   OrcidSurnameRule,
   ReciterWorkStatus,
 } from "@/lib/edit/orcid-queue";
@@ -135,6 +136,41 @@ export type RecordFacts = {
 
 const text = (v: { value: string } | null | undefined): string | null => v?.value?.trim() || null;
 
+/** Who wrote an affiliation entry, when it was not the record's holder. Pure. */
+function addedBy(
+  source: AffiliationSource | null | undefined,
+  created: { value: number } | null | undefined,
+): Pick<OrcidAffiliation, "added"> {
+  if (!source?.["source-client-id"] || source["assertion-origin-orcid"]) return {};
+  const by = text(source["assertion-origin-name"]) ?? text(source["source-name"]);
+  if (!by) return {};
+  const on = created?.value ? new Date(created.value).toISOString().slice(0, 10) : null;
+  return { added: { by, on } };
+}
+
+/** The most education and job entries stored for a pair; `total` is the full count. */
+export const AFFILIATIONS_CAP = 40;
+
+/** Every education and job entry on the record, as the queue card lists them;
+ *  education first, so the cap only ever drops jobs. Pure. */
+export function recordAffiliations(orgs: readonly OrcidAffiliation[]): OrcidRecordAffiliations {
+  return {
+    total: orgs.length,
+    entries: [
+      ...orgs.filter((o) => o.kind === "education"),
+      ...orgs.filter((o) => o.kind !== "education"),
+    ].slice(0, AFFILIATIONS_CAP).map((o) => ({
+      name: o.name?.trim() || null,
+      kind: o.kind,
+      start: o.start,
+      end: o.end,
+      title: o.title ?? null,
+      department: o.department ?? null,
+      ...(o.added ? { added: o.added } : {}),
+    })),
+  };
+}
+
 /** The `/record` response → `RecordFacts`. Pure. */
 export function recordFacts(orcid: string, rec: RecordResponse): RecordFacts {
   const name = rec.person?.name ?? null;
@@ -182,6 +218,7 @@ export function recordFacts(orcid: string, rec: RecordResponse): RecordFacts {
             end: yearOf(s["end-date"]),
             title: s["role-title"]?.trim() || null,
             department: s["department-name"]?.trim() || null,
+            ...addedBy(s.source, s["created-date"]),
           });
         }
       }

@@ -40,6 +40,7 @@ import {
   newWorksOf,
   planAutoConfirm,
   substituteDeprecated,
+  recordAffiliations,
   recordFacts,
   recordFamilyName,
   surnamesAgree,
@@ -1389,6 +1390,43 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
     const f = recordFacts(ORCID, thinRecord({ title: " Professor ", department: "Medicine" }));
     expect(f.orgs[0]).toMatchObject({ kind: "employment", title: "Professor", department: "Medicine" });
     expect(recordFacts(ORCID, thinRecord()).orgs[0]).toMatchObject({ title: null, department: null });
+  });
+
+  it("stores every entry on the record, and who added one the holder did not write", () => {
+    const by = (source: object) => {
+      const rec = thinRecord({ title: "Fellow", department: "Medicine" });
+      const entry = rec["activities-summary"]!.employments!["affiliation-group"]![0]!
+        .summaries![0]!["employment-summary"]!;
+      Object.assign(entry, { source, "created-date": { value: Date.UTC(2024, 0, 29, 12) } });
+      return assemble(rec)[0]!.evidenceDetail.affiliations!;
+    };
+    const client = { "source-client-id": { path: "APP-1" }, "source-name": { value: "Example Portal" } };
+    expect(by({ ...client, "assertion-origin-name": { value: "Example University" } })).toEqual({
+      total: 1,
+      entries: [
+        {
+          name: "Example Medical College",
+          kind: "employment",
+          start: null,
+          end: null,
+          title: "Fellow",
+          department: "Medicine",
+          added: { by: "Example University", on: "2024-01-29" },
+        },
+      ],
+    });
+    expect(by(client).entries[0]!.added?.by).toBe("Example Portal");
+    // The holder's own entry, typed on orcid.org or through a site on their behalf.
+    expect(by({ "source-name": { value: "Jane Doe" } }).entries[0]).not.toHaveProperty("added");
+    expect(
+      by({ ...client, "assertion-origin-orcid": { path: ORCID } }).entries[0],
+    ).not.toHaveProperty("added");
+    const org = recordFacts(ORCID, thinRecord()).orgs[0]!;
+    const many = recordAffiliations([
+      ...Array.from({ length: 45 }, () => org),
+      { ...org, kind: "education" },
+    ]);
+    expect([many.total, many.entries.length, many.entries[0]!.kind]).toEqual([46, 40, "education"]);
   });
 
   it("flags off: the facts are stored, the band does not move, and the shifts say what would", () => {

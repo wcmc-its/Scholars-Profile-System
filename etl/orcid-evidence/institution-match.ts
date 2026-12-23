@@ -52,6 +52,9 @@ export type OrcidAffiliation = {
    *  On an education entry the title is the degree. */
   title?: string | null;
   department?: string | null;
+  /** The organization or site that wrote the entry, and the day (ISO). Absent when
+   *  the record's holder wrote it. */
+  added?: { by: string; on: string | null };
 };
 
 export type InstitutionPair = {

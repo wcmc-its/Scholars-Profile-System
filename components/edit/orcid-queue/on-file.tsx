@@ -26,6 +26,8 @@ import { CompetitorCallout, orcidDisplayName } from "@/components/edit/orcid-que
 import { FlagForLibrary } from "@/components/edit/orcid-queue/flag-for-library";
 import {
   BylineFact,
+  EntriesFact,
+  hasEntries,
   InstitutionsFact,
   type ListControl,
   type ListKey,
@@ -926,6 +928,22 @@ export function OnFileEvidence({
                 theirs={fit ? <TitleFact row={fit.row} department={fit.department} /> : undefined}
               />
             ) : null}
+            {(
+              [
+                ["Education", "education"],
+                ["Jobs", "employment"],
+              ] as const
+            ).map(([label, kind]) =>
+              hasEntries(scored, kind) || (fit && hasEntries(fit.row, kind)) ? (
+                <Row
+                  key={kind}
+                  label={label}
+                  testId={`orcid-confirmed-row-${kind}`}
+                  ours={<EntriesFact row={scored} kind={kind} />}
+                  theirs={fit ? <EntriesFact row={fit.row} kind={kind} /> : undefined}
+                />
+              ) : null,
+            )}
             <Row
               label="Shared works"
               testId="orcid-confirmed-row-shared"
