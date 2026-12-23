@@ -1103,6 +1103,14 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(screen.queryByTestId("orcid-queue-name-clash")).toBeNull();
   });
 
+  it("a matching degree is among the scored facts, where the rating is explained", async () => {
+    mount([degree({ degrees: { match: pair } })]);
+    await compare();
+    expect(cells("orcid-compare-row-institutions")[1]).toContain(
+      "Same school, degree and year as ours: MD, Example State University, 2008",
+    );
+  });
+
   it("a department match with no title on the record is not called a different title", async () => {
     const titles = {
       orcid: { title: null, department: "Medicine", organization: "Example Medical College" },
