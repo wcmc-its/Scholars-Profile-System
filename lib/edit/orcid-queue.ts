@@ -350,6 +350,15 @@ export type OrcidInstitutionPair = {
   ours: { name: string; source: "wcm" | "education" | "appointment" | "identity" };
 };
 
+/** A degree on the record beside one of ours. */
+export type OrcidDegreePair = {
+  orcid: { name: string; title: string | null; end: number | null };
+  ours: { degree: string; institution: string; year: number | null };
+};
+/** What the record's degrees say about ours (etl/orcid-evidence/degree-match.ts):
+ *  one with our school, level and year, or a doctorate that is not ours. */
+export type OrcidDegreeDetail = { match?: OrcidDegreePair; conflict?: OrcidDegreePair };
+
 /** Every education and job entry on an iD's public record. Shown, never scored. */
 export type OrcidRecordAffiliations = {
   /** All of the record's entries; `entries` is capped. */
@@ -441,6 +450,8 @@ export type OrcidEvidenceDetail = {
   institutions: OrcidInstitutionPair[];
   /** What the record lists, matched or not. Absent on rows an earlier run wrote. */
   affiliations?: OrcidRecordAffiliations;
+  /** Absent when the degrees say nothing either way, and on rows an earlier run wrote. */
+  degrees?: OrcidDegreeDetail;
   /** A cornell.edu address on the record (an inst_match fact on its own). */
   institutionEmail: string | null;
   /** The scholar's email the record lists as verified. */

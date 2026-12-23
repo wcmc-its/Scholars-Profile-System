@@ -351,6 +351,15 @@ export function institutionsMatch(a: string, b: string): boolean {
   return va.some((x) => vb.some((y) => unitsMatch(x, y)));
 }
 
+/** An ORCID organization's name against one of ours. Our degrees carry the country in
+ *  parentheses ("University of Waterloo (Canada)"), which ORCID does not: such a name
+ *  is compared without it too. Education only, where the parentheses hold no campus. Pure. */
+export function ownInstitutionsMatch(theirs: string, ours: string, source: HistorySource): boolean {
+  if (institutionsMatch(theirs, ours)) return true;
+  const bare = source === "education" ? ours.replace(/\s*\([^()]*\)/g, "").trim() : ours;
+  return bare !== ours && institutionsMatch(theirs, bare);
+}
+
 /** Every (ORCID affiliation, history institution) pair that matches, once each. Pure. */
 export function historyMatches(
   orgs: readonly OrcidAffiliation[],
@@ -361,7 +370,7 @@ export function historyMatches(
   for (const o of orgs) {
     if (!o.name?.trim()) continue;
     for (const h of history) {
-      if (!h.name.trim() || !institutionsMatch(o.name, h.name)) continue;
+      if (!h.name.trim() || !ownInstitutionsMatch(o.name, h.name, h.source)) continue;
       const k = `${o.name}|${o.kind}|${o.start}|${h.name}|${h.source}`;
       if (seen.has(k)) continue;
       seen.add(k);

@@ -81,6 +81,7 @@ import {
   type OrcidQueueRow,
   type OrcidQueueWork,
   type OrcidRecordAffiliation,
+  type OrcidDegreePair,
   type OrcidSharedPaper,
   replaceLockedLine,
 } from "@/lib/edit/orcid-queue";
@@ -339,6 +340,9 @@ const ENTRIES_SHOWN = 6;
 export const hasEntries = (x: OrcidQueueRow, kind: OrcidRecordAffiliation["kind"]) =>
   !!x.detail?.affiliations?.entries.some((e) => e.kind === kind);
 
+const ownDegree = ({ ours }: OrcidDegreePair) =>
+  [ours.degree, ours.institution, ours.year].filter(Boolean).join(", ");
+
 /** Every education or job entry on an iD's public record: a tick on one whose
  *  institution matched ours, and who added it when the record's holder did not. */
 export function EntriesFact({
@@ -363,15 +367,23 @@ export function EntriesFact({
         p.orcid.start === e.start &&
         p.orcid.end === e.end,
     );
+    const is = (p: OrcidDegreePair | undefined) =>
+      kind === "education" &&
+      p?.orcid.name === e.name?.trim() &&
+      p?.orcid.title === e.title &&
+      p?.orcid.end === e.end;
+    const notes = [
+      is(x.detail!.degrees?.match) ? "Same school, degree and year as ours" : null,
+      is(x.detail!.degrees?.conflict)
+        ? `Ours: ${ownDegree(x.detail!.degrees!.conflict!)}`
+        : null,
+      e.added ? `Added by ${e.added.by}${e.added.on ? ` on ${e.added.on}` : ""}` : null,
+    ].filter(Boolean);
     return (
       <Fact
         key={i}
         ok={matched || null}
-        sub={
-          e.added
-            ? `Added by ${e.added.by}${e.added.on ? ` on ${e.added.on}` : ""}`
-            : undefined
-        }
+        sub={notes.length > 0 ? notes.join(". ") : undefined}
       >
         {what || where}
         {what ? <span className={SUB}> · {where}</span> : null}
@@ -413,7 +425,7 @@ export function TitleFact({ row: x, department }: { row: OrcidQueueRow; departme
           {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
           {titles.result === null
             ? sameUnit(titles.orcid.department, x.detail?.unitMatch ?? department)
-              ? `${sameUnit(titles.orcid.department, department) ? "Same department" : "Same division"}, different title`
+              ? `${sameUnit(titles.orcid.department, department) ? "Same department" : "Same division"}${titles.orcid.title ? ", different title" : ""}`
               : "Title and department do not match ours"
             : TITLE_VERDICT[titles.result]}
           {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}
@@ -771,7 +783,9 @@ export function CompareCard({
   const strong = (best.band === "strong" || best.band === "email_verified") && !best.competitor;
   /** More than one iD is in play for the scholar. */
   const contested = rows.length > 1 || !!held;
-  const [contextOpen, setContextOpen] = useState(contested || !strong);
+  const [contextOpen, setContextOpen] = useState(
+    contested || !strong || !!best.detail?.degrees?.conflict,
+  );
   const [originOpen, setOriginOpen] = useState(false);
   const [showWeak, setShowWeak] = useState(false);
   const [alsoReject, setAlsoReject] = useState(true);
@@ -819,13 +833,16 @@ export function CompareCard({
     d && !d.names.givenAgrees && !d.email && !d.netidFits
       ? givenNameClash(card.scholarNames, d.names.orcid.given)
       : null;
-  /** The pair whose name warning was raised by a first Confirm. */
+  /** A doctorate on the record that is not the scholar's: another school, other years. */
+  const degreeClash = (!d?.email && d?.degrees?.conflict) || null;
+  const warned = !!clash || !!degreeClash;
+  /** The pair whose warning was raised by a first Confirm. */
   const [askedFor, setAskedFor] = useState<string | null>(null);
-  const asking = !!clash && askedFor === pairKey(r.cwid, r.orcid);
+  const asking = warned && askedFor === pairKey(r.cwid, r.orcid);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const confirm = (sure = false) => {
     if (locked) return;
-    if (clash && !(asking && sure)) {
+    if (warned && !(asking && sure)) {
       setAskedFor(pairKey(r.cwid, r.orcid));
       confirmRef.current?.focus();
       return;
@@ -841,7 +858,7 @@ export function CompareCard({
       ? () => void onDecide(open[0]!, "dismiss", { others: open.slice(1), noneOfThese: true })
       : null;
   const keys = useRef<{ c: () => void; x: () => void; n: (() => void) | null } | null>(null);
-  // C raises the name warning but never answers it: only the button does.
+  // C raises the warning but never answers it: only the button does.
   keys.current = live ? { c: () => confirm(), x: dismiss, n: none } : null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1380,7 +1397,7 @@ export function CompareCard({
               disabled={busy}
               // The second click of a double click does not answer the warning.
               onClick={(e) => confirm(e.detail < 2)}
-              aria-describedby={clash ? "orcid-queue-name-clash" : undefined}
+              aria-describedby={warned ? "orcid-queue-name-clash" : undefined}
               className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
               data-testid="orcid-queue-confirm"
             >
@@ -1419,14 +1436,23 @@ export function CompareCard({
               None of these <Kbd>N</Kbd>
             </Button>
           ) : null}
-          {clash ? (
+          {warned ? (
             <span
               id="orcid-queue-name-clash"
               role="status"
               className="text-apollo-amber basis-full"
               data-testid="orcid-queue-name-clash"
             >
-              The first name differs: {clash.theirs} on ORCID, {clash.ours} here.
+              {[
+                clash
+                  ? `The first name differs: ${clash.theirs} on ORCID, ${clash.ours} here.`
+                  : null,
+                degreeClash
+                  ? `The degree differs: ${[degreeClash.orcid.title, degreeClash.orcid.name, degreeClash.orcid.end].filter(Boolean).join(", ")} on ORCID; ${ownDegree(degreeClash)} here.`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
               {asking
                 ? ` If this is still the same person, choose ${r.state === "conflict" ? "Replace" : "Confirm"} anyway.`
                 : ""}

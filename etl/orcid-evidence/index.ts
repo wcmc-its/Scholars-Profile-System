@@ -170,6 +170,7 @@ import {
 } from "./institution-match";
 import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
+import { degreeDetailOf, type OwnDegree } from "./degree-match";
 import { titleDetailOf, unitMatchOf } from "./title-match";
 import {
   bandOf,
@@ -577,9 +578,26 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
     (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true)) ||
-    (flags.twoKindsBand === true && isTwoKindsStrong(r))
+    (flags.twoKindsBand === true && isTwoKindsStrong(r)) ||
+    isDegreeStrong(r)
     ? "strong"
     : lifted;
+}
+
+/** One of our degrees from outside Cornell is on the record, with its school, level and
+ *  year (`degreeDetailOf`), and no doctorate conflicts; the names agree, nobody competes
+ *  and ReCiter rejected none of the iD's papers. Strong whatever the name-only cap says. Pure. */
+export function isDegreeStrong(
+  r: Pick<BandRow, "nameAgrees" | "competitor" | "evidenceDetail">,
+): boolean {
+  const { degrees, rpmRejected } = r.evidenceDetail;
+  return (
+    !!degrees?.match &&
+    !degrees.conflict &&
+    r.nameAgrees &&
+    !r.competitor &&
+    (rpmRejected ?? 0) === 0
+  );
 }
 
 /** How many kinds of evidence, beyond the name, tie the record to the scholar:
@@ -746,6 +764,8 @@ export function assembleEvidence(args: {
   /** v2: cwid → the scholar's own institution history (education, external
    *  appointments, ReCiter Identity). Absent = none known. */
   history?: Map<string, HistoryInstitution[]>;
+  /** LOWERCASE cwid → the scholar's degrees. Absent = none known. */
+  degrees?: ReadonlyMap<string, readonly OwnDegree[]>;
   /** v2: `cwid|orcid` → its `orcid_candidate` sources. */
   sources?: Map<string, string[]>;
   /** v2: let `history_match` count toward the band (`ORCID_HISTORY_BAND`).
@@ -938,6 +958,7 @@ export function assembleEvidence(args: {
       cornellJobs,
       { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
     );
+    const degrees = degreeDetailOf(f.orgs, args.degrees?.get(p.cwid.toLowerCase()) ?? []);
     const weillLine = weillLineOf(
       inst.pairs,
       args.stints?.get(p.cwid) ?? [],
@@ -956,6 +977,7 @@ export function assembleEvidence(args: {
       },
       institutions: [...inst.pairs, ...history],
       affiliations: recordAffiliations(f.orgs),
+      ...(degrees ? { degrees } : {}),
       institutionEmail: inst.email,
       email,
       shared: sharedPmids.slice(0, SHARED_DETAIL_CAP).map(barePaper),
@@ -1942,13 +1964,13 @@ async function main(): Promise<number> {
 
   // 4. The scholars' own institution history (history_match), for the pairs' scholars.
   const pairCwids = [...new Set(pairs.map((p) => p.cwid))];
-  const education: Array<{ cwid: string; institution: string }> = [];
+  const education: Array<{ cwid: string } & OwnDegree> = [];
   const appointments: Array<{ cwid: string; organization: string }> = [];
   for (const part of chunk(pairCwids, BATCH)) {
     education.push(
       ...(await db.write.education.findMany({
         where: { cwid: { in: part } },
-        select: { cwid: true, institution: true },
+        select: { cwid: true, institution: true, degree: true, year: true },
       })),
     );
     appointments.push(
@@ -1980,6 +2002,11 @@ async function main(): Promise<number> {
       ]);
   }
   const history = buildHistory({ education, appointments, identity });
+  const degrees = new Map<string, OwnDegree[]>();
+  for (const e of education) {
+    const k = e.cwid.toLowerCase();
+    degrees.set(k, [...(degrees.get(k) ?? []), e]);
+  }
   console.log(
     `history: ${education.length} degrees, ${appointments.length} external appointments, ${identity.size} Identity records with institutions`,
   );
@@ -2035,6 +2062,7 @@ async function main(): Promise<number> {
     works,
     active,
     history,
+    degrees,
     sources,
     titles,
     reciter: reciter ?? undefined,
@@ -2145,6 +2173,13 @@ async function main(): Promise<number> {
   );
   console.log(
     `two-kinds rule ${flags.twoKindsBand ? "ON" : "off (ORCID_TWO_KINDS_BAND)"}: ${rows.filter((r) => r.evidenceDetail.unitMatch).length} rows naming our department or division; band moves it makes: ${JSON.stringify(twoKindsShift(rows, flags))}`,
+  );
+  const lifted = rows.filter((r) => {
+    const without = { ...r, evidenceDetail: { ...r.evidenceDetail, degrees: undefined } };
+    return rowBand(r, flags) !== rowBand(without, flags);
+  });
+  console.log(
+    `degree rule: ${rows.filter((r) => r.evidenceDetail.degrees?.match).length} rows with our school, level and year, ${rows.filter((r) => r.evidenceDetail.degrees?.conflict).length} with a doctorate that is not ours; ${lifted.length} raised to Strong`,
   );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 
