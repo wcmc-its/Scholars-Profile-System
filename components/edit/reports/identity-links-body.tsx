@@ -1,8 +1,9 @@
 /**
  * Report 22 — Cross-campus duplicates body. One block per suggested pair (a WCM
  * scholar and a Cornell Ithaca NetID), strongest evidence first. Plain GET
- * `AutoSubmitForm` rail: search and band. Loader: `lib/edit/identity-links-report.ts`.
- * Superusers only; view-only, no download.
+ * `AutoSubmitForm` rail: search, band, and open or marked pairs. Loader:
+ * `lib/edit/identity-links-report.ts`. Superusers only, no download. The one
+ * write is "Not the same person" and its Undo (`IdentityLinkDecide`).
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import {
@@ -13,12 +14,14 @@ import {
   ReportRail,
   ReportStats,
 } from "@/components/edit/reports/report-ui";
+import { IdentityLinkDecide } from "@/components/edit/reports/identity-links-decide";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { db } from "@/lib/db";
 import {
   IDENTITY_LINK_BANDS,
   IDENTITY_LINK_BAND_LABEL,
   IDENTITY_LINK_LIST_CAP,
+  IDENTITY_LINK_NOTE_MAX,
   identityLinkChips,
   loadIdentityLinkReport,
   parseIdentityLinkParams,
@@ -98,6 +101,27 @@ function PairBlock({ r }: { r: IdentityLinkRow }) {
         )}
       </p>
       <Evidence r={r} />
+      {r.dismissal && (
+        <p className="m-0 mt-1.5 text-[13px]" data-testid="identity-link-dismissal">
+          <span className="font-semibold">Not the same person</span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {r.dismissal.byName ?? "Name not found"}{" "}
+            <span className="font-mono">{r.dismissal.by}</span>, {day(r.dismissal.at)}
+          </span>
+          {r.dismissal.note && <span className="block">{r.dismissal.note}</span>}
+        </p>
+      )}
+      {/* A known pair is the directory's own record: nothing to decide here. */}
+      {(r.dismissal || r.band !== "known") && (
+        <IdentityLinkDecide
+          cwid={r.cwid}
+          netid={r.netid}
+          who={r.wcmName}
+          dismissed={r.dismissal !== null}
+          noteMax={IDENTITY_LINK_NOTE_MAX}
+        />
+      )}
     </section>
   );
 }
@@ -108,7 +132,7 @@ export async function renderIdentityLinksReport({
 }: SuperuserReportProps): Promise<ReportRender> {
   const p = parseIdentityLinkParams(searchParams);
   const r = await loadIdentityLinkReport(db.read, p);
-  const filtered = p.q !== "" || p.band !== "all";
+  const filtered = p.q !== "" || p.band !== "all" || p.dismissed;
   const chips = identityLinkChips(p, basePath);
   const bandSummary = p.band === "all" ? "All pairs" : IDENTITY_LINK_BAND_LABEL[p.band];
 
@@ -145,6 +169,25 @@ export async function renderIdentityLinksReport({
             ))}
           </div>
         </RailSection>
+        <RailSection label="Show" summary={p.dismissed ? "Not the same person" : "Open pairs"} defaultOpen>
+          <div className="flex flex-col gap-2">
+            {[
+              { value: "", label: "Open pairs", on: !p.dismissed },
+              { value: "dismissed", label: `Not the same person (${fmt(r.dismissed)})`, on: p.dismissed },
+            ].map((o) => (
+              <label key={o.label} className={RADIO}>
+                <input
+                  type="radio"
+                  name="show"
+                  value={o.value}
+                  defaultChecked={o.on}
+                  className={RADIO_INPUT}
+                />
+                {o.label}
+              </label>
+            ))}
+          </div>
+        </RailSection>
       </AutoSubmitForm>
     </ReportRail>
   );
@@ -172,7 +215,7 @@ export async function renderIdentityLinksReport({
           <div className="mt-5" data-testid="identity-link-list">
             {r.rows.length === 0 ? (
               <p className="text-muted-foreground m-0 text-[14px]">
-                {r.total === 0
+                {r.computedAt === null
                   ? "No pairs yet. The weekly job has not run."
                   : "No pairs match these filters."}
               </p>
@@ -191,7 +234,8 @@ export async function renderIdentityLinksReport({
             ORCID iD, or the Cornell record carries the scholar&apos;s WCM email. Possible pairs
             only share a name, and only names held by exactly one person on each campus are
             suggested, so check them before acting. A scholar or NetID in a known pair is not
-            suggested with anyone else. The Cornell side is the whole Ithaca roster, staff and
+            suggested with anyone else. A pair marked Not the same person stays off the list and out
+            of the counts unless stronger evidence turns up. The Cornell side is the whole Ithaca roster, staff and
             students included.
           </p>
         </ReportCard>

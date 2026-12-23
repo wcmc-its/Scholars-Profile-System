@@ -375,6 +375,13 @@ export type AuditAction =
    *  carries `{ orcid, flagged, note }`. Its Undo is an `orcid_librarian_undo`
    *  row with `unflagged`. ENUM extended in scripts/sql/audit-log.sql. */
   | "orcid_unit_admin_flag"
+  /** Report 22 (`POST /api/edit/identity-links`): a superuser marked a WCM CWID
+   *  and a Cornell NetID "Not the same person" (an `identity_link_dismissal`
+   *  row), or undid it. `targetEntityType='scholar'`, `targetEntityId` the cwid;
+   *  before/after carry `{ netid, band, note }`. ENUM extended in
+   *  scripts/sql/audit-log.sql. */
+  | "identity_link_dismiss"
+  | "identity_link_restore"
   /** A scholar / curator added or removed a scholar-entered postgraduate
    *  training row on /edit (`/api/edit/training`). `targetEntityType='training'`,
    *  `targetEntityId` the row `externalId`. ENUM extended in

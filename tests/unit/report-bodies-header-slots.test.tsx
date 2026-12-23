@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => {
     throw new Error("__NOT_FOUND__");
   },
@@ -71,6 +72,7 @@ beforeEach(() => {
   h.identityReport.mockResolvedValue({
     byBand: { known: 1, strong: 2, possible: 3 },
     total: 6,
+    dismissed: 4,
     matched: 0,
     computedAt: new Date("2026-11-29T17:00:00Z"),
     rows: [],
@@ -126,6 +128,7 @@ describe("report 22: cross-campus duplicates", () => {
     h.identityReport.mockResolvedValue({
       byBand: { known: 0, strong: 0, possible: 0 },
       total: 0,
+      dismissed: 0,
       matched: 0,
       computedAt: null,
       rows: [],
@@ -142,5 +145,51 @@ describe("report 22: cross-campus duplicates", () => {
       ["Search:zz", "/edit/reports/identity-links?band=strong"],
       ["Evidence:Strong: shared ORCID or email", "/edit/reports/identity-links?q=zz"],
     ]);
+  });
+
+  const PAIR = {
+    cwid: "zzz9002",
+    wcmName: "Pat Example",
+    wcmDepartment: null,
+    leftWcm: false,
+    netid: "pe99",
+    cornellName: "Pat Example",
+    cornellDepartment: null,
+    cornellTitle: null,
+    band: "possible",
+    signals: { name: true },
+    dismissal: null,
+  };
+  const withRows = (rows: unknown[]) =>
+    h.identityReport.mockResolvedValue({
+      byBand: { known: 1, strong: 2, possible: 3 },
+      total: 6,
+      dismissed: 4,
+      matched: rows.length,
+      computedAt: new Date("2026-11-29T17:00:00Z"),
+      rows,
+    });
+
+  it("the marked count sits on the filter that opens them, and that view has its own chip", async () => {
+    // In the rail, which the layout renders beside the card.
+    const view = render(<div>{(await identity()).main}</div>);
+    expect((view.getByRole("radio", { name: "Not the same person (4)" }) as HTMLInputElement).value).toBe("dismissed");
+    cleanup();
+    const chips = render(<div>{(await identity({ show: "dismissed" })).main}</div>).getByTestId("identity-link-chips");
+    expect(chips.textContent).toBe("Show:Not the same person");
+  });
+
+  it("an open pair can be marked; a known one cannot; a marked one says who, when and why, with Undo", async () => {
+    withRows([PAIR, { ...PAIR, cwid: "zzz9003", band: "known", signals: { ed: true } }]);
+    let view = render(<div>{(await identity()).main}</div>);
+    expect(view.getAllByRole("button", { name: /^Not the same person/ })).toHaveLength(1);
+    cleanup();
+    const dismissal = { by: "zzz9001", byName: "Sam Curator", at: new Date("2026-12-23T17:00:00Z"), note: "Different middle names" };
+    withRows([{ ...PAIR, dismissal }]);
+    view = render(<div>{(await identity({ show: "dismissed" })).main}</div>);
+    expect(view.getByTestId("identity-link-dismissal").textContent).toBe(
+      "Not the same person · Sam Curator zzz9001, Dec 23, 2026Different middle names",
+    );
+    expect(view.getByRole("button", { name: "Undo: Pat Example and pe99" })).toBeTruthy();
   });
 });

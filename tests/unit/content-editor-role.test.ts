@@ -246,6 +246,8 @@ const VERDICT: Record<string, "allow" | "deny"> = {
   "honor/sources/run": "deny",
   "honor/tier": "deny",
   "honor/verify": "deny",
+  // Report 22's "Not the same person": superusers only, like the report.
+  "identity-links": "deny",
   matcha: "deny",
   "matcha/brief": "deny",
   "matcha/contacts": "deny",
