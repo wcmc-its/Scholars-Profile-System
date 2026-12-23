@@ -23,6 +23,7 @@
 import { OPPORTUNITIES_INDEX, searchClient } from "@/lib/search";
 import { normalizeDescription } from "@/lib/api/matcha";
 import { extractMatchaConcepts } from "@/lib/api/matcha-extract";
+import { liveOpportunityFilters } from "@/lib/api/match-opportunities";
 import { matchQueryToTaxonomy } from "@/lib/api/search-taxonomy";
 import { mergeTermClusters, selectWithMethodFloor, type ClusterTerm } from "@/lib/api/matcha-axes";
 import { rrfFuse, type TermRanking } from "@/lib/api/matcha-spine";
@@ -114,8 +115,8 @@ function targetKindOf(
  * Retrieve up to `TERM_DEPTH` opportunityIds for one concept cluster, in OpenSearch rank order.
  * Admission is a UNION — a title/synopsis text hit OR a `meshDescriptorUi` descendant-tag hit —
  * mirroring the funding search's concept-OR-text query (`searchFunding`), so a grant tagged with the
- * cluster's descriptor is found even without a literal text hit. Returns the ranked ids AND their
- * hydration hits so the caller needs no second round-trip. Any `searchClient` throw propagates (the
+ * cluster's descriptor is found even without a literal text hit. Live grants only: closed and past
+ * ones stay in the index. Returns the ranked ids AND their hydration hits so the caller needs no second round-trip. Any `searchClient` throw propagates (the
  * route maps it to 500 — no partial results, matching the people spine's posture).
  */
 async function retrieveClusterGrants(
@@ -136,7 +137,9 @@ async function retrieveClusterGrants(
       size: TERM_DEPTH,
       track_total_hits: false,
       _source: HYDRATE_SOURCE,
-      query: { bool: { should, minimum_should_match: 1 } },
+      query: {
+        bool: { should, minimum_should_match: 1, filter: liveOpportunityFilters(new Date()) },
+      },
     } as object,
   });
   const hits =

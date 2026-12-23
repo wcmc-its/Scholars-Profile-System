@@ -316,8 +316,11 @@ export function stripSponsorPrefix(
  */
 export function deadlineLabel(dueDate: string | null, status: string | null, now: number): string {
   const formatted = formatDue(dueDate);
-  if (formatted) return dueUrgency(dueDate, now) === "past" ? `${formatted} (passed)` : formatted;
+  if (formatted && dueUrgency(dueDate, now) === "past") return `${formatted} (passed)`;
   const s = (status ?? "").toLowerCase();
+  // Before the date: a closed grant can still carry a future one.
+  if (s === "closed") return "Closed";
+  if (formatted) return formatted;
   if (s === "continuous") return "Rolling";
   if (s === "forecasted") return "Date TBD";
   return "—";
@@ -350,7 +353,7 @@ function DeadlineCell({ iso, status }: { iso: string | null; status: string | nu
       </span>
     );
   }
-  const urgency = dueUrgency(iso, Date.now());
+  const urgency = label === "Closed" ? "past" : dueUrgency(iso, Date.now());
   return (
     <span
       className={
@@ -385,10 +388,16 @@ export function ListSkeleton({ label, rows = 6 }: { label: string; rows?: number
 
 type BrowseStatus =
   | { kind: "loading" }
-  | { kind: "ok"; opportunities: OpportunityListItem[]; sources: SourceFreshness[] }
+  | {
+      kind: "ok";
+      opportunities: OpportunityListItem[];
+      /** Matches before the server's row limit; more than `opportunities` when it cut the list. */
+      total: number;
+      sources: SourceFreshness[];
+    }
   | { kind: "error"; message: string };
 
-type BrowseSort = "curated" | "deadline";
+type BrowseSort = "prestige" | "deadline";
 
 /** The rail's checkbox facet groups — `researchAreas` holds `researchArea.id`s, the other
  *  two hold the displayed strings themselves. */
@@ -397,8 +406,6 @@ type FacetGroupKey = "sponsors" | "mechanisms" | "researchAreas";
 /** Client-side browse filters (search box + Duke-style sidebar). */
 export type BrowseFilters = {
   q: string;
-  /** Hide opportunities whose due day is fully behind us (undated stay visible). */
-  openOnly: boolean;
   /** Screening spec §3.1 — hide awards no WCM faculty PI can hold. ON by default, relaxable. */
   facultyPiOnly: boolean;
   sponsors: ReadonlySet<string>;
@@ -409,7 +416,6 @@ export type BrowseFilters = {
 
 export const EMPTY_BROWSE_FILTERS: BrowseFilters = {
   q: "",
-  openOnly: false,
   facultyPiOnly: true,
   sponsors: new Set(),
   mechanisms: new Set(),
@@ -435,7 +441,6 @@ export function matchesBrowseFilters(
   ) {
     return false;
   }
-  if (f.openOnly && dueUrgency(o.dueDate, now) === "past") return false;
   // Fail open: only an explicit `false` (the server derived the §3.1 gate and it failed) hides a row.
   if (f.facultyPiOnly && o.facultyPiEligible === false) return false;
   if (skip !== "sponsors" && f.sponsors.size > 0 && !f.sponsors.has(o.sponsor ?? "")) return false;
@@ -498,7 +503,8 @@ export function BrowseList({
   header?: ReactNode;
 }) {
   const [includeGrantsGov, setIncludeGrantsGov] = useState(false);
-  const [sort, setSort] = useState<BrowseSort>("curated");
+  const [includeClosed, setIncludeClosed] = useState(false);
+  const [sort, setSort] = useState<BrowseSort>("prestige");
   const [filters, setFilters] = useState<BrowseFilters>(EMPTY_BROWSE_FILTERS);
   const [status, setStatus] = useState<BrowseStatus>({ kind: "loading" });
   // Matcha-admin Phase 1b. `showSuppressed` can only turn on where the toggle
@@ -513,7 +519,7 @@ export function BrowseList({
   const [adminError, setAdminError] = useState<string | null>(null);
   // Redesign 2026-08 (Browse Redesign.dc.html): cards replace the table, so a
   // real page needs a real page size. Client-side slice of the already-fetched
-  // set — no API change, `limit=500` above still fetches everything up front.
+  // set — no API change, the fetch below still gets everything up front.
   const [page, setPage] = useState(0);
   // id → label, merged across loads (never rebuilt from scratch): a reload empties the loaded
   // rows while the active-filter chips still render, and a checked area can drop out of the
@@ -524,25 +530,25 @@ export function BrowseList({
   useEffect(() => {
     let active = true;
     setStatus({ kind: "loading" });
-    // The API's default limit of 200 was silently hiding a third of the default corpus (staging
-    // 2026-07-24: 304 research, non-honorific, non-grants.gov rows). 500 is the route's MAX_LIMIT
-    // and covers it with headroom.
-    // ponytail: `includeGrantsGov=1` still overflows (934 rows) — that view is opt-in and
-    // duplicates a public site, so it stays truncated. Page it if anyone actually browses it.
-    const qs = new URLSearchParams({ limit: "500" });
+    // 2000 is the route's MAX_LIMIT. On 2026-12-22 the default view was 375 grants, and about
+    // 1,150 with Grants.gov. Past the limit the list says it was cut.
+    const qs = new URLSearchParams({ limit: "2000" });
     if (includeGrantsGov) qs.set("includeGrantsGov", "1");
+    if (includeClosed) qs.set("includeClosed", "1");
     if (admin && showSuppressed) qs.set("includeSuppressed", "1");
     fetch(`/api/opportunities?${qs}`, { cache: "no-store", credentials: "same-origin" })
       .then(async (r) => {
         if (r.ok) {
           const data = (await r.json()) as {
             opportunities?: OpportunityListItem[];
+            total?: number;
             sources?: SourceFreshness[];
           };
           if (active) {
             setStatus({
               kind: "ok",
               opportunities: data.opportunities ?? [],
+              total: data.total ?? 0,
               sources: data.sources ?? [],
             });
           }
@@ -564,7 +570,7 @@ export function BrowseList({
     return () => {
       active = false;
     };
-  }, [includeGrantsGov, admin, showSuppressed, reloadKey]);
+  }, [includeGrantsGov, includeClosed, admin, showSuppressed, reloadKey]);
 
   /**
    * The confirmed suppress/restore — PATCH `/api/edit/opportunity-admin`, then
@@ -669,7 +675,7 @@ export function BrowseList({
             onChange={(e) => setSort(e.target.value as BrowseSort)}
             className="border-border h-9 rounded-md border bg-background px-2 text-sm focus:border-[var(--color-accent-slate)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-slate)]"
           >
-            <option value="curated">Curated first</option>
+            <option value="prestige">Prestige</option>
             <option value="deadline">Deadline (soonest)</option>
           </select>
         </label>
@@ -717,6 +723,12 @@ export function BrowseList({
             </div>
           ) : (
             <>
+              {status.total > all.length ? (
+                <p className="text-muted-foreground mb-1 text-xs" data-testid="browse-cut-note">
+                  Only the first {all.length.toLocaleString()} of {status.total.toLocaleString()}{" "}
+                  grants are listed here. Search and filters cover those only.
+                </p>
+              ) : null}
               <p className="text-muted-foreground mb-2 text-xs">
                 {shown.length} opportunit{shown.length === 1 ? "y" : "ies"}
                 {/* The relax control lives ON the counterfactual rather than in the rail: the
@@ -811,6 +823,8 @@ export function BrowseList({
           researchAreaLabel={researchAreaLabel}
           includeGrantsGov={includeGrantsGov}
           setIncludeGrantsGov={setIncludeGrantsGov}
+          includeClosed={includeClosed}
+          setIncludeClosed={setIncludeClosed}
         />
       </div>
 
@@ -936,7 +950,7 @@ function withoutFacet(f: BrowseFilters, group: FacetGroupKey, value: string): Br
  * short list is short is visible without opening the rail.
  *
  * The render test here and `FilterRail`'s `active` test are the SAME condition
- * (`openOnly || sponsors.size || mechanisms.size || researchAreas.size`).
+ * (`sponsors.size || mechanisms.size || researchAreas.size`).
  * The faculty-PI gate is deliberately
  * un-chipped in both of its states and counts toward neither: it is ON by default, so
  * chipping it would put a chip on every resting render, and relaxed it does not narrow
@@ -964,13 +978,6 @@ function ActiveFilterChips({
   researchAreaLabel: (id: string) => string;
 }) {
   const chips: Array<{ key: string; label: string; clear: () => void }> = [];
-  if (filters.openOnly) {
-    chips.push({
-      key: "availability",
-      label: "Availability: Only open",
-      clear: () => setFilters((f) => ({ ...f, openOnly: false })),
-    });
-  }
   for (const group of ["sponsors", "mechanisms", "researchAreas"] as const) {
     for (const value of [...filters[group]]) {
       chips.push({
@@ -1024,8 +1031,8 @@ function ActiveFilterChips({
   );
 }
 
-// Duke-style right-rail filters: availability, then checkbox facet groups with
-// counts. All client-side over the fetched corpus.
+// Duke-style right-rail filters: checkbox facet groups with counts, client-side over the
+// fetched corpus, then two Sources boxes that refetch.
 //
 // 🔴 The deadline-range inputs that used to sit here were DELETED (#1920): `dueDate` is null on
 // 99.0% of the corpus, and the range test rejects an undated row, so setting either bound
@@ -1033,7 +1040,7 @@ function ActiveFilterChips({
 // exist is worse than no filter. Restore it when typed deadline extraction lands, not before.
 //
 // `Browse Redesign.dc.html` draws Availability / Sponsor / Research area / Eligibility; the rail
-// below is Availability / Sponsor / Research area / Mechanism / Sources. Research area landed
+// below is Sponsor / Research area / Mechanism / Sources. Research area landed
 // with the browse data-wiring (2026-08): the route now resolves `primaryTopicId` to a
 // `researchArea` on every row, and the facet keys on its id. The artboard's ELIGIBILITY group
 // stays declined on DATA, not taste:
@@ -1054,6 +1061,8 @@ function FilterRail({
   researchAreaLabel,
   includeGrantsGov,
   setIncludeGrantsGov,
+  includeClosed,
+  setIncludeClosed,
 }: {
   filters: BrowseFilters;
   setFilters: React.Dispatch<React.SetStateAction<BrowseFilters>>;
@@ -1064,10 +1073,11 @@ function FilterRail({
   researchAreaLabel: (id: string) => string;
   includeGrantsGov: boolean;
   setIncludeGrantsGov: (v: boolean) => void;
+  includeClosed: boolean;
+  setIncludeClosed: (v: boolean) => void;
 }) {
   // EXACTLY the chip row's render test, not a superset — see `ActiveFilterChips`.
   const active =
-    filters.openOnly ||
     filters.sponsors.size > 0 ||
     filters.mechanisms.size > 0 ||
     filters.researchAreas.size > 0;
@@ -1115,27 +1125,6 @@ function FilterRail({
         ) : null}
       </div>
 
-      <fieldset className="space-y-1.5">
-        <legend className="mb-1.5 text-sm font-medium">Availability</legend>
-        {(
-          [
-            [false, "Open and past"],
-            [true, "Only open"],
-          ] as const
-        ).map(([value, label]) => (
-          <label key={label} className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="availability"
-              checked={filters.openOnly === value}
-              onChange={() => setFilters((f) => ({ ...f, openOnly: value }))}
-              className="size-4 accent-[var(--color-accent-slate)]"
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-
       <FacetGroup
         title="Sponsor"
         options={sponsorOptions}
@@ -1156,7 +1145,7 @@ function FilterRail({
         onToggle={(v) => toggleIn("mechanisms", v)}
       />
 
-      <fieldset>
+      <fieldset className="space-y-1.5">
         <legend className="mb-1.5 text-sm font-medium">Sources</legend>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -1165,8 +1154,19 @@ function FilterRail({
             onChange={(e) => setIncludeGrantsGov(e.target.checked)}
             className="size-4 accent-[var(--color-accent-slate)]"
           />
-          <span title="Off by default — the curated WCM awards are the focus; Grants.gov NOFOs are public and far more numerous.">
+          <span title="Off by default: Grants.gov notices are public and far more numerous.">
             Include Grants.gov
+          </span>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={includeClosed}
+            onChange={(e) => setIncludeClosed(e.target.checked)}
+            className="size-4 accent-[var(--color-accent-slate)]"
+          />
+          <span title="Closed grants, and grants whose deadline has passed.">
+            Include closed and past
           </span>
         </label>
       </fieldset>

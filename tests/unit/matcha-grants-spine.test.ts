@@ -63,7 +63,10 @@ type SearchClause = {
   multi_match?: { query: string };
   terms?: { meshDescriptorUi: string[]; boost?: number };
 };
-type SearchReq = { index: string; body: { query: { bool: { should: SearchClause[] } } } };
+type SearchReq = {
+  index: string;
+  body: { query: { bool: { should: SearchClause[]; filter: unknown[] } } };
+};
 function textQueryOf(req: SearchReq): string {
   return req.body.query.bool.should[0].multi_match!.query;
 }
@@ -138,6 +141,12 @@ describe("rankGrantsForDescriptionSpine", () => {
     const dia = reqs.find((r) => textQueryOf(r) === "diabetes")!;
     const method = reqs.find((r) => textQueryOf(r) === "novelunresolved")!;
     expect(dia.index).toBe("scholars-opportunities");
+    // Closed and past grants stay in the index, so every cluster query has to exclude them.
+    for (const r of reqs) {
+      expect(r.body.query.bool.filter).toContainEqual({
+        terms: { status: ["open", "posted", "forecasted", "continuous"] },
+      });
+    }
     // Resolved concept → a MeSH-descendant terms clause is present, carrying its descendant UIs.
     const diaTerms = dia.body.query.bool.should.find((s) => s.terms);
     expect(diaTerms?.terms?.meshDescriptorUi).toEqual(["U1", "U2"]);
