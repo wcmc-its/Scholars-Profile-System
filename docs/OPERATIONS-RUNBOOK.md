@@ -4,7 +4,7 @@ Scholars Profile System · Weill Cornell Medicine · scholars.weill.cornell.edu
 
 | | | | |
 |---|---|---|---|
-| **Last updated** | **2026-11-11** | **Version** | 2.3 |
+| **Last updated** | **2026-12-23** | **Version** | 2.4 |
 | **Owner** | Paul Albert, SPS service owner (paa2013@med.cornell.edu) | **Next review** | 2027-02-09 (quarterly) |
 | **Audience** | Anyone responding to an SPS issue: ITS Operations, on-call staff, SPS engineers | **Checked against** | Repo commit `bca752e` (2026-11-09): `cdk/lib/*`, `docs/SLOs.md`, `docs/oncall.md`, `docs/cloudfront-cache-spec.md` |
 
@@ -1004,7 +1004,7 @@ From [`cdk/lib/observability-stack.ts`](../cdk/lib/observability-stack.ts) as of
 | Honors; funding digest | `sps-honors-status`; `sps-funding-digest-status` | none | none |
 | Opportunity freshness | `sps-etl-opportunity-freshness` | none | none |
 
-Also on `etl-failures-<env>`: individual step failures (each step's error handler publishes), failed AWS Backup or cross-region copy jobs (rule `sps-aws-backup-failure-<env>`) and, in prod, new fixable critical or high image vulnerabilities (rule `sps-image-vulnerability-prod`, step `ImageVulnerability`; see [Patching](#patching)). Failures in the critical steps Ed, Dynamodb, SearchIndexNightly, IntegrityNightly, SearchIndexWeekly and IntegrityWeekly go to `etl-page-<env>` instead and arrive as **P1**.
+Also on `etl-failures-<env>`: individual step failures (each step's error handler publishes), failed AWS Backup or cross-region copy jobs (rule `sps-aws-backup-failure-<env>`) and, in prod, new fixable critical image vulnerabilities (rule `sps-image-vulnerability-prod`, step `ImageVulnerability`; see [Patching](#patching)). Failures in the critical steps Ed, Dynamodb, SearchIndexNightly, IntegrityNightly, SearchIndexWeekly and IntegrityWeekly go to `etl-page-<env>` instead and arrive as **P1**.
 
 ### How alerts reach people
 
@@ -1240,7 +1240,7 @@ Permissions fail closed: a directory outage blocks all editing but never affects
 
 **Scanning.** Amazon Inspector scans every image pushed to the `scholars-*` ECR repositories, then keeps rescanning images in use as new CVEs are published (window: 30 days since last use). Findings are in the Inspector console under **Findings → By container image**. CodeQL scans the code on every PR, and Checkov scans the synthesized CloudFormation and the `Dockerfile` weekly. Inspector and the ECR registry scanning rule were turned on by CLI on 2026-11-10 and are not managed by CDK.
 
-**Alerts.** A new critical or high finding with a fix available, in the image prod is running (`scholars-app-prod` or `scholars-etl-prod`), arrives in Teams as a P2 card through EventBridge rule `sps-image-vulnerability-prod` and topic `etl-failures-prod`. Staging is not alerted: every staging merge pushes a new image and would repeat every known finding. An Inspector suppression rule does not stop the alert: each new image digest re-reports its findings as active before the suppression applies. To accept a finding, add a suppression rule (for the Inspector view) and also exclude it in the rule pattern in `cdk/lib/etl-stack.ts` (for the alert). Each must say why and until when.
+**Alerts.** A new critical finding with a fix available, in a prod image (`scholars-app-prod` or `scholars-etl-prod`), arrives in Teams as a P2 card through EventBridge rule `sps-image-vulnerability-prod` and topic `etl-failures-prod`. High findings do not alert: each one repeats for every image digest, which flooded the Teams flow in December 2026, so they are handled in the weekly review below. Staging is not alerted: every staging merge pushes a new image and would repeat every known finding. An Inspector suppression rule does not stop the alert: each new image digest re-reports its findings as active before the suppression applies. To accept a finding, add a suppression rule (for the Inspector view) and also exclude it in the rule pattern in `cdk/lib/etl-stack.ts` (for the alert). Each must say why and until when.
 
 **Automatic merges.** `.github/workflows/dependabot-automerge.yml` queues auto-merge on Dependabot's security PRs, base-image digest PRs and patch-only PRs. GitHub merges them only after the required checks (`build`, `cdk`, `dependency-review`) pass. These merges don't start a staging deploy (GitHub doesn't trigger workflows from its own token), so the patch reaches staging with the next merge or a manual dispatch, and prod with the next prod deploy.
 
@@ -1258,7 +1258,7 @@ A fix ships like any change: merge to master, check staging, then dispatch a pro
 **Weekly review** (Mondays, after Dependabot's run):
 
 1. Check that last week's automatic merges landed, then merge or close the Dependabot PRs still open (minor and major updates). If an automatic merge is stuck on a red check, fix it or close the PR.
-2. Check Inspector for critical or high findings on the image prod is running, including any that arrived in Teams. Review the suppression rules: remove any that are past their date.
+2. Check Inspector for critical or high findings on the image prod is running, including any that arrived in Teams. High findings don't alert, so this review is where they are caught. Review the suppression rules: remove any that are past their date.
 3. Check for pending Aurora maintenance and opt it in:
 
 ```bash
@@ -1412,6 +1412,7 @@ Master index: [DOCUMENTATION-REGISTRY.md](./DOCUMENTATION-REGISTRY.md), organize
 
 | Version | Date | Changes |
 |---|---|---|
+| 2.4 | 2026-12-23 | Patching: only critical image findings in prod alert to Teams; high findings are handled in the weekly patch review. |
 | 2.3 | 2026-11-11 | Added a note that the Word copy must be updated whenever the Markdown changes, and brought the Word copy up to date with 2.1 and 2.2. |
 | 2.2 | 2026-11-10 | Patching: Dependabot security, digest and patch-only PRs merge automatically; new fixable critical or high image findings in prod alert to Teams. |
 | 2.1 | 2026-11-10 | Added Patching (who patches each layer, Inspector image scanning, severity targets, weekly review) and the weekly patch review to Recurring tasks. |
