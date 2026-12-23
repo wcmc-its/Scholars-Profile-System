@@ -9613,7 +9613,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
     },
     "InspectorImageFindingRule31A50FE2": {
       "Properties": {
-        "Description": "SPS prod: Inspector found a fixable CRITICAL or HIGH vulnerability in a running image",
+        "Description": "SPS prod: Inspector found a fixable CRITICAL vulnerability in a prod image",
         "EventPattern": {
           "detail": {
             "fixAvailable": [
@@ -9631,7 +9631,6 @@ exports[`EtlStack prod matches the snapshot 1`] = `
             },
             "severity": [
               "CRITICAL",
-              "HIGH",
             ],
             "status": [
               "ACTIVE",

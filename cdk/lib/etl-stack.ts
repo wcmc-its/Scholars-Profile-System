@@ -1791,20 +1791,26 @@ export class EtlStack extends Stack {
     // a day. Prod pushes only on a prod deploy. Only ACTIVE findings with a fix
     // available are actionable.
     //
+    // CRITICAL only. This fires once per CVE per image digest, so with HIGH
+    // included one prod deploy posted ~27 cards and a newly published CVE
+    // re-fired for every retained image (2,764 cards in 7 days, 2026-12),
+    // sharing the Teams flow with real alerts. HIGH findings have a 30-day
+    // target and are covered by the Monday patch review.
+    //
     // Inspector suppression rules do NOT stop these events: each new image
     // digest creates fresh findings that are emitted as ACTIVE before the
     // suppression applies. To accept a finding, exclude it in this pattern.
     // (#3378 excluded the npm CLI path until #3340 removed npm from the app
-    // image; the etl image keeps npm, so its CRITICAL/HIGH findings alert.)
+    // image; the etl image keeps npm, so its CRITICAL findings alert.)
     if (env === "prod") {
       new events.Rule(this, "InspectorImageFindingRule", {
         ruleName: `sps-image-vulnerability-${env}`,
-        description: `SPS ${env}: Inspector found a fixable CRITICAL or HIGH vulnerability in a running image`,
+        description: `SPS ${env}: Inspector found a fixable CRITICAL vulnerability in a prod image`,
         eventPattern: {
           source: ["aws.inspector2"],
           detailType: ["Inspector2 Finding"],
           detail: {
-            severity: ["CRITICAL", "HIGH"],
+            severity: ["CRITICAL"],
             status: ["ACTIVE"],
             fixAvailable: ["YES"],
             resources: {

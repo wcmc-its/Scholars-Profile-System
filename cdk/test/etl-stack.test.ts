@@ -439,7 +439,7 @@ describe("EtlStack", () => {
         expect(policies).toContain("cloudwatch.amazonaws.com");
       });
 
-      it("alerts etl-failures-prod on a fixable CRITICAL/HIGH Inspector finding in the prod app or ETL image", () => {
+      it("alerts etl-failures-prod on a fixable CRITICAL (not HIGH) Inspector finding in the prod app or ETL image", () => {
         const rules = template.findResources("AWS::Events::Rule", {
           Properties: { Name: "sps-image-vulnerability-prod" },
         });
@@ -447,7 +447,7 @@ describe("EtlStack", () => {
         expect(rule).toBeDefined();
         const pattern = JSON.stringify(rule?.Properties?.EventPattern);
         expect(pattern).toContain("aws.inspector2");
-        expect(pattern).toContain("CRITICAL");
+        expect(pattern).toContain('"severity":["CRITICAL"]');
         expect(pattern).toContain('"fixAvailable":["YES"]');
         expect(pattern).toContain("scholars-app-prod");
         expect(pattern).toContain("scholars-etl-prod");
