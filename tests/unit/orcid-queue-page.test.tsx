@@ -2917,8 +2917,10 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
       (cwid) => cwid !== "dd0004",
     );
     fireEvent.click(screen.getByTestId("orcid-queue-mode-bulk"));
-    expect((await screen.findByTestId("orcid-bulk-count")).textContent).toBe(
-      "2 of 3 Strong scholars match",
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-bulk-count").textContent).toBe(
+        "2 of 3 Strong scholars match",
+      ),
     );
     // A WCM-only view: no Email verified in the heading, no verified-email box.
     expect(screen.getByTestId("orcid-bulk-heading").textContent).toBe(
@@ -3023,8 +3025,10 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     ]);
     mountWith([c], undefined, undefined, () => false);
     fireEvent.click(screen.getByTestId("orcid-queue-mode-bulk"));
-    expect((await screen.findByTestId("orcid-bulk-count")).textContent).toBe(
-      "0 of 1 Strong scholar matches",
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-bulk-count").textContent).toBe(
+        "0 of 1 Strong scholar matches",
+      ),
     );
     const why = (await screen.findByTestId("orcid-bulk-why")) as HTMLDetailsElement;
     expect(why.open).toBe(true);
@@ -3054,8 +3058,10 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
       all.map((x) => x.summary),
     );
     fireEvent.click(screen.getByTestId("orcid-queue-mode-bulk"));
-    expect((await screen.findByTestId("orcid-bulk-count")).textContent).toBe(
-      "3 of 6 Strong scholars match",
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-bulk-count").textContent).toBe(
+        "3 of 6 Strong scholars match",
+      ),
     );
     const row = (cwid: string) => screen.getByTestId(`orcid-bulk-row-${cwid}`).textContent;
     expect(row("re0001")).toContain("7 of 7ORCID record0");
@@ -3169,6 +3175,11 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
       const boxes = await screen.findAllByRole("checkbox");
       const out = boxes.map((b) => b.textContent);
       fireEvent.click(screen.getByTestId("orcid-queue-filter-conf"));
+      // A closing popover hands focus back on a zero timeout. Left pending, it closes
+      // the next popover opened, and the click there lands on a detached option.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       return out;
     };
     // Unassigned (the default): the email-confirmed scholar is not counted.
@@ -3196,8 +3207,11 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
       cards.map((c) => ({ ...summaryOf(c), campus: "ithaca" as const })),
     );
     fireEvent.click(screen.getByTestId("orcid-queue-mode-bulk"));
-    expect((await screen.findByTestId("orcid-bulk-count")).textContent).toBe(
-      "102 of 102 Strong or Email verified scholars match",
+    // The count reads 0 until the server's dry run answers.
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-bulk-count").textContent).toBe(
+        "102 of 102 Strong or Email verified scholars match",
+      ),
     );
     expect(screen.getByTestId("orcid-bulk-ithaca-cap").textContent).toContain(
       "2 more after this one",
