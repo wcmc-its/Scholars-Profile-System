@@ -68,6 +68,12 @@ function PersonLine({
         <span className="text-muted-foreground block text-[12.5px]">
           {p.sub ? `${p.sub} · ` : null}
           <span className={MONO}>{p.cwid}</span>
+          {p.netid ? (
+            <>
+              {" "}
+              · NetID <span className={MONO}>{p.netid}</span>
+            </>
+          ) : null}
         </span>
         <span className="block text-[13px]" data-testid="orcid-lookup-status">
           {p.status}

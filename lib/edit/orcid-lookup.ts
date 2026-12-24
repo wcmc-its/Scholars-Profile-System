@@ -69,6 +69,8 @@ export type OrcidLookupDest = "review" | "onfile" | "nis" | "none" | null;
 
 export type OrcidLookupPerson = {
   cwid: string;
+  /** The person's linked Cornell NetID, when they have one: one line for both records. */
+  netid?: string;
   /** The fully resolved name; null when no table names them (never the CWID). */
   name: string | null;
   /** Department, or the kind of person (PhD alum, program, year). */

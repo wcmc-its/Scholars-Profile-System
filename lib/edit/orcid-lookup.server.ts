@@ -20,6 +20,7 @@
  */
 import { buildScholarNameClauses } from "@/lib/api/scholar-name-search";
 
+import { linkedNetids } from "./linked-records";
 import { ORCID_RECHECK_METHODS } from "./orcid-confirmed";
 import {
   ORCID_LOOKUP_CAP,
@@ -118,7 +119,7 @@ async function lookupPeople(
   text: string,
   opts: OrcidLookupOpts,
 ): Promise<OrcidLookupPeople> {
-  const [matched, nisList] = await Promise.all([
+  const [matched, nisList, links] = await Promise.all([
     // Ids only: the columns have no index, so this is a scan; the shown 25 are
     // hydrated below.
     client.scholar.findMany({
@@ -127,14 +128,25 @@ async function lookupPeople(
       orderBy: [{ preferredName: "asc" }, { cwid: "asc" }],
     }),
     opts.nis ? loadOrcidNotInScholars(client, { light: true }) : null,
+    linkedNetids(client),
   ]);
   // Scope first, then count, then cap: the total is the viewer's own.
-  const reach = await scopedCwids(
-    client,
-    scope,
-    matched.map((s) => s.cwid),
-  );
-  const mine = matched.map((s) => s.cwid).filter((c) => !reach || reach.has(c));
+  const ids = matched.map((s) => s.cwid);
+  const reach = await scopedCwids(client, scope, [
+    ...new Set([...ids, ...ids.flatMap((c) => links.get(c) ?? [])]),
+  ]);
+  const reached = (c: string) => !reach || reach.has(c);
+  // A NetID is answered with the person's CWID, where their iD is kept. A viewer who
+  // does not reach the CWID sees the Cornell record, and that it is kept elsewhere.
+  const mine = [
+    ...new Set(
+      ids.map((c) => {
+        const cwid = links.get(c);
+        return cwid && reached(cwid) ? cwid : c;
+      }),
+    ),
+  ].filter(reached);
+  const netidOf = new Map([...links].map(([netid, cwid]) => [cwid, netid]));
   const shown = mine.slice(0, ORCID_LOOKUP_CAP);
 
   const [scholars, st, dismissals] =
@@ -156,8 +168,9 @@ async function lookupPeople(
     const ruledOut = dismissals.filter((d) => d.cwid === cwid).length;
     const nameOnly =
       open.length > 0 && open.every((p) => isNameOnly(st!.sources.get(pairKey(cwid, p.orcid)) ?? []));
-    const [status, dest]: [string, OrcidLookupDest] =
-      open.length > 0
+    const [status, dest]: [string, OrcidLookupDest] = links.has(cwid)
+      ? ["Reviewed under this person's WCM record", null]
+      : open.length > 0
         ? [
             s.orcid
               ? `iD on file · ${plural(open.length, "competing iD")} to review`
@@ -171,7 +184,17 @@ async function lookupPeople(
           : ruledOut > 0
             ? [`No iD on file · ${plural(ruledOut, "iD")} ruled out`, "review"]
             : ["No iD on file · not in the queue", "none"];
-    return [{ cwid, name: publishedName(s, cwid), sub: s.primaryDepartment, status, dest }];
+    const netid = netidOf.get(cwid);
+    return [
+      {
+        cwid,
+        ...(netid ? { netid } : {}),
+        name: publishedName(s, cwid),
+        sub: s.primaryDepartment,
+        status,
+        dest,
+      },
+    ];
   });
 
   const tokens = text.toLowerCase().split(/\s+/).filter(Boolean);

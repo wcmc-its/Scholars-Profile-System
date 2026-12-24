@@ -25,6 +25,7 @@ import {
   ORCID_QUEUE_ALL,
   OrcidQueueRefused,
 } from "@/lib/edit/orcid-queue.server";
+import { carryOrcidsFromRetired } from "@/etl/ithaca-roster/carry-orcid";
 import { ownEmailVerified } from "@/etl/orcid-evidence/index";
 
 const ID = "0000-0002-1825-0097";
@@ -37,8 +38,12 @@ function matches(row: Row, where: Row = {}): boolean {
     if (k === "OR") return (v as Row[]).some((w) => matches(row, w));
     const have = row[k] ?? null;
     if (v === null || typeof v !== "object") return have === v;
-    const op = v as { in?: unknown[]; not?: unknown };
-    return (!op.in || op.in.includes(have)) && (!("not" in op) || have !== op.not);
+    const op = v as { in?: unknown[]; notIn?: unknown[]; not?: unknown };
+    return (
+      (!op.in || op.in.includes(have)) &&
+      (!op.notIn || !op.notIn.includes(have)) &&
+      (!("not" in op) || have !== op.not)
+    );
   });
 }
 const table = (rows: Row[]) => ({
@@ -59,7 +64,15 @@ const table = (rows: Row[]) => ({
     for (const r of hit) Object.assign(r, a.data);
     return { count: hit.length };
   }),
-  deleteMany: vi.fn(async () => ({ count: 0 })),
+  deleteMany: vi.fn(async (a: { where: Row }) => {
+    const gone = rows.filter((r) => matches(r, a.where));
+    for (const r of gone) rows.splice(rows.indexOf(r), 1);
+    return { count: gone.length };
+  }),
+  createMany: vi.fn(async (a: { data: Row[] }) => {
+    rows.push(...a.data);
+    return { count: a.data.length };
+  }),
   upsert: vi.fn(),
 });
 
@@ -96,6 +109,7 @@ function store(o: {
   evidence?: Row[];
   candidates?: Row[];
   dismissals?: Row[];
+  people?: Row[];
 }) {
   const t = {
     scholar: table(o.scholars),
@@ -103,9 +117,10 @@ function store(o: {
     orcidCandidateEvidence: table(o.evidence ?? []),
     orcidCandidate: table(o.candidates ?? []),
     orcidDismissal: table(o.dismissals ?? []),
-    personOrcid: table([]),
+    personOrcid: table(o.people ?? []),
   };
-  return { t, client: t as never };
+  const client = { ...t, $transaction: (fn: (tx: unknown) => unknown) => fn(t) };
+  return { t, client: client as never };
 }
 const known = (cwid: string, netid: string): Row => ({ cwid, netid, band: "known" });
 const code = (p: Promise<unknown>) =>
@@ -291,5 +306,100 @@ describe("the evidence run", () => {
     expect(ownEmailVerified(r("jd@med.cornell.edu"), { email: "JD@med.cornell.edu" })).toBe(true);
     expect(ownEmailVerified(r("ab1@cornell.edu"), { email: "jd@med.cornell.edu" })).toBe(false);
     expect(ownEmailVerified(r(null), { email: null })).toBe(false);
+  });
+});
+
+describe("a retired CWID's ORCID decisions go to the NetID", () => {
+  const CONFIRMED = new Date("2026-11-01T00:00:00Z");
+  const RETIRED = new Date("2027-01-05T00:00:00Z");
+  const retired = (over: Row = {}) =>
+    wcm("abc2001", {
+      netid: "ab1",
+      deletedAt: RETIRED,
+      orcid: ID,
+      orcidConfirmMethod: "librarian",
+      orcidConfirmedAt: CONFIRMED,
+      orcidConfirmedBy: "lib0001",
+      ...over,
+    });
+  const no = (cwid: string, orcid: string, dismissedAt = CONFIRMED, over: Row = {}): Row => ({
+    cwid,
+    orcid,
+    dismissedAt,
+    dismissedBy: "lib0001",
+    reason: "not_this_person",
+    keptOrcid: null,
+    otherCwid: null,
+    ...over,
+  });
+
+  it("copies the iD, how it was confirmed and the iDs ruled out, once, with an audit row", async () => {
+    const [from, to] = [retired(), ithaca("ab1")];
+    const dismissals = [no("abc2001", ID_B)];
+    const { client } = store({ scholars: [from, to], dismissals });
+    expect(await carryOrcidsFromRetired(client)).toEqual({ carried: ["ab1"], held: [], dismissals: 1 });
+    expect(to).toMatchObject({
+      orcid: ID,
+      orcidConfirmMethod: "librarian",
+      orcidConfirmedAt: CONFIRMED,
+      orcidConfirmedBy: "lib0001",
+    });
+    // The retired row keeps its copy: a CWID that comes back has lost nothing.
+    expect(from.orcid).toBe(ID);
+    expect(dismissals.map((d) => [d.cwid, d.orcid])).toEqual([
+      ["abc2001", ID_B],
+      ["ab1", ID_B],
+    ]);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({
+      actorCwid: "ETL",
+      targetEntityId: "ab1",
+      action: "orcid_set",
+      afterValues: { orcid: ID, carried_from_cwid: "abc2001" },
+    });
+    expect(await carryOrcidsFromRetired(client)).toEqual({ carried: [], held: [], dismissals: 0 });
+  });
+
+  it("also when ED has already made the NetID row its own", async () => {
+    const to = wcm("ab1");
+    const { client } = store({ scholars: [retired(), to] });
+    expect((await carryOrcidsFromRetired(client)).carried).toEqual(["ab1"]);
+    expect(to.orcid).toBe(ID);
+  });
+
+  it("clears the ruled-out mark a Move to the CWID left on the NetID, but not a later one", async () => {
+    const left = [no("ab1", ID, CONFIRMED, { reason: "removed" })];
+    const a = store({ scholars: [retired(), ithaca("ab1")], dismissals: left });
+    expect((await carryOrcidsFromRetired(a.client)).carried).toEqual(["ab1"]);
+    expect(left).toEqual([]);
+
+    // Removed from the NetID after the carry: it must not come back the next night.
+    const later = [no("ab1", ID, new Date("2027-02-01T00:00:00Z"), { reason: "removed" })];
+    const b = store({
+      scholars: [retired({ deletedAt: new Date("2027-02-02T00:00:00Z") }), ithaca("ab1")],
+      dismissals: later,
+    });
+    expect((await carryOrcidsFromRetired(b.client)).carried).toEqual([]);
+    expect(later).toHaveLength(1);
+  });
+
+  it.each([
+    ["the CWID is still active", [retired({ deletedAt: null }), ithaca("ab1")]],
+    ["the CWID is hidden but still in ED", [retired({ deletedAt: null, status: "suppressed" }), ithaca("ab1")]],
+    ["nobody confirmed the iD", [retired({ orcidConfirmMethod: null }), ithaca("ab1")]],
+    ["the NetID row is gone too", [retired(), ithaca("ab1", { deletedAt: RETIRED })]],
+    ["the NetID row has an iD", [retired(), ithaca("ab1", { orcid: ID_B })]],
+    ["two CWIDs claim the NetID", [retired(), wcm("abc2002", { netid: "ab1", deletedAt: RETIRED }), ithaca("ab1")]],
+  ])("nothing when %s", async (_name, scholars) => {
+    const { t, client } = store({ scholars });
+    expect((await carryOrcidsFromRetired(client)).carried).toEqual([]);
+    expect(t.scholar.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("not an iD another person has on file, in Scholars or not; it is reported", async () => {
+    const a = store({ scholars: [retired(), ithaca("ab1"), wcm("zzz9001", { orcid: ID })] });
+    expect(await carryOrcidsFromRetired(a.client)).toMatchObject({ carried: [], held: ["ab1"] });
+    const b = store({ scholars: [retired(), ithaca("ab1")], people: [{ cwid: "zzz9002", orcid: ID }] });
+    expect(await carryOrcidsFromRetired(b.client)).toMatchObject({ carried: [], held: ["ab1"] });
   });
 });
