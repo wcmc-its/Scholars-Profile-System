@@ -5,7 +5,7 @@
  * why. Nothing about staff leaves here. 🔴 The WCM limits do, so never serve this from a public
  * route. Server only (`db`); the client component imports the type alone.
  */
-import { decodeEntities, stripHtmlTags } from "@/components/search/highlight-snippet";
+import { decodeEntities } from "@/components/search/highlight-snippet";
 import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { db } from "@/lib/db";
 import { careerStagesOf } from "@/lib/funding/screening";
@@ -56,13 +56,15 @@ const WHO: ReadonlyArray<[string, ReadonlySet<string>]> = [
 // The AI verdict is wrong about broad health notices: it rejects NIOSH and FDA research grants,
 // and could reject any NIH parent grant, whose text names no topic. A health agency's grant is
 // never "outside medicine", whatever the verdict.
-const HEALTH_AGENCY = /health|disease control|food and drug|medicare|community living/i;
+const HEALTH_AGENCY =
+  /health|disease control|food and drug|medicare|community living|preparedness|veterans|usamraa/i;
 
 const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? null;
 
-// Twice: some titles arrive escaped two times ("&amp;ndash;").
+// Real tags only: "<45 years and >2 years" is text. Decoded twice: some titles arrive escaped
+// two times ("&amp;ndash;").
 const clean = (s: string): string =>
-  decodeEntities(decodeEntities(stripHtmlTags(s)))
+  decodeEntities(decodeEntities(s.replace(/<\/?[a-z][^>]*>/gi, "")))
     .replace(/&ndash;/g, "–")
     .replace(/&mdash;/g, "—")
     .replace(/&rsquo;/g, "’")

@@ -85,6 +85,9 @@ describe("loadFundingList", () => {
       "Centers for Disease Control and Prevention - ERA",
       "Food and Drug Administration",
       "Substance Abuse and Mental Health Services Adminis",
+      "Assistant Secretary for Preparedness and Response",
+      "Department of Veterans Affairs",
+      "Dept. of the Army -- USAMRAA",
     ]) {
       expect((await one({ ...fed, sponsor })).outsideMedicine).toBe(false);
     }
@@ -109,6 +112,13 @@ describe("loadFundingList", () => {
     });
     expect((await one({ ...fed, status: "forecasted" })).dueKind).toBeNull();
     expect((await one({ lastConfirmed: null })).confirmed).toBeNull();
+  });
+
+  it("strips tags but keeps less-than and greater-than signs in the text", async () => {
+    const eligibilityRaw = "<p>Must be <45 years old and have >2 years of <b>training</b></p>";
+    expect((await one({ eligibilityRaw })).eligibility).toBe(
+      "Must be <45 years old and have >2 years of training",
+    );
   });
 
   it("spells out a WCM limit given as a bare number", async () => {
