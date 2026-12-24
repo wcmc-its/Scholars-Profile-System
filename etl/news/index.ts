@@ -394,6 +394,17 @@ export async function upsertMentions(rows: MentionUpsert[]): Promise<{
 }
 
 /**
+ * Feed rows left on a previous NEWS_ORIGIN. Two kinds of row link elsewhere by
+ * design and are not legacy: Media highlights clips (outlet set), and stories a
+ * person added by hand (CURATOR, "Add a story"), which this ETL never re-creates.
+ */
+export const LEGACY_ORIGIN_WHERE = {
+  outlet: null,
+  source: { not: "CURATOR" },
+  NOT: { url: { startsWith: NEWS_ORIGIN + NEWS_PATH_PREFIX } },
+};
+
+/**
  * Refuse to run while rows survive from a PREVIOUS NEWS_ORIGIN (#2200).
  *
  * `url` is half the row identity (`@@unique([cwid, url])`), so changing the
@@ -420,10 +431,7 @@ export async function assertNoLegacyOriginRows(
   // db.write (the primary) deliberately: a lagging replica could report a
   // false all-clear and let the run proceed against un-migrated rows.
   countLegacy: () => Promise<number> = () =>
-    db.write.newsMention.count({
-      // Media highlights clips (outlet set) link off-site by design — not legacy.
-      where: { outlet: null, NOT: { url: { startsWith: NEWS_ORIGIN + NEWS_PATH_PREFIX } } },
-    }),
+    db.write.newsMention.count({ where: LEGACY_ORIGIN_WHERE }),
 ): Promise<void> {
   const legacy = await countLegacy();
   if (legacy === 0) return;
