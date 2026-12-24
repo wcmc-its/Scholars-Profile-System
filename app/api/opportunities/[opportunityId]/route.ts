@@ -40,6 +40,8 @@ export async function GET(
     wcmSponsorDeadline: undefined,
     wcmApplicationLimit: undefined,
     wcmSharedWithIthaca: undefined,
+    // An AI guess that is often wrong for health agencies; `lib/funding/list.ts` corrects for it.
+    isBiomedicalRelevant: undefined,
   };
 
   return NextResponse.json(json, {

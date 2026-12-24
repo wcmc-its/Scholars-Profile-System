@@ -206,12 +206,13 @@ describe("GET /api/opportunities/[opportunityId] (detail)", () => {
     findUnique.mockResolvedValue({
       opportunityId: "g:1", title: "T", awardCeiling: null, awardFloor: null, estimatedFunding: null, suppressedAt: null,
       wcmInternalDeadline: new Date("2027-01-13"), wcmSponsorDeadline: new Date("2027-03-01"),
-      wcmApplicationLimit: "1 application", wcmSharedWithIthaca: false,
+      wcmApplicationLimit: "1 application", wcmSharedWithIthaca: false, isBiomedicalRelevant: false,
     });
     const resp = await detailGET(req("/api/opportunities/g:1"), { params: p({ opportunityId: "g:1" }) });
     const body = await resp.json();
     expect(body.title).toBe("T");
     expect(Object.keys(body).filter((k) => k.startsWith("wcm"))).toEqual([]);
+    expect(body).not.toHaveProperty("isBiomedicalRelevant");
   });
 });
 

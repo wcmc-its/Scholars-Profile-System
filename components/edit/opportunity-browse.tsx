@@ -1178,7 +1178,8 @@ function FilterRail({
 // corpus ever makes "show all" unwieldy.
 const FACET_COLLAPSED = 8;
 
-function FacetGroup({
+/** Exported for the signed-in funding list (`funding-list.tsx`). */
+export function FacetGroup({
   title,
   options,
   selected,

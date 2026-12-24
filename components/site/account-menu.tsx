@@ -33,11 +33,11 @@ import { profilePath } from "@/lib/profile-url";
  * `Popover` opened by a context-styled trigger:
  *
  *   - With a scholar row (the common case): View my profile · Edit my profile ·
- *     Separator · console rows · Separator · Sign out.
+ *     Funding opportunities · Separator · console rows · Separator · Sign out.
  *   - In the console: the same, but the superuser roster row is replaced by a
  *     "Back to Scholars" link (→ `/`); the other destinations stay.
  *   - Without a scholar row (a staff superuser without their own scholar
- *     profile — D5.3): the console section + Sign out only.
+ *     profile — D5.3): Funding opportunities, the console section + Sign out.
  *
  * **Console entry points (role-aware-navigation-entry-points-spec.md).** The
  * `/api/auth/session` probe reports `consoleLinks` — the ordered `/edit` console
@@ -193,6 +193,8 @@ export function AccountMenu({
   const consoleRows = isConsole
     ? consoleLinks.filter((link) => link.id !== "manage-profiles")
     : consoleLinks;
+  // The funding list is for anyone signed in, with or without a profile.
+  const signedIn = scholar != null || probe?.authenticated === true;
   const showViewAs = canImpersonate && !impersonating;
   const showConsoleSection = isConsole || consoleLinks.length > 0 || showViewAs;
 
@@ -308,10 +310,17 @@ export function AccountMenu({
                   <Separator className="my-1" />
                 </>
               ) : null}
-              {profileSlug ? (
+              {signedIn ? (
                 <>
-                  {viewRow}
-                  {editRow}
+                  {profileSlug ? (
+                    <>
+                      {viewRow}
+                      {editRow}
+                    </>
+                  ) : null}
+                  <Link href="/edit/funding" className={ROW_CLASS} data-testid="account-menu-funding">
+                    Funding opportunities
+                  </Link>
                   <Separator className="my-1" />
                 </>
               ) : null}

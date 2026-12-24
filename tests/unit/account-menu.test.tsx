@@ -85,6 +85,22 @@ describe("AccountMenu — without a scholar row (D5.3)", () => {
   });
 });
 
+describe("AccountMenu — funding list", () => {
+  it("links anyone signed in, with or without a profile, and nobody else", () => {
+    mockProbe({ cwid: "abc1234" });
+    const { unmount } = render(<AccountMenu scholar={null} />);
+    fireEvent.click(screen.getByLabelText("Account menu"));
+    expect(screen.getByTestId("account-menu-funding").getAttribute("href")).toBe("/edit/funding");
+    expect(screen.queryByTestId("account-menu-edit")).toBeNull();
+    unmount();
+
+    mockProbe({ authenticated: false });
+    render(<AccountMenu scholar={null} />);
+    fireEvent.click(screen.getByLabelText("Account menu"));
+    expect(screen.queryByTestId("account-menu-funding")).toBeNull();
+  });
+});
+
 describe("AccountMenu — role-aware console links", () => {
   it("comms_steward with no profile (dwd2001) → Admin console link, displayName fallback label, no Edit/View", () => {
     mockProbe({

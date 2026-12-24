@@ -69,7 +69,13 @@ describe("projectGrantOpportunities", () => {
     expect(firstArg.where).toEqual({ opportunityId: "grants_gov:1" });
     expect(firstArg.create.lastRefreshedAt).toBe(NOW);
     // Written as null when absent, so a row whose limit is withdrawn does not keep the old one.
-    expect(firstArg.create).toMatchObject({ wcmInternalDeadline: null, wcmApplicationLimit: null });
+    expect(firstArg.create).toMatchObject({
+      wcmInternalDeadline: null,
+      wcmApplicationLimit: null,
+      dueDateKind: null,
+      lastConfirmed: null,
+      isBiomedicalRelevant: null,
+    });
   });
 
   it("skips non-research items and does not upsert them", async () => {
