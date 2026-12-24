@@ -1179,14 +1179,6 @@ export class EtlStack extends Stack {
       // prod's decided pairs 2026-12-21: 251 right, 2 wrong, 90 open. Off in both envs
       // until a staging run's logged moves are reviewed.
       ORCID_WEILL_LINE_BAND: env === "prod" ? "off" : "off",
-      // A record tied to the scholar by two or more kinds of evidence (a Cornell or WCM
-      // entry; our department or division on it; another institution from their history;
-      // a shared paper or an accepted byline that prints the iD) is Strong when the names
-      // agree, nobody competes and ReCiter rejected none of its papers. It lifts the
-      // name-only cap. The staging run of 2026-12-22, checked against prod's decisions:
-      // 256 right, 603 open, 11 in conflict, of which 2 are the wrong person. On in both;
-      // remove the flag after a prod run.
-      ORCID_TWO_KINDS_BAND: env === "prod" ? "on" : "on",
       // A record with a Weill Cornell line whose exact given + family name no other
       // ORCID record carries is Strong when the names agree, nobody competes and
       // ReCiter rejected none of its papers. No dates or shared paper needed. The run

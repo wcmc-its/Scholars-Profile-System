@@ -925,6 +925,8 @@ describe("v2: history_match, the band rule, and the evidence detail", () => {
         appointments: [],
         identity: new Map([["jd0001", ["Albany Medical College of Union University"]]]),
       }),
+      // A rejected paper switches the two-kinds rule off: this is about the history term.
+      rpmRejected: new Map([[`jd0001|${ORCID}`, 1]]),
     });
     expect(rows[0]).toMatchObject({ band: "shared_only", historyMatch: true, instMatch: false });
     expect(rows[0]!.evidenceDetail.institutions).toHaveLength(1);
@@ -1213,6 +1215,9 @@ describe("v2.1: PMIDs from DOIs and titles, and ReCiter status", () => {
 
 describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title signal", () => {
   const KEY = `jd0001|${ORCID}`;
+  /** One ReCiter-rejected paper: no effect with its own flag off, but it switches the
+   *  two-kinds rule off, so these tests see the term they are about. */
+  const ONE_KIND = { rpmRejected: new Map([[KEY, 1]]) };
   const JANE_TITLED = {
     ...JANE,
     primaryTitle: "Professor of Clinical Medicine",
@@ -1450,11 +1455,12 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
   it("flags off: the facts are stored, the band does not move, and the shifts say what would", () => {
     const rows = assemble(
       thinRecord({ title: "Professor of Clinical Medicine", department: "Medicine and Public Health" }),
+      ONE_KIND,
     );
     expect(rows[0]).toMatchObject({ band: "moderate", shared: 1, nameAgrees: true, instMatch: true });
     expect(rows[0]!.evidenceDetail).toMatchObject({
       nameOnly: true,
-      rpmRejected: 0,
+      rpmRejected: 1,
       titles: {
         orcid: {
           title: "Professor of Clinical Medicine",
@@ -1474,19 +1480,23 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
 
   it("ORCID_NAME_ONLY_CAP on: a name-only pair with thin evidence is weak", () => {
     const rec = thinRecord({ title: "Instructor", department: "Medicine and Public Health" });
-    const rows = assemble(rec, { nameOnlyCap: true, titleSignal: true });
+    const rows = assemble(rec, { ...ONE_KIND, nameOnlyCap: true, titleSignal: true });
     expect(rows[0]).toMatchObject({ band: "weak" });
     expect(rows[0]!.evidenceDetail.titles).toMatchObject({ result: null });
     // A second source, or three shared papers, and the cap does not apply.
     expect(
-      assemble(rec, { nameOnlyCap: true, sources: new Map([[KEY, ["orcid_name", "orcid_works"]]]) })[0],
+      assemble(rec, {
+        ...ONE_KIND,
+        nameOnlyCap: true,
+        sources: new Map([[KEY, ["orcid_name", "orcid_works"]]]),
+      })[0],
     ).toMatchObject({ band: "moderate", evidenceDetail: { nameOnly: false } });
     expect(assemble(thinRecord({ papers: 3 }), { nameOnlyCap: true })[0]).toMatchObject({
       band: "strong",
       evidenceDetail: { nameOnly: true },
     });
     // No sources recorded is not "name only".
-    expect(assemble(rec, { nameOnlyCap: true, sources: undefined })[0]).toMatchObject({
+    expect(assemble(rec, { ...ONE_KIND, nameOnlyCap: true, sources: undefined })[0]).toMatchObject({
       band: "moderate",
       evidenceDetail: { nameOnly: false },
     });
@@ -1497,14 +1507,14 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
       title: "Professor of Clinical Medicine",
       department: "Medicine and Public Health",
     });
-    expect(assemble(both, { nameOnlyCap: true })[0]).toMatchObject({ band: "weak" });
-    expect(assemble(both, { nameOnlyCap: true, titleSignal: true })[0]).toMatchObject({
+    expect(assemble(both, { ...ONE_KIND, nameOnlyCap: true })[0]).toMatchObject({ band: "weak" });
+    expect(assemble(both, { ...ONE_KIND, nameOnlyCap: true, titleSignal: true })[0]).toMatchObject({
       band: "moderate",
     });
     // The title signal alone changes nothing: it promotes no one.
-    expect(assemble(both, { titleSignal: true })[0]).toMatchObject({ band: "moderate" });
+    expect(assemble(both, { ...ONE_KIND, titleSignal: true })[0]).toMatchObject({ band: "moderate" });
     const titleOnly = thinRecord({ title: "Professor of Clinical Medicine", department: "Surgery" });
-    const rows = assemble(titleOnly, { nameOnlyCap: true, titleSignal: true });
+    const rows = assemble(titleOnly, { ...ONE_KIND, nameOnlyCap: true, titleSignal: true });
     expect(rows[0]).toMatchObject({ band: "weak", evidenceDetail: { titles: { result: "title" } } });
     expect(titleSignalShift(rows)).toEqual({});
   });
@@ -1512,6 +1522,7 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
   it("the title signal counts only when the names agree", () => {
     const row = assemble(
       thinRecord({ title: "Professor of Clinical Medicine", department: "Medicine and Public Health" }),
+      ONE_KIND,
     )[0]!;
     const differs = { ...row, nameAgrees: false };
     const flags = { nameOnlyCap: true, titleSignal: true };
