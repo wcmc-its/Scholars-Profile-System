@@ -53,6 +53,9 @@ describe("Opportunity model — codegen", () => {
       wcmSponsorDeadline: null,
       wcmApplicationLimit: "1 application",
       wcmSharedWithIthaca: false,
+      dueDateKind: "application",
+      lastConfirmed: new Date("2026-07-01"),
+      isBiomedicalRelevant: true,
     };
 
     expect(row.opportunityId).toBe("grants_gov:359855");

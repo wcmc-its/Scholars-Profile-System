@@ -86,6 +86,31 @@ describe("buildOpportunityWrites", () => {
     }
   });
 
+  it("keeps the kind of deadline only while it describes the current date", () => {
+    const kindOf = (o: Partial<GrantRecordInput>) =>
+      buildOpportunityWrites([grantItem(o)]).writes[0].dueDateKind;
+    const loi = { date: "2026-09-01", kind: "letter of intent" };
+    expect(kindOf({ due_date_kind: loi })).toBe("letter of intent");
+    // Another job moved the date and left the kind behind.
+    expect(kindOf({ due_date: "2027-01-15", due_date_kind: loi })).toBeNull();
+    expect(kindOf({ due_date: "", due_date_kind: { date: "", kind: "application" } })).toBeNull();
+    expect(kindOf({ due_date_kind: { date: "2026-09-01", kind: "other" } })).toBeNull();
+    expect(kindOf({ due_date_kind: "application" })).toBeNull();
+    expect(kindOf({})).toBeNull();
+  });
+
+  it("maps the last confirmed day and the biomedical verdict, null when absent", () => {
+    const [w] = buildOpportunityWrites([
+      grantItem({ last_confirmed: "2026-12-23", is_biomedical_relevant: false }),
+    ]).writes;
+    expect(w.lastConfirmed?.toISOString().slice(0, 10)).toBe("2026-12-23");
+    expect(w.isBiomedicalRelevant).toBe(false);
+    expect(buildOpportunityWrites([grantItem()]).writes[0]).toMatchObject({
+      lastConfirmed: null,
+      isBiomedicalRelevant: null,
+    });
+  });
+
   it("coerces award amounts to BigInt and null-missing", () => {
     const [w] = buildOpportunityWrites([
       grantItem({ award_ceiling: 500000, award_floor: null, number_of_awards: 6 }),

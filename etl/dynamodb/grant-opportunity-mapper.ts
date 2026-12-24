@@ -54,6 +54,9 @@ export type GrantRecordInput = {
   wcm_sponsor_deadline?: string | null; // ISO
   wcm_application_limit?: string | null;
   wcm_shared_with_ithaca?: boolean | null;
+  due_date_kind?: unknown; // { date, kind }: what the deadline `date` is
+  last_confirmed?: string; // ISO
+  is_biomedical_relevant?: boolean;
   [key: string]: unknown;
 };
 
@@ -93,6 +96,9 @@ export type OpportunityWrite = {
   wcmSponsorDeadline: Date | null;
   wcmApplicationLimit: string | null;
   wcmSharedWithIthaca: boolean | null;
+  dueDateKind: string | null;
+  lastConfirmed: Date | null;
+  isBiomedicalRelevant: boolean | null;
 };
 
 export type BuildOpportunityResult = {
@@ -146,6 +152,18 @@ function parseJsonAttr(raw: unknown): Prisma.InputJsonValue | typeof Prisma.Json
   } catch {
     return Prisma.JsonNull;
   }
+}
+
+const DUE_DATE_KINDS = new Set(["letter of intent", "application", "nomination"]);
+
+/** The kind is stored with the date it describes. Several jobs move `due_date`; a kind left
+ *  behind by one of them no longer applies, so it counts only while the two dates agree. */
+function dueDateKindOf(raw: unknown, dueDate: string | undefined): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { date, kind } = raw as { date?: unknown; kind?: unknown };
+  const due = trimStr(dueDate).slice(0, 10);
+  if (!due || trimStr(date).slice(0, 10) !== due) return null;
+  return typeof kind === "string" && DUE_DATE_KINDS.has(kind) ? kind : null;
 }
 
 const FACULTY_STAGES = new Set([
@@ -320,6 +338,10 @@ export function buildOpportunityWrites(items: GrantRecordInput[]): BuildOpportun
       wcmApplicationLimit: trimStr(it.wcm_application_limit) || null,
       wcmSharedWithIthaca:
         typeof it.wcm_shared_with_ithaca === "boolean" ? it.wcm_shared_with_ithaca : null,
+      dueDateKind: dueDateKindOf(it.due_date_kind, it.due_date),
+      lastConfirmed: parseIsoDate(it.last_confirmed),
+      isBiomedicalRelevant:
+        typeof it.is_biomedical_relevant === "boolean" ? it.is_biomedical_relevant : null,
     });
   }
 

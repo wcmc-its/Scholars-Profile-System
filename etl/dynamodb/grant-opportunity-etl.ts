@@ -118,6 +118,9 @@ export async function projectGrantOpportunities(
           wcmSponsorDeadline: w.wcmSponsorDeadline,
           wcmApplicationLimit: w.wcmApplicationLimit,
           wcmSharedWithIthaca: w.wcmSharedWithIthaca,
+          dueDateKind: w.dueDateKind,
+          lastConfirmed: w.lastConfirmed,
+          isBiomedicalRelevant: w.isBiomedicalRelevant,
           lastRefreshedAt: now,
         };
         return writer.opportunity.upsert({

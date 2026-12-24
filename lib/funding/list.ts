@@ -1,0 +1,151 @@
+/**
+ * The signed-in funding list (`/edit/funding`): every live grant, for anyone signed in.
+ *
+ * Kept apart from `GET /api/opportunities`, which is for staff and returns who hid a grant and
+ * why. Nothing about staff leaves here. 🔴 The WCM limits do, so never serve this from a public
+ * route. Server only (`db`); the client component imports the type alone.
+ */
+import { decodeEntities, stripHtmlTags } from "@/components/search/highlight-snippet";
+import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
+import { db } from "@/lib/db";
+import { careerStagesOf } from "@/lib/funding/screening";
+
+export type FundingListItem = {
+  id: string;
+  title: string;
+  sponsor: string;
+  /** The funder's page; null when we hold no usable web address. */
+  url: string | null;
+  status: string;
+  /** YYYY-MM-DD; null when open all year or not given. */
+  due: string | null;
+  dueKind: string | null;
+  federal: boolean;
+  prize: boolean;
+  limited: boolean;
+  /** Federal, and not about medicine. Hidden until asked for. */
+  outsideMedicine: boolean;
+  who: string[];
+  area: string | null;
+  amount: number | null;
+  synopsis: string;
+  eligibility: string;
+  wcmLimit: string | null;
+  wcmDeadline: string | null;
+  confirmed: string | null;
+  /** When the grant was posted (Grants.gov) or first saved here. */
+  added: string | null;
+};
+
+const WHO: ReadonlyArray<[string, ReadonlySet<string>]> = [
+  [
+    "Faculty",
+    new Set([
+      "early_career_faculty",
+      "mid_career_faculty",
+      "senior_faculty",
+      "any_faculty",
+      "clinician",
+    ]),
+  ],
+  ["Postdocs", new Set(["postdoc", "late_stage_postdoc"])],
+  ["Fellows and residents", new Set(["clinical_fellow", "resident"])],
+  ["Students", new Set(["graduate_student", "undergraduate"])],
+];
+
+// The AI verdict is wrong about broad health notices: it rejects NIOSH and FDA research grants,
+// and could reject any NIH parent grant, whose text names no topic. A health agency's grant is
+// never "outside medicine", whatever the verdict.
+const HEALTH_AGENCY = /health|disease control|food and drug|medicare|community living/i;
+
+const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? null;
+
+// Twice: some titles arrive escaped two times ("&amp;ndash;").
+const clean = (s: string): string =>
+  decodeEntities(decodeEntities(stripHtmlTags(s)))
+    .replace(/&ndash;/g, "–")
+    .replace(/&mdash;/g, "—")
+    .replace(/&rsquo;/g, "’")
+    .trim();
+
+/** Some funding emails give the limit as a bare number. */
+function limitText(limit: string | null): string | null {
+  if (!limit || !/^\d+$/.test(limit)) return limit;
+  return `limit of ${limit} ${limit === "1" ? "application" : "applications"}`;
+}
+
+function humanize(slug: string): string {
+  const words = slug.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export async function loadFundingList(now: Date): Promise<FundingListItem[]> {
+  const [rows, topics] = await Promise.all([
+    db.read.opportunity.findMany({
+      where: { isResearch: true, suppressedAt: null, ...liveOpportunityWhere(now) },
+      select: {
+        opportunityId: true,
+        title: true,
+        sponsor: true,
+        source: true,
+        sourceUrl: true,
+        status: true,
+        openDate: true,
+        dueDate: true,
+        dueDateKind: true,
+        isHonorific: true,
+        isBiomedicalRelevant: true,
+        awardCeiling: true,
+        primaryTopicId: true,
+        synopsis: true,
+        eligibilityRaw: true,
+        eligibilityFlags: true,
+        eligibility: true,
+        wcmInternalDeadline: true,
+        wcmApplicationLimit: true,
+        ingestedAt: true,
+        lastConfirmed: true,
+      },
+    }),
+    db.read.topic.findMany({ select: { id: true, label: true } }),
+  ]);
+  const topicLabel = new Map(topics.map((t) => [t.id, t.label]));
+
+  return rows.map((r) => {
+    const federal = r.source === "grants_gov";
+    const stages = careerStagesOf(r.eligibility);
+    const flags = Array.isArray(r.eligibilityFlags) ? r.eligibilityFlags : [];
+    const eligibility = clean(r.eligibilityRaw);
+    return {
+      id: r.opportunityId,
+      title: clean(r.title),
+      sponsor: clean(r.sponsor) || "Sponsor not recorded",
+      url: /^https?:\/\//i.test(r.sourceUrl) ? r.sourceUrl : null,
+      status: r.status,
+      due: r.status === "continuous" ? null : day(r.dueDate),
+      // A posted federal notice gives the application date.
+      dueKind: r.dueDateKind ?? (federal && r.status !== "forecasted" ? "application" : null),
+      federal,
+      // Unlabelled rows are nearly all prizes (see `app/api/opportunities/route.ts`).
+      prize: r.isHonorific !== false,
+      limited: flags.includes("internal_limited_submission") || r.wcmApplicationLimit !== null,
+      outsideMedicine:
+        federal && r.isBiomedicalRelevant === false && !HEALTH_AGENCY.test(r.sponsor),
+      who: WHO.filter(([, keys]) => stages.some((s) => keys.has(s))).map(([label]) => label),
+      area: r.primaryTopicId
+        ? (topicLabel.get(r.primaryTopicId) ?? humanize(r.primaryTopicId))
+        : null,
+      // Below $1,000 it is a placeholder, not an award size.
+      amount: r.awardCeiling !== null && r.awardCeiling >= 1000n ? Number(r.awardCeiling) : null,
+      synopsis: clean(r.synopsis),
+      // Whole texts run to 7,000 characters; the funder's page has the rest.
+      eligibility:
+        eligibility.length > 500 ? `${eligibility.slice(0, 500).trimEnd()} …` : eligibility,
+      wcmLimit: limitText(r.wcmApplicationLimit),
+      wcmDeadline: day(r.wcmInternalDeadline),
+      confirmed: day(r.lastConfirmed ?? (federal ? r.ingestedAt : null)),
+      // `ingestedAt` is renewed nightly for Grants.gov, so it can't say what is new there.
+      added: day(federal ? r.openDate : r.ingestedAt),
+    };
+  });
+}

@@ -1143,6 +1143,14 @@ model Opportunity {
   wcmSponsorDeadline  DateTime? @map("wcm_sponsor_deadline") @db.Date
   wcmApplicationLimit String?   @map("wcm_application_limit") @db.Text
   wcmSharedWithIthaca Boolean?  @map("wcm_shared_with_ithaca")
+  /// What `dueDate` is: `letter of intent` | `application` | `nomination`. Null = unknown.
+  dueDateKind          String?   @map("due_date_kind") @db.VarChar(32)
+  /// Day the funder's own page last confirmed this grant. Null = never rechecked.
+  /// Grants.gov rows have none: their `ingestedAt` is renewed every night instead.
+  lastConfirmed        DateTime? @map("last_confirmed") @db.Date
+  /// ReciterAI's verdict; null = never judged. 🔴 Never hide a grant on this alone: it can
+  /// reject health agencies' broad notices. `lib/funding/list.ts` has the rule.
+  isBiomedicalRelevant Boolean?  @map("is_biomedical_relevant")
 
   @@index([status])
   @@index([dueDate])
