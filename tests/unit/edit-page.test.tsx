@@ -340,7 +340,7 @@ describe("EditPage router — the Apollo shell + rail", () => {
     );
     expect(screen.getByRole("heading", { level: 2, name: "One item needs you" })).toBeTruthy();
     // The iD in the row links to its orcid.org record; ReCiter links out to Publication Manager.
-    expect(within(row).getByRole("link", { name: "ReCiter" }).getAttribute("href")).toBe("https://reciter.weill.cornell.edu/");
+    expect(within(row).getByRole("link", { name: "ReCiter" }).getAttribute("href")).toBe(`https://reciter.weill.cornell.edu/curate/${ctx.scholar.cwid}`);
     expect(within(row).getByRole("link", { name: "0000-0002-9930-2193" }).getAttribute("href")).toBe(
       "https://orcid.org/0000-0002-9930-2193",
     );

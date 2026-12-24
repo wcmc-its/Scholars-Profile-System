@@ -9,6 +9,7 @@ import {
   MENTEE_SOURCE_SYSTEMS,
   REQUEST_A_CHANGE,
   getChangeConfig,
+  publicationManagerHref,
   resolveSelfServiceHref,
   type RequestAttribute,
 } from "@/lib/edit/request-a-change";
@@ -86,7 +87,10 @@ describe("operator routing decisions", () => {
     const a = issue("publications", "publication-not-mine").action;
     expect(a.kind).toBe("self-service");
     if (a.kind === "self-service") {
-      expect(a.href).toBe("https://reciter.weill.cornell.edu/");
+      // The scholar's page, not the front door: that opens the administrator's own.
+      expect(resolveSelfServiceHref(a.href, "abc1001")).toBe(
+        "https://reciter.weill.cornell.edu/curate/abc1001",
+      );
       expect(a.instruction.toLowerCase()).toContain("reject");
     }
   });
@@ -219,5 +223,10 @@ describe("helpers", () => {
     expect(resolveSelfServiceHref("https://directory.weill.cornell.edu/x", "abc1001")).toBe(
       "https://directory.weill.cornell.edu/x",
     );
+  });
+
+  it("publicationManagerHref opens the scholar's curate page, or the front door without a CWID", () => {
+    expect(publicationManagerHref("abc1001")).toBe("https://reciter.weill.cornell.edu/curate/abc1001");
+    expect(publicationManagerHref()).toBe("https://reciter.weill.cornell.edu/");
   });
 });

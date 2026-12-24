@@ -50,7 +50,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PUBLICATION_MANAGER_URL } from "@/lib/edit/request-a-change";
+import { publicationManagerHref } from "@/lib/edit/request-a-change";
 import { cn, htmlToPlainText } from "@/lib/utils";
 import type { EditContextPublication } from "@/lib/api/edit-context";
 
@@ -383,7 +383,12 @@ export function PublicationsCard({
           Hide a publication to remove {su ? scholarName : "yourself"} from it on this site. Hiding
           affects this profile only. A paper that isn&apos;t {possessive} keeps appearing on
           internal reports and the Faculty Review Tool until it&apos;s corrected in{" "}
-          <a href={PUBLICATION_MANAGER_URL} target="_blank" rel="noreferrer" className="underline">
+          <a
+            href={publicationManagerHref(cwid)}
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
             Publication Manager
           </a>
           .
@@ -482,6 +487,7 @@ export function PublicationsCard({
       />
 
       <FirstHideNoticeDialog
+        cwid={cwid}
         open={noticeBatch !== null}
         count={noticeBatch?.length ?? 1}
         onOpenChange={(open) => {

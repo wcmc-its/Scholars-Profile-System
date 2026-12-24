@@ -98,5 +98,9 @@ describe("ReciterPendingCardClient — lazy self-only loader", () => {
     expect(screen.getByTestId("reciter-pending-bridge").textContent).toContain(
       "missing from this profile",
     );
+    // The scholar's curate page, not the administrator's own.
+    expect(screen.getByTestId("reciter-pending-cta").getAttribute("href")).toBe(
+      "https://reciter.weill.cornell.edu/curate/other22",
+    );
   });
 });
