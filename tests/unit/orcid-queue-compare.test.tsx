@@ -1097,10 +1097,26 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
   it.each([
     ["a matching degree", { degrees: { match: pair } }],
     ["a verified email on the record", { degrees: { conflict: pair }, email: "mq0001@example.edu" }],
+    ["a verified email and early works", { earlyWorks: { year: 1995, before: "doctorate" as const }, email: "mq0001@example.edu" }],
   ])("no degree warning with %s", async (_, detail) => {
     mount([degree(detail)]);
     await compare();
     expect(screen.queryByTestId("orcid-queue-name-clash")).toBeNull();
+  });
+
+  it.each([
+    ["first_degree" as const, "more than 5 years before the first degree"],
+    ["doctorate" as const, "more than 10 years before the doctorate"],
+  ])("works too early for the %s: a warning, and Confirm asks once more", async (before, words) => {
+    const { posts } = mount([degree({ earlyWorks: { year: 1995, before } }), NEXT]);
+    await compare();
+    expect(screen.getByTestId("orcid-queue-name-clash").textContent).toBe(
+      `The dates look early: works on ORCID from 1995, ${words} here.`,
+    );
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"), { detail: 1 });
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"), { detail: 1 });
+    await waitFor(() => expect(posts()).toHaveLength(1));
   });
 
   it("a matching degree is among the scored facts, where the rating is explained", async () => {

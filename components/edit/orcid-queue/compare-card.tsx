@@ -802,7 +802,7 @@ export function CompareCard({
   /** More than one iD is in play for the scholar. */
   const contested = rows.length > 1 || !!held;
   const [contextOpen, setContextOpen] = useState(
-    contested || !strong || !!best.detail?.degrees?.conflict,
+    contested || !strong || !!best.detail?.degrees?.conflict || !!best.detail?.earlyWorks,
   );
   const [originOpen, setOriginOpen] = useState(false);
   const [showWeak, setShowWeak] = useState(false);
@@ -853,7 +853,9 @@ export function CompareCard({
       : null;
   /** A doctorate on the record that is not the scholar's: another school, other years. */
   const degreeClash = (!d?.email && d?.degrees?.conflict) || null;
-  const warned = !!clash || !!degreeClash;
+  /** The record's works start long before the scholar's degrees. */
+  const early = (!d?.email && d?.earlyWorks) || null;
+  const warned = !!clash || !!degreeClash || !!early;
   /** The pair whose warning was raised by a first Confirm. */
   const [askedFor, setAskedFor] = useState<string | null>(null);
   const asking = warned && askedFor === pairKey(r.cwid, r.orcid);
@@ -1472,6 +1474,9 @@ export function CompareCard({
                   : null,
                 degreeClash
                   ? `The degree differs: ${[degreeClash.orcid.title, degreeClash.orcid.name, degreeClash.orcid.end].filter(Boolean).join(", ")} on ORCID; ${ownDegree(degreeClash)} here.`
+                  : null,
+                early
+                  ? `The dates look early: works on ORCID from ${early.year}, ${early.before === "doctorate" ? "more than 10 years before the doctorate" : "more than 5 years before the first degree"} here.`
                   : null,
               ]
                 .filter(Boolean)

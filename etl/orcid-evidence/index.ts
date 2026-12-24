@@ -171,7 +171,7 @@ import {
 } from "./institution-match";
 import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
-import { degreeDetailOf, type OwnDegree } from "./degree-match";
+import { degreeDetailOf, earlyWorksOf, type OwnDegree } from "./degree-match";
 import { ithacaUnitMatchOf, titleDetailOf, unitMatchOf } from "./title-match";
 import {
   bandOf,
@@ -974,7 +974,9 @@ export function assembleEvidence(args: {
       cornellJobs,
       { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
     );
-    const degrees = degreeDetailOf(f.orgs, args.degrees?.get(p.cwid.toLowerCase()) ?? []);
+    const ourDegrees = args.degrees?.get(p.cwid.toLowerCase()) ?? [];
+    const degrees = degreeDetailOf(f.orgs, ourDegrees);
+    const earlyWorks = earlyWorksOf(f.works, ourDegrees);
     const weillLine = weillLineOf(
       inst.pairs,
       args.stints?.get(p.cwid) ?? [],
@@ -994,6 +996,7 @@ export function assembleEvidence(args: {
       institutions: [...inst.pairs, ...history],
       affiliations: recordAffiliations(f.orgs),
       ...(degrees ? { degrees } : {}),
+      ...(earlyWorks ? { earlyWorks } : {}),
       institutionEmail: inst.email,
       email,
       shared: sharedPmids.slice(0, SHARED_DETAIL_CAP).map(barePaper),

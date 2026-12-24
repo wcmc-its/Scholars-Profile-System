@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { degreeDetailOf, degreeLevels } from "@/etl/orcid-evidence/degree-match";
+import { degreeDetailOf, degreeLevels, earlyWorksOf } from "@/etl/orcid-evidence/degree-match";
 import { historyMatches, type OrcidAffiliation } from "@/etl/orcid-evidence/institution-match";
-import { isDegreeStrong } from "@/etl/orcid-evidence/index";
+import { assembleEvidence, isDegreeStrong } from "@/etl/orcid-evidence/index";
 
 const edu = (name: string, title: string | null, end: number | null): OrcidAffiliation => ({
   name, title, end, start: null, ror: null, kind: "education",
@@ -100,5 +100,43 @@ describe("isDegreeStrong", () => {
     expect(isDegreeStrong(row({}, { degrees: { match: p }, rpmRejected: 1 }))).toBe(false);
     expect(isDegreeStrong(row({ nameAgrees: false }, { degrees: { match: p } }))).toBe(false);
     expect(isDegreeStrong(row({ competitor: true }, { degrees: { match: p } }))).toBe(false);
+  });
+});
+
+describe("earlyWorksOf", () => {
+  const works = (...years: Array<number | null>) => years.map((year) => ({ year }));
+  const bs = own("B.S.", "Example College", 2005);
+  const phd = own("Ph.D.", "Example University", 2015);
+
+  it.each([
+    ["six years before the first degree", works(1999), [bs, phd], { year: 1999, before: "first_degree" }],
+    ["five years before it", works(2000), [bs], null],
+    ["eleven years before the doctorate", works(2004), [phd, own("M.S.", "Example College", 2008)], { year: 2004, before: "doctorate" }],
+    ["ten years before it", works(2005), [bs, phd], null],
+    ["one mistyped year among three", works(1960, 2016, 2017), [bs, phd], null],
+    ["a year that is not a year", works(19, 2016), [bs], null],
+    ["no dated work", works(null), [bs], null],
+    ["no dated degree", works(1990), [own("B.S.", "Example College", null)], null],
+    ["no degree", works(1990), [], null],
+  ])("%s", (_, w, ours, out) => expect(earlyWorksOf(w, ours)).toEqual(out));
+
+  it("is stored on the pair and leaves its rating alone", () => {
+    const ID = "0000-0002-1825-0097";
+    const work = { ids: new Set(["doi:10.1/x"]), title: "A paper", year: 1990, doi: "10.1/x", pmid: null, source: null, url: null, type: "journal-article" };
+    const person = { cwid: "je0001", fullName: "Jane Example", preferredName: "Jane Example", email: null, orcid: null, campus: "wcm" };
+    const run = (degrees?: Map<string, ReturnType<typeof own>[]>) =>
+      assembleEvidence({
+        pairs: [{ cwid: "je0001", orcid: ID }],
+        onFile: new Set(),
+        facts: new Map([[ID, { names: ["Jane Example"], given: "Jane", family: "Example", emails: [], orgs: [], works: [work], workIds: work.ids, modifiedAt: null }]]),
+        scholars: new Map([["je0001", person]]) as never,
+        works: new Map(),
+        active: [],
+        degrees,
+      })[0]!;
+    const warned = run(new Map([["je0001", [bs]]]));
+    expect(warned.evidenceDetail.earlyWorks).toEqual({ year: 1990, before: "first_degree" });
+    expect(run().evidenceDetail).not.toHaveProperty("earlyWorks");
+    expect(warned.band).toBe(run().band);
   });
 });

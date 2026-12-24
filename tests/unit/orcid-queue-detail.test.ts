@@ -37,6 +37,13 @@ describe("asDetail", () => {
     expect(asDetail(STORED)).not.toHaveProperty("degrees");
   });
 
+  it("keeps the early-works warning, and drops a shape it does not know", () => {
+    const earlyWorks = { year: 1995, before: "doctorate" };
+    expect(asDetail({ ...STORED, earlyWorks })?.earlyWorks).toEqual(earlyWorks);
+    expect(asDetail({ ...STORED, earlyWorks: { year: 1995, before: "x" } })).not.toHaveProperty("earlyWorks");
+    expect(asDetail(STORED)).not.toHaveProperty("earlyWorks");
+  });
+
   it("keeps the record's education and jobs; an earlier run's row has none", () => {
     const affiliations = {
       total: 1,
