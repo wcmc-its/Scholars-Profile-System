@@ -915,9 +915,9 @@ describe("AppStack", () => {
     });
 
     describe("IAM role split (B06)", () => {
-      it("the app task-execution role policy lists exactly the thirteen app consumer secret ARNs (ADR-009: no migrate, no bootstrap)", () => {
+      it("the app task-execution role policy lists exactly the fourteen app consumer secret ARNs (ADR-009: no migrate, no bootstrap)", () => {
         // No `*` resource on secretsmanager:* (Phase 1 hard rule).
-        // The thirteen ARNs are scholars/prod/db/app-rw, db/app-ro, opensearch/app,
+        // The fourteen ARNs are scholars/prod/db/app-rw, db/app-ro, opensearch/app,
         // revalidate-token, session-cookie-key, the SAML SP private key,
         // etl/reciter (ReciterDB connection for funding/mentoring surfaces),
         // saml/idp-cert (the IdP signing-cert trust anchor, #466),
@@ -929,7 +929,8 @@ describe("AppStack", () => {
         // #1592/#1595), and directory/cornell-ithaca-ldap (the read-only
         // Cornell (Ithaca) LDAP bind the app injects as SCHOLARS_CORNELL_LDAP_*
         // for the dark Cornell directory surfaces, #2519 PR 3), and orcid-api
-        // (the ORCID Connect client, #3115). ADR-009 moved
+        // (the ORCID Connect client, #3115), and servicenow-api (the ServiceNow
+        // Scholar Profile Request client, #520). ADR-009 moved
         // db/bootstrap to the deploy execution role and keeps db/migrate off
         // this role entirely (req 4).
         const policies = template.findResources("AWS::IAM::Policy");
@@ -954,7 +955,7 @@ describe("AppStack", () => {
         const resourceList = Array.isArray(secretsStmt?.Resource)
           ? (secretsStmt?.Resource as unknown[])
           : [secretsStmt?.Resource];
-        expect(resourceList).toHaveLength(13);
+        expect(resourceList).toHaveLength(14);
         // No `*` ever appears in the resource list.
         for (const r of resourceList) {
           expect(JSON.stringify(r)).not.toMatch(/^"\*"$/);
@@ -2899,18 +2900,15 @@ describe("AppStack public ALB hardening (#1942)", () => {
     );
   });
 
-  // #520 -- staging only until ServiceNow issues the production client; a ref to a
-  // missing secret breaks task start.
-  it("wires the ServiceNow secret in staging and never in prod (#520)", () => {
-    const json = (e: "staging" | "prod") => JSON.stringify(buildAppStack(e).template.toJSON());
+  // #520 -- each env reads its own secret (a ref to a missing secret breaks task
+  // start), and the flag is on wherever the secret is wired.
+  it.each(["staging", "prod"] as const)("wires the ServiceNow secret and flag in %s (#520)", (e) => {
+    const json = JSON.stringify(buildAppStack(e).template.toJSON());
     for (const k of ["SERVICENOW_BASE", "SERVICENOW_CLIENT_ID", "SERVICENOW_CLIENT_SECRET"]) {
-      expect(json("staging")).toContain(`scholars/staging/servicenow-api:${k}::`);
+      expect(json).toContain(`scholars/${e}/servicenow-api:${k}::`);
     }
-    expect(json("prod")).not.toContain("servicenow-api");
-    // The flag is on only where the secret exists.
-    const flag = (v: string) => `{"Name":"REQUEST_CHANGE_SERVICENOW","Value":"${v}"}`;
-    expect(json("staging")).toContain(flag("on"));
-    expect(json("prod")).toContain(flag("off"));
+    expect(json).not.toContain(`scholars/${e === "prod" ? "staging" : "prod"}/servicenow-api`);
+    expect(json).toContain(`{"Name":"REQUEST_CHANGE_SERVICENOW","Value":"on"}`);
   });
 
   describe.each(["staging", "prod"] as const)("%s", (envName) => {
