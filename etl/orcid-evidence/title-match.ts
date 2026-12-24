@@ -54,6 +54,58 @@ export function unitMatchOf(
   );
 }
 
+/** Words of a Cornell Ithaca unit that say what kind of unit or which college it is. */
+const UNIT_WORDS = new Set(
+  "the of and for in at a department dept division section school college graduate field faculty lab laboratory institute center centre ctr program office unit cornell university cals che aap ilr".split(" "),
+);
+/** Words too common to name a unit alone: "Engineering" is not "Civil Engineering". */
+const WEAK_WORDS = new Set(
+  "science engineering biology biological study research technology management health life administration library service system extension student academic activity clinical applied general teaching design art".split(" "),
+);
+/** The directory's own short forms. */
+const SHORT_FORMS: Record<string, string> = {
+  engr: "engineering",
+  sci: "science",
+  diagnstc: "diagnostic",
+  pop: "population",
+  mgmt: "management",
+  biol: "biology",
+  tech: "technology",
+};
+
+/** The words that name an Ithaca unit, singular, short forms spelled out. */
+const unitWords = (v: string | null | undefined) =>
+  new Set(
+    normalizeTitleText(v)
+      .split(" ")
+      .map((w) => SHORT_FORMS[w] ?? w)
+      .map((w) => (w.length > 4 ? w.replace(/ies$/, "y").replace(/([^s])s$/, "$1") : w))
+      .filter((w) => w !== "" && !UNIT_WORDS.has(w)),
+  );
+
+/** `unitMatchOf` for Cornell Ithaca, whose directory and people's ORCID records spell
+ *  a unit differently ("CALS Biological & Environmental Engr", "Biological and
+ *  Environmental Engineering"): one side's words are all in the other's, and at least
+ *  one of them is not a `WEAK_WORDS`. Returns ours and the entry it matched. On prod,
+ *  2026-12-24: of the pairs with a department on both sides,
+ *  219 of 527 open and 297 of 447 confirmed match, against 45 of 2,251 random people in
+ *  the same kind of role. Pure. */
+export function ithacaUnitMatchOf<E extends Pick<TitleEntry, "department">>(
+  entries: readonly E[],
+  ours: readonly (string | null | undefined)[],
+): { ours: string; entry: E } | null {
+  for (const o of ours) {
+    const mine = unitWords(o);
+    for (const entry of entries) {
+      const theirs = unitWords(entry.department);
+      const [small, large] = mine.size <= theirs.size ? [mine, theirs] : [theirs, mine];
+      if ([...small].some((w) => !WEAK_WORDS.has(w)) && [...small].every((w) => large.has(w)))
+        return { ours: o!.trim(), entry };
+    }
+  }
+  return null;
+}
+
 export type TitleEntry = {
   title?: string | null;
   department?: string | null;

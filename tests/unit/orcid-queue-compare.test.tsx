@@ -1123,6 +1123,27 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(cells("orcid-compare-row-title")[1]).toMatch(/Same department$/);
   });
 
+  it("a Cornell Ithaca department spelled two ways is a scored fact that names both", async () => {
+    const theirs = "Biological and Environmental Engineering";
+    const titles = {
+      orcid: { title: "Postdoctoral Fellow", department: theirs, organization: "Cornell University" },
+      ours: { title: "Postdoctoral Associate", department: "Bio & Env Engr" },
+      result: null,
+    };
+    const unit = {
+      unitMatch: "CALS Biological & Environmental Engr",
+      unitEntry: { kind: "employment" as const, department: theirs },
+    };
+    mount([degree({ titles, ...unit, degrees: { conflict: pair } })]);
+    await compare();
+    expect(cells("orcid-compare-row-institutions")[1]).toContain(
+      "Same department as ours: CALS Biological & Environmental Engr",
+    );
+    expect(cells("orcid-compare-row-title")[1]).toContain(
+      "Same department as ours: CALS Biological & Environmental Engr, different title",
+    );
+  });
+
   it("read-only under View as: the compare, no decision bar, no shortcuts", async () => {
     const { posts } = mount([CARD()], { readOnly: true });
     await compare();

@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assembleEvidence,
   campusLineOf,
   evidenceKinds,
   isUniqueNameStrong,
@@ -16,7 +17,7 @@ import {
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
 import { instMatchFacts, isWeillCornellOrg } from "@/etl/orcid-evidence/pure";
-import { unitMatchOf } from "@/etl/orcid-evidence/title-match";
+import { ithacaUnitMatchOf, unitMatchOf } from "@/etl/orcid-evidence/title-match";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 
 const pair = (name: string, ours: string, start: number | null, end: number | null) =>
@@ -237,5 +238,103 @@ describe("unitMatchOf", () => {
     expect(unitMatchOf(e("Plastic Surgery"), ["Surgery"])).toBeNull();
     expect(unitMatchOf(e(null), [null, undefined, ""])).toBeNull();
     expect(unitMatchOf([], ["Surgery"])).toBeNull();
+  });
+});
+
+describe("ithacaUnitMatchOf", () => {
+  const match = (theirs: string | null, ...ours: (string | null)[]) =>
+    ithacaUnitMatchOf([{ department: theirs }], ours)?.ours ?? null;
+  it.each([
+    ["Biological and Environmental Engineering", "CALS Biological & Environmental Engr"],
+    ["Division of Nutritional Sciences", "Nutritional Sciences (Ag)"],
+    ["Department of Population Medicine and Diagnostic Sciences", "Pop Medicine & Diagnstc Sci"],
+    ["Psychology Department", "CHE-Psychology"],
+    ["Mechanical Engineering", "Mechanical & Aerospace Engineering"],
+    ["Material Science and Engineering", "Materials Science Engineering"],
+  ])("%s is %s", (theirs, ours) => {
+    expect(match(theirs, null, ours)).toBe(ours);
+  });
+  it.each([
+    ["Electrical and Computer Engineering", "Computer Science"],
+    ["Engineering", "Civil & Environmental Engineering"],
+    ["College of Veterinary Medicine", "Population Medicine & Diagnostic Science"],
+    ["Cornell University Library", "Mann Library"],
+    ["School of Graduate Studies", "Science & Technology Studies"],
+    ["Department of", "CALS"],
+    [null, "Physics"],
+    ["Physics", ""],
+  ])("%s is not %s", (theirs, ours) => {
+    expect(match(theirs, ours)).toBeNull();
+  });
+});
+
+describe("assembleEvidence: a Cornell Ithaca person's department", () => {
+  const ID = "0000-0001-0000-0001";
+  const person = (cwid: string, over = {}) => ({
+    cwid,
+    fullName: "Jane Example",
+    preferredName: "Jane Example",
+    email: null,
+    campus: "ithaca",
+    primaryDepartment: null,
+    departments: ["Worker Institute", "CALS Biological & Environmental Engr"],
+    ...over,
+  });
+  const run = (people: ReturnType<typeof person>[], org = {}) => {
+    const orgs = [
+      {
+        name: "Cornell University",
+        ror: null,
+        kind: "education" as const,
+        start: 2022,
+        end: null,
+        title: "PhD",
+        department: "Biological and Environmental Engineering",
+        ...org,
+      },
+    ];
+    const facts = {
+      names: ["Jane Example"],
+      given: "Jane",
+      family: "Example",
+      emails: [],
+      orgs,
+      works: [],
+      workIds: new Set<string>(),
+      modifiedAt: null,
+    };
+    return assembleEvidence({
+      pairs: people.map((p) => ({ cwid: p.cwid, orcid: ID })),
+      onFile: new Set(),
+      facts: new Map([[ID, facts]]),
+      scholars: new Map(people.map((p) => [p.cwid, p])),
+      works: new Map(),
+      active: [],
+      sources: new Map(people.map((p) => [`${p.cwid}|${ID}`, ["orcid_name"]])),
+      nameOnlyCap: true,
+    });
+  };
+
+  it("counts on a student's education entry, spelled differently, and rates Strong", () => {
+    const [r] = run([person("je1")]);
+    expect(r!.evidenceDetail).toMatchObject({
+      unitMatch: "CALS Biological & Environmental Engr",
+      unitEntry: { kind: "education", department: "Biological and Environmental Engineering" },
+    });
+    expect(r!.band).toBe("strong");
+  });
+
+  it("counts for neither of two people one iD fits", () => {
+    const rows = run([person("je1"), person("je2")]);
+    expect(rows.map((r) => [r.band, r.evidenceDetail.unitMatch, r.evidenceDetail.unitEntry])).toEqual([
+      ["weak", undefined, undefined],
+      ["weak", undefined, undefined],
+    ]);
+  });
+
+  it("not on a Weill Cornell entry, and a WCM scholar keeps the exact comparison", () => {
+    expect(run([person("je1")], { name: "Weill Cornell Medicine" })[0]!.band).toBe("weak");
+    const wcm = person("je0001", { campus: "wcm", primaryDepartment: "Biological & Environmental Engr" });
+    expect(run([wcm], { kind: "employment" })[0]!.evidenceDetail).not.toHaveProperty("unitMatch");
   });
 });

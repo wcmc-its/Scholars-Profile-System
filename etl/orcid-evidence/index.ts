@@ -172,7 +172,7 @@ import {
 import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
 import { degreeDetailOf, type OwnDegree } from "./degree-match";
-import { titleDetailOf, unitMatchOf } from "./title-match";
+import { ithacaUnitMatchOf, titleDetailOf, unitMatchOf } from "./title-match";
 import {
   bandOf,
   instMatchFacts,
@@ -506,6 +506,9 @@ type EvidenceScholar = NamedScholar & {
   primaryTitle?: string | null;
   primaryDepartment?: string | null;
   division?: { name: string } | null;
+  /** Cornell Ithaca: every department Cornell's directory lists for the person
+   *  (`loadIthacaDepartments`). Absent = only `primaryDepartment` is known. */
+  departments?: readonly string[];
   /** `scholar.campus`: "wcm" or "ithaca". Absent = WCM. */
   campus?: string | null;
 };
@@ -953,7 +956,20 @@ export function assembleEvidence(args: {
     const cornellJobs = f.orgs.filter(
       (o) => o.kind === "employment" && instMatchFacts({ emails: [], orgs: [o] }).pairs.length > 0,
     );
-    const unitMatch = unitMatchOf(cornellJobs, [s.primaryDepartment, s.division?.name]);
+    // Cornell Ithaca: education entries too (its students), and the tolerant comparison.
+    const ithacaUnit =
+      s.campus === "ithaca"
+        ? ithacaUnitMatchOf(
+            f.orgs.filter((o) =>
+              instMatchFacts({ emails: [], orgs: [o] }).pairs.some(
+                (x) => !isWeillCornellOrg(x.orcid.name, x.ours.name),
+              ),
+            ),
+            [s.primaryDepartment, ...(s.departments ?? [])],
+          )
+        : null;
+    const unitMatch =
+      ithacaUnit?.ours ?? unitMatchOf(cornellJobs, [s.primaryDepartment, s.division?.name]);
     const titles = titleDetailOf(
       cornellJobs,
       { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
@@ -998,6 +1014,14 @@ export function assembleEvidence(args: {
       rpmRejected: args.rpmRejected?.get(key(p.cwid, p.orcid)) ?? 0,
       ...(titles ? { titles } : {}),
       ...(unitMatch ? { unitMatch } : {}),
+      ...(ithacaUnit
+        ? {
+            unitEntry: {
+              kind: ithacaUnit.entry.kind,
+              department: ithacaUnit.entry.department!.trim(),
+            },
+          }
+        : {}),
       ...(weillLine ? { weillLine } : {}),
       ...(campusLineOf(inst, s.campus) ? { campusLine: true as const } : {}),
       ...(s.campus === "ithaca" && !givenAgrees && rule !== null && netidFitsRecord(p.cwid, f)
@@ -1018,6 +1042,20 @@ export function assembleEvidence(args: {
       recordModifiedAt: f.modifiedAt,
       ...(isOnFile ? { onFile: true as const } : {}),
     });
+  }
+  // One iD, two open Cornell Ithaca people whose department it names: the department
+  // cannot tell them apart, so it counts for neither.
+  const unitRows = Map.groupBy(
+    rows.filter((r) => !r.onFile && r.evidenceDetail.unitEntry),
+    (r) => r.orcid,
+  );
+  for (const same of unitRows.values()) {
+    if (same.length < 2) continue;
+    for (const r of same) {
+      delete r.evidenceDetail.unitMatch;
+      delete r.evidenceDetail.unitEntry;
+      r.band = rowBand(r, args);
+    }
   }
   return rows;
 }
@@ -1789,6 +1827,27 @@ async function peopleOnlyMain(): Promise<number> {
   return (await ratePeople({ known: new Map(), dryRun })).length;
 }
 
+/** NetID → every department Cornell's directory lists for the person, from the table
+ *  etl/ithaca-roster reads. Empty when reciterdb cannot be read: the pairs are then
+ *  compared with `scholar.primary_department` alone, which can only rate them lower. */
+async function loadIthacaDepartments(): Promise<Map<string, string[]>> {
+  try {
+    const rows = (await withReciterConnection((conn) =>
+      conn.query(`SELECT netid, all_departments FROM identity_cornell WHERE all_departments <> ''`),
+    )) as Array<{ netid: string; all_departments: string }>;
+    // "|Worker Institute|Industrial Relations|"
+    return new Map(
+      rows.map((r) => [
+        r.netid.trim().toLowerCase(),
+        r.all_departments.split("|").map((d) => d.trim()).filter(Boolean),
+      ]),
+    );
+  } catch (err) {
+    console.warn(`Cornell directory departments unavailable (${(err as Error).message})`);
+    return new Map();
+  }
+}
+
 /** Rating people with no profile never fails the scholars' run: last week's stand. */
 async function ratePeopleStep(known: ReadonlyMap<string, RecordFacts>): Promise<void> {
   try {
@@ -1829,10 +1888,15 @@ async function main(): Promise<number> {
   const cornellEmail = new Map(
     ithaca.flatMap((s) => (links.has(s.cwid) ? [[links.get(s.cwid)!, s.email] as const] : [])),
   );
+  const departments = ithacaOn ? await loadIthacaDepartments() : new Map<string, string[]>();
   const byCwid = new Map(
     [...active, ...ithaca].map((s) => [
       s.cwid,
-      { ...s, cornellEmail: cornellEmail.get(s.cwid) ?? null },
+      {
+        ...s,
+        cornellEmail: cornellEmail.get(s.cwid) ?? null,
+        departments: s.campus === "ithaca" ? departments.get(s.cwid.toLowerCase()) : undefined,
+      },
     ]),
   );
   const dismissed = new Set(

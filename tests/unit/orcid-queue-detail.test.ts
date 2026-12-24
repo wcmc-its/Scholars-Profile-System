@@ -21,6 +21,9 @@ describe("asDetail", () => {
       netidFits: true,
     });
     expect(asDetail(STORED)).not.toHaveProperty("unitMatch");
+    const unitEntry = { kind: "education", department: "Physics" };
+    expect(asDetail({ ...STORED, unitEntry })).toMatchObject({ unitEntry });
+    expect(asDetail({ ...STORED, unitEntry: { kind: "x", department: "Physics" } })).not.toHaveProperty("unitEntry");
     expect(asDetail(STORED)).not.toHaveProperty("netidFits");
   });
 
