@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
@@ -141,5 +141,33 @@ describe("HeadshotAvatar", () => {
     );
     const root = getRoot(container);
     expect(root.className).toContain("size-6");
+  });
+});
+
+describe("HeadshotAvatar alt text", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // jsdom never loads images, so Radix never mounts the <img>. Report every
+  // image as already loaded.
+  function stubLoadedImage() {
+    vi.stubGlobal(
+      "Image",
+      class {
+        complete = true;
+        naturalWidth = 100;
+        src = "";
+        addEventListener() {}
+        removeEventListener() {}
+      },
+    );
+  }
+
+  it("is empty by default and set only when a caller passes it", () => {
+    stubLoadedImage();
+    const photo = { cwid: "abc1234", preferredName: "Jane Doe", size: "lg" } as const;
+    const plain = render(<HeadshotAvatar {...photo} />);
+    expect(plain.container.querySelector("img")?.getAttribute("alt")).toBe("");
+    const named = render(<HeadshotAvatar {...photo} alt="Jane Doe, MD" />);
+    expect(named.container.querySelector("img")?.getAttribute("alt")).toBe("Jane Doe, MD");
   });
 });

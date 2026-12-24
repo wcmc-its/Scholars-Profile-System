@@ -15,7 +15,7 @@
  *  - ORCID not yet emitted — schema field doesn't exist; tracked in #171
  *
  * #684 name-signal additions:
- *  - mainEntityOfPage always emitted, equal to url
+ *  - mainEntityOfPage always emitted; names the headshot as primary image when there is one
  *  - givenName/additionalName/familyName derived from nameParts (postnominal-free)
  *  - honorificSuffix from the postnominal
  *  - alternateName = bare name, only when it differs from the display name
@@ -181,9 +181,20 @@ describe("buildPersonJsonLd", () => {
   });
 
   // #684 — name-signal additions.
-  it("always emits mainEntityOfPage equal to url", () => {
+  it("names the scholar's headshot as the page's primary image", () => {
     const ld = buildPersonJsonLd(baseInput);
+    expect(ld.mainEntityOfPage).toEqual({
+      "@type": "WebPage",
+      "@id": ld.url,
+      url: ld.url,
+      primaryImageOfPage: baseInput.identityImageEndpoint,
+    });
+  });
+
+  it("emits mainEntityOfPage as the bare url, and no image, when there is no photo", () => {
+    const ld = buildPersonJsonLd({ ...baseInput, identityImageEndpoint: "" });
     expect(ld.mainEntityOfPage).toBe(ld.url);
+    expect(ld.image).toBeUndefined();
   });
 
   it("decomposes nameParts into given/additional/family + honorificSuffix", () => {
