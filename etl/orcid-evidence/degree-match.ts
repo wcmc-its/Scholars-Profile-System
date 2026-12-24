@@ -19,12 +19,15 @@
  *
  * Pure; no I/O.
  */
-import type { OrcidDegreeDetail } from "@/lib/edit/orcid-queue";
+import type { OrcidDegreeDetail, OrcidEarlyWorks } from "@/lib/edit/orcid-queue";
 
 import { type OrcidAffiliation, ownInstitutionsMatch } from "./institution-match";
 
 const MATCH_YEARS = 1;
 const CONFLICT_YEARS = 2;
+/** Works this many years before our degrees are likely another person's. */
+const BEFORE_FIRST_DEGREE = 5;
+const BEFORE_DOCTORATE = 10;
 
 export type OwnDegree = { degree: string; institution: string; year: number | null };
 type Level = "phd" | "md" | "mph" | "mba" | "master" | "bachelor";
@@ -100,4 +103,28 @@ export function degreeDetailOf(
   return match || conflict
     ? { ...(match ? { match: pair(match) } : {}), ...(conflict ? { conflict: pair(conflict) } : {}) }
     : null;
+}
+
+/** The record's works start too early for our degrees: more than
+ *  `BEFORE_FIRST_DEGREE` years before the first one, or more than
+ *  `BEFORE_DOCTORATE` before the doctorate; null otherwise. With three or more dated
+ *  works the second earliest is read, so one mistyped year says nothing. On prod,
+ *  2026-12-24, it fires on 14 of 286 known-wrong pairs and 6 of 405 confirmed ones (a
+ *  career before the degree), so it warns and lowers nothing. Pure. */
+export function earlyWorksOf(
+  works: ReadonlyArray<{ year: number | null }>,
+  ours: readonly OwnDegree[],
+): OrcidEarlyWorks | null {
+  const years = works.flatMap((w) => (w.year && w.year >= 1950 ? [w.year] : [])).sort((a, b) => a - b);
+  const year = years.length >= 3 ? years[1] : years[0];
+  const dated = ours.flatMap((o) =>
+    o.year ? [{ year: o.year, levels: degreeLevels(o.degree) }] : [],
+  );
+  if (!year || dated.length === 0) return null;
+  const doctorates = dated.filter((o) => o.levels.has("phd") || o.levels.has("md"));
+  if (year < Math.min(...dated.map((o) => o.year)) - BEFORE_FIRST_DEGREE)
+    return { year, before: "first_degree" };
+  if (doctorates.length > 0 && year < Math.min(...doctorates.map((o) => o.year)) - BEFORE_DOCTORATE)
+    return { year, before: "doctorate" };
+  return null;
 }

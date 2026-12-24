@@ -359,6 +359,11 @@ export type OrcidDegreePair = {
  *  one with our school, level and year, or a doctorate that is not ours. */
 export type OrcidDegreeDetail = { match?: OrcidDegreePair; conflict?: OrcidDegreePair };
 
+/** The record's works start too early for the scholar's degrees (`earlyWorksOf`):
+ *  `year` is where they start, `before` the degree they are too far ahead of. Our own
+ *  year is left out: the profile can hide it. */
+export type OrcidEarlyWorks = { year: number; before: "first_degree" | "doctorate" };
+
 /** Every education and job entry on an iD's public record. Shown, never scored. */
 export type OrcidRecordAffiliations = {
   /** All of the record's entries; `entries` is capped. */
@@ -452,6 +457,9 @@ export type OrcidEvidenceDetail = {
   affiliations?: OrcidRecordAffiliations;
   /** Absent when the degrees say nothing either way, and on rows an earlier run wrote. */
   degrees?: OrcidDegreeDetail;
+  /** A warning, never scored. Absent when the dates fit or either side has none, and on
+   *  rows an earlier run wrote. */
+  earlyWorks?: OrcidEarlyWorks;
   /** A cornell.edu address on the record (an inst_match fact on its own). */
   institutionEmail: string | null;
   /** The scholar's email the record lists as verified. */

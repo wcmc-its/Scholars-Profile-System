@@ -1509,6 +1509,10 @@ export function asDetail(v: unknown): OrcidEvidenceDetail | null {
     ...(d.netidFits === true ? { netidFits: true as const } : {}),
     ...(asAffiliations(d.affiliations) ? { affiliations: asAffiliations(d.affiliations)! } : {}),
     ...(asDegrees(d.degrees) ? { degrees: asDegrees(d.degrees)! } : {}),
+    ...(typeof d.earlyWorks?.year === "number" &&
+    (d.earlyWorks.before === "first_degree" || d.earlyWorks.before === "doctorate")
+      ? { earlyWorks: { year: d.earlyWorks.year, before: d.earlyWorks.before } }
+      : {}),
     ...(d.firstLook === true ? { firstLook: true as const } : {}),
   };
 }
