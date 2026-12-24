@@ -529,8 +529,6 @@ export type BandFlags = {
   /** `ORCID_UNIQUE_NAME_OWN_CAMPUS`: the unique-name rule asks for a line on the
    *  scholar's own campus (`campusLine`) instead of a Weill Cornell line. */
   uniqueNameOwnCampus?: boolean;
-  /** `ORCID_TWO_KINDS_BAND` */
-  twoKindsBand?: boolean;
 };
 
 type BandRow = Pick<
@@ -582,7 +580,7 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
   if (lifted === "email_verified") return lifted;
   return (flags.weillLineBand === true && isWeillLineStrong(r)) ||
     (flags.uniqueNameBand === true && isUniqueNameStrong(r, flags.uniqueNameOwnCampus === true)) ||
-    (flags.twoKindsBand === true && isTwoKindsStrong(r)) ||
+    isTwoKindsStrong(r) ||
     isDegreeStrong(r)
     ? "strong"
     : lifted;
@@ -804,8 +802,6 @@ export function assembleEvidence(args: {
   titleSignal?: boolean;
   /** `ORCID_WEILL_LINE_BAND`. Absent = false: `weillLine` is stored, the band ignores it. */
   weillLineBand?: boolean;
-  /** `ORCID_TWO_KINDS_BAND`. Absent = false: `unitMatch` is stored, the band ignores it. */
-  twoKindsBand?: boolean;
   /** `ORCID_UNIQUE_NAME_BAND`. No effect here: `nameCount` is looked up after assembly. */
   uniqueNameBand?: boolean;
   /** cwid → the scholar's appointment years, for `weillLine`. Absent = none known. */
@@ -1365,20 +1361,6 @@ export function titleSignalShift(
     { ...flags, nameOnlyCap: true, titleSignal: false },
     { ...flags, nameOnlyCap: true, titleSignal: true },
   );
-}
-
-/** `ORCID_TWO_KINDS_BAND`: exactly "on" rates a clean pair with two or more kinds of
- *  evidence Strong. */
-export function isTwoKindsBandEnabled(): boolean {
-  return process.env.ORCID_TWO_KINDS_BAND === "on";
-}
-
-/** Rows whose band the two-kinds rule would change, as `nameOnlyCapShift`. Pure. */
-export function twoKindsShift(
-  rows: readonly EvidenceRow[],
-  flags: BandFlags = {},
-): Record<string, number> {
-  return bandMoves(rows, { ...flags, twoKindsBand: false }, { ...flags, twoKindsBand: true });
 }
 
 /** `ORCID_UNIQUE_NAME_BAND`: exactly "on" rates a clean pair with a Weill Cornell
@@ -2084,7 +2066,6 @@ async function main(): Promise<number> {
     rpmRejectedContests: isRpmRejectedContestsEnabled(),
     titleSignal: isTitleSignalEnabled(),
     weillLineBand: isWeillLineBandEnabled(),
-    twoKindsBand: isTwoKindsBandEnabled(),
     uniqueNameBand: isUniqueNameBandEnabled(),
     uniqueNameOwnCampus: isUniqueNameOwnCampusEnabled(),
   };
@@ -2206,7 +2187,7 @@ async function main(): Promise<number> {
     `unique-name rule, own-campus line ${flags.uniqueNameOwnCampus ? "ON" : "off (ORCID_UNIQUE_NAME_OWN_CAMPUS)"}: ${rows.filter((r) => r.evidenceDetail.campusLine).length} rows with a line on the scholar's own campus; band moves it makes with the unique-name rule on: ${JSON.stringify(bandMoves(rows, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: false }, { ...flags, uniqueNameBand: true, uniqueNameOwnCampus: true }))}`,
   );
   console.log(
-    `two-kinds rule ${flags.twoKindsBand ? "ON" : "off (ORCID_TWO_KINDS_BAND)"}: ${rows.filter((r) => r.evidenceDetail.unitMatch).length} rows naming our department or division; band moves it makes: ${JSON.stringify(twoKindsShift(rows, flags))}`,
+    `two-kinds rule: ${rows.filter((r) => r.evidenceDetail.unitMatch).length} rows naming our department or division; ${rows.filter(isTwoKindsStrong).length} with two or more kinds of evidence`,
   );
   const lifted = rows.filter((r) => {
     const without = { ...r, evidenceDetail: { ...r.evidenceDetail, degrees: undefined } };

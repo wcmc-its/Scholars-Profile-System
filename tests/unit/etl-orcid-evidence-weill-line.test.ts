@@ -10,7 +10,6 @@ import {
   isUniqueNameStrong,
   isWeillLineStrong,
   rowBand,
-  twoKindsShift,
   uniqueNameShift,
   scholarAskName,
   wantsNameCount,
@@ -185,7 +184,7 @@ describe("the unique-name band", () => {
 });
 
 describe("two kinds of evidence", () => {
-  const ON2 = { twoKindsBand: true, nameOnlyCap: true, historyBand: true, bylineBand: true };
+  const ON2 = { nameOnlyCap: true, historyBand: true, bylineBand: true };
   const history = (name: string) => ({
     institutions: [
       { orcid: { name, kind: "employment", start: 2019, end: null }, ours: { name, source: "identity" } },
@@ -204,7 +203,6 @@ describe("two kinds of evidence", () => {
     ["another institution and a byline", noInst, { ...history("Example Cancer Center"), ...byline() }],
   ] as const)("Strong on %s, past the name-only cap", (_, over, detail) => {
     expect(rowBand(row(over, { ...none, ...detail }), ON2)).toBe("strong");
-    expect(rowBand(row(over, { ...none, ...detail }), { ...ON2, twoKindsBand: false })).not.toBe("strong");
   });
 
   it.each([
@@ -212,10 +210,10 @@ describe("two kinds of evidence", () => {
     ["Cornell twice, once from Identity", {}, history("Cornell University")],
     ["a shared paper and a byline, one kind", { ...noInst, shared: 1 }, byline()],
     ["a contested byline", {}, byline({ rejected: 1 })],
-  ] as const)("one kind: %s keeps its rating", (_, over, detail) => {
+  ] as const)("one kind: %s is not Strong", (_, over, detail) => {
     const r = row(over, { ...none, ...detail });
     expect(evidenceKinds(r)).toBe(1);
-    expect(rowBand(r, ON2)).toBe(rowBand(r, { ...ON2, twoKindsBand: false }));
+    expect(rowBand(r, ON2)).not.toBe("strong");
   });
 
   it("not with a name that disagrees, a competitor or a ReCiter rejection", () => {
@@ -226,10 +224,6 @@ describe("two kinds of evidence", () => {
     expect(rowBand(row({ emailVerified: true }, two), ON2)).toBe("email_verified");
   });
 
-  it("logs the moves with the flag off", () => {
-    const rows = [row({}, { ...none, unitMatch: "Surgery" }), row({}, none)] as unknown as Parameters<typeof twoKindsShift>[0];
-    expect(twoKindsShift(rows, { nameOnlyCap: true })).toEqual({ "weak->strong": 1 });
-  });
 });
 
 describe("unitMatchOf", () => {
