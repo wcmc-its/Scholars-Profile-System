@@ -18,7 +18,7 @@
  * branching choice via the JSX it returns (component name + props) or the
  * thrown sentinel from `redirect()` / `notFound()`.
  */
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockGetSession,
@@ -107,16 +107,18 @@ vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: async () => false }));
 vi.mock("@/lib/edit/cancer-center-reports", () => ({
   loadReportableUnitsForActor: async () => [],
 }));
+const NO_UNITS = {
+  departments: [] as unknown[],
+  divisions: [],
+  centers: [],
+  cores: [],
+  institutions: [],
+  colleges: [],
+  total: 0,
+};
+const units = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@/lib/edit/manageable-units", () => ({
-  loadManageableUnits: async () => ({
-    departments: [],
-    divisions: [],
-    centers: [],
-    cores: [],
-    institutions: [],
-    colleges: [],
-    total: 0,
-  }),
+  loadManageableUnits: async () => units.current ?? NO_UNITS,
   loadAllUnitsDirectory: async () => [],
 }));
 vi.mock("@/components/edit/edit-page", () => ({
@@ -378,5 +380,54 @@ describe("/edit/scholar/[cwid] — authorization matrix", () => {
     const forbidden = asElement((result.props.children as unknown[])[1]);
     expect(forbidden.type).toBe(mockForbiddenEditPage);
     expect(mockEditPage).not.toHaveBeenCalled();
+  });
+
+  describe("the ORCID card's link to the evidence", () => {
+    const HREF = "/edit/orcid-queue?tab=onfile&open=sch001";
+    const withOrcid = (orcid: string | null) => {
+      const ctx = fakeCtx("sch001");
+      return { ...ctx, scholar: { ...ctx.scholar, orcid } };
+    };
+    const hrefFor = async (session: object, orcid: string | null = "0000-0000-0000-0001") => {
+      mockGetEditSession.mockResolvedValue(session);
+      mockLoadEditContext.mockResolvedValue(withOrcid(orcid));
+      const el = asElement(await EditScholarPage({ params: params("sch001") }));
+      expect(el.type).toBe(mockEditPage);
+      return el.props.orcidEvidenceHref;
+    };
+    beforeEach(() => {
+      vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+      vi.stubEnv("ORCID_CONFIRMED_VIEW", "on");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      units.current = null;
+    });
+
+    it("a superuser gets it, only with an iD on file and the view on", async () => {
+      expect(await hrefFor(ADMIN)).toBe(HREF);
+      expect(await hrefFor(ADMIN, null)).toBeNull();
+      vi.stubEnv("ORCID_CONFIRMED_VIEW", "off");
+      expect(await hrefFor(ADMIN)).toBeNull();
+    });
+
+    it("an administrator of the scholar's unit gets it", async () => {
+      units.current = { ...NO_UNITS, departments: [{ code: "DEPT-MED" }], total: 1 };
+      mockGetSession.mockResolvedValue({ cwid: "uadm01" });
+      mockScholarFindUnique.mockResolvedValue({ deptCode: "DEPT-MED", divCode: null, deletedAt: null });
+      mockUnitAdminFindMany.mockResolvedValue([
+        { entityType: "department", entityId: "DEPT-MED", role: "curator" },
+      ]);
+      mockDepartmentFindUnique.mockResolvedValue({ name: "Medicine" });
+      expect(await hrefFor({ cwid: "uadm01", isSuperuser: false })).toBe(HREF);
+    });
+
+    it("the scholar, an observer and a content editor do not", async () => {
+      expect(await hrefFor({ cwid: "sch001", isSuperuser: false })).toBeNull();
+      expect(await hrefFor(OBSERVER)).toBeNull();
+      expect(
+        await hrefFor({ cwid: "cedit1", isSuperuser: false, isCommsSteward: true, isContentEditor: true }),
+      ).toBeNull();
+    });
   });
 });

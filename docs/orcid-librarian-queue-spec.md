@@ -435,6 +435,10 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 - On the compare card, a competing scholar's name is the same kind of link when `ORCID_LOOKUP` is on: To review when they are in its list, else the look-up for their CWID. Outside the viewer's units it stays a name.
 - On the look-up's person card, a scholar a record is also on file for or a candidate for is a link to the tab that lists them (`dest` on `OrcidFirstLookOther`). A person it is ruled out for has no tab, and no link.
 
+### The link from the profile
+
+The ORCID card on a scholar's `/edit` profile shows "See the evidence" beside the iD on file. It opens `/edit/orcid-queue?tab=onfile&open=<cwid>`, this tab on that person's card. The page computes it (`orcidEvidenceHref`, `app/edit/scholar/[cwid]/page.tsx`) for the viewers the card opens for: a superuser, or an administrator of a unit that holds the scholar. Nobody else gets the link, the scholar included.
+
 ### Shared pieces
 
 Exported from `compare-card.tsx` and used by both cards: `Row`, `Fact`, `NameFact`, `SharedOf`, `BylineFact`, `RpmRejected`, `WorksBlock`. The On file pieces are in `components/edit/orcid-queue/on-file.tsx`.

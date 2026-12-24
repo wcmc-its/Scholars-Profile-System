@@ -37,6 +37,8 @@ import { isBibliometricsEnabled } from "@/lib/edit/bibliometrics";
 import { isRailRestructureEnabled } from "@/lib/edit/rail-layout";
 import { isCoiGapHintEnabled } from "@/lib/edit/coi-gap-hint";
 import { isMenteeSuggestionsEnabled } from "@/lib/edit/mentee-suggestions-flag";
+import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
+import { isOrcidQueueTabVisible } from "@/lib/edit/orcid-queue";
 import { isOrcidSuggestionEnabled } from "@/lib/edit/orcid-suggestion-flag";
 import { isProfileLinksEnabled } from "@/lib/edit/profile-links";
 import { isReporterMatchV2Enabled } from "@/lib/edit/reporter-match";
@@ -297,6 +299,15 @@ export default async function EditScholarPage({
           conferringUnitName: u.conferringUnitName,
         }));
 
+  // The ORCID iDs page's On file card, for a viewer it opens for: a superuser, or an
+  // administrator of a unit that holds this scholar (`consoleTabs` has the page's own gate).
+  const orcidEvidenceHref =
+    ctx.scholar.orcid &&
+    isOrcidConfirmedViewEnabled() &&
+    isOrcidQueueTabVisible(session, isUnitAdmin && consoleTabs?.orcidQueue === true)
+      ? `/edit/orcid-queue?tab=onfile&open=${encodeURIComponent(targetCwid)}`
+      : null;
+
   return (
     <EditPage
       ctx={ctx}
@@ -316,6 +327,7 @@ export default async function EditScholarPage({
       profilesNavVisible={consoleTabs?.profiles ?? false}
       reciterPendingEnabled={reciterPendingEnabled}
       orcidTabEnabled={isOrcidSuggestionEnabled()}
+      orcidEvidenceHref={orcidEvidenceHref}
       profileLinksEnabled={isProfileLinksEnabled()}
       grantRecsEnabled={isGrantRecsEnabled()}
       // #1609 — Save / Not relevant: same actor rule as mentee suggestions (self

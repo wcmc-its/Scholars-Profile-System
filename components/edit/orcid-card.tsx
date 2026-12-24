@@ -70,6 +70,8 @@ export type OrcidCardProps = {
   shownOnProfile?: boolean;
   /** Offer "Connect your ORCID iD" — `ORCID_CONNECT` on and the scholar's own view. */
   connectEnabled?: boolean;
+  /** The ORCID iDs page's On file card for this person; null = the viewer cannot open it. */
+  evidenceHref?: string | null;
 };
 
 const CONNECT_OUTCOME: Record<string, { text: string; error: boolean }> = {
@@ -153,6 +155,7 @@ export function OrcidCard({
   confirmMethod = null,
   shownOnProfile = false,
   connectEnabled = false,
+  evidenceHref = null,
 }: OrcidCardProps) {
   const router = useRouter();
   const subject = mode === "superuser" ? firstName(scholarName) : null;
@@ -420,6 +423,15 @@ export function OrcidCard({
           "orcid-on-file",
           saved !== undefined ? "Confirmed by you" : provenanceLine(confirmMethod, subject),
         )}
+      {current && evidenceHref && (
+        <a
+          href={evidenceHref}
+          className="text-apollo-slate w-fit text-sm hover:underline"
+          data-testid="orcid-evidence-link"
+        >
+          See the evidence
+        </a>
+      )}
       {current && status === "authenticated" && (
         // ADR-016 D3: off the public profile by default; only an authenticated iD can show.
         <label className="flex items-center gap-2 text-sm" data-testid="orcid-show-on-profile">

@@ -720,7 +720,7 @@ describe("the page", () => {
     filter = EMPTY_ORCID_QUEUE_FILTER,
     initialLookup = null as string | null,
     initialOpen = null as string | null,
-    initialTab = null as "nis" | null,
+    initialTab = null as "nis" | "onfile" | null,
   } = {}) {
     render(
       <OrcidQueue
@@ -852,6 +852,14 @@ describe("the page", () => {
     mount({ initialTab: "nis" });
     expect(selected("nis")).toBe("true");
     expect(selected("review")).toBe("false");
+  });
+
+  it("?tab=onfile&open= (the profile's See the evidence) opens that person on On file", () => {
+    stubFetch();
+    mount({ summaries: [SUMMARY], initialTab: "onfile", initialOpen: "cho2077" });
+    expect(selected("confirmed")).toBe("true");
+    expect(selected("review")).toBe("false");
+    expect((screen.getByTestId("orcid-confirmed-search") as HTMLInputElement).value).toBe("cho2077");
   });
 
   it("?open= for someone To review does not list keeps the look-up open on them", async () => {

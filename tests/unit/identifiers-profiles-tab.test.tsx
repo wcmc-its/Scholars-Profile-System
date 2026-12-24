@@ -357,6 +357,18 @@ describe("OrcidCard — Connect your ORCID iD (#3115)", () => {
     cleanup();
   });
 
+  it("links to the evidence only when the page gave a link and an iD is on file", () => {
+    const href = "/edit/orcid-queue?tab=onfile&open=abc1234";
+    render(<OrcidCard {...base} onFile={ID} evidenceHref={href} />);
+    expect(screen.getByTestId("orcid-evidence-link").getAttribute("href")).toBe(href);
+    cleanup();
+    render(<OrcidCard {...base} onFile={ID} />);
+    expect(screen.queryByTestId("orcid-evidence-link")).toBeNull();
+    cleanup();
+    render(<OrcidCard {...base} onFile={null} evidenceHref={href} />);
+    expect(screen.queryByTestId("orcid-evidence-link")).toBeNull();
+  });
+
   it("a suggested iD, scholar's own view: sign-in leads; one-click confirm and Not me sit below it", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, orcid: null }) });
     vi.stubGlobal("fetch", fetchMock);

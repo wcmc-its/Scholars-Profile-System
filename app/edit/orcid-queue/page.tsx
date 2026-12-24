@@ -336,7 +336,7 @@ export default async function OrcidQueuePage({
         nisDecide={isOrcidNotInScholarsDecideEnabled()}
         initialLookup={typeof params.lookup === "string" ? params.lookup : null}
         initialOpen={typeof params.open === "string" ? params.open.trim().toLowerCase() : null}
-        initialTab={params.tab === "nis" ? "nis" : null}
+        initialTab={params.tab === "nis" || params.tab === "onfile" ? params.tab : null}
       />
     </ConsoleShell>
   );

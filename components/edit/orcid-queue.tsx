@@ -153,8 +153,10 @@ export function OrcidQueue({
   /** `?open=` (ORCID coverage's Start with these): open this person's evidence in To
    *  review when they are listed there; else `initialLookup` stays open on them. */
   initialOpen?: string | null;
-  /** `?tab=nis` (ORCID coverage's people who left): open on Former and alumni. */
-  initialTab?: "nis" | null;
+  /** `?tab=nis` (ORCID coverage's people who left): open on Former and alumni.
+   *  `?tab=onfile&open=` (the profile's "See the evidence"): open that person's card
+   *  on the On file tab. */
+  initialTab?: "nis" | "onfile" | null;
   /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
   lookupSearch?: boolean;
   /** `ORCID_UNIT_ADMIN_FLAG` is on: a unit administrator gets "Flag for the
@@ -333,9 +335,11 @@ export function OrcidQueue({
    *  its list, else the look-up, which says where they are. */
   const openScholar = (cwid: string) =>
     summaries.some((s) => s.cwid === cwid) ? openFromLookup("review", cwid) : runLookup(cwid);
-  // Once, on arrival: the deep link names someone To review lists.
+  // Once, on arrival: the deep link names someone On file or To review lists.
   useEffect(() => {
-    if (initialOpen && summaries.some((s) => s.cwid === initialOpen))
+    if (initialTab === "onfile") {
+      if (confirmedView && initialOpen) openFromLookup("onfile", initialOpen);
+    } else if (initialOpen && summaries.some((s) => s.cwid === initialOpen))
       openFromLookup("review", initialOpen);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
