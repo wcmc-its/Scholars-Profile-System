@@ -308,6 +308,7 @@ describe("loadOrcidPeopleRows", () => {
           scholar({ cwid: "abc0003", preferredName: "Third Person", orcid: OTHER }),
         ]),
       },
+      scholarIdentityLink: { findMany: vi.fn(async () => []) },
       orcidDismissal: { findMany: vi.fn(async () => [{ cwid: "abc0003", orcid: OTHER }]) },
       grant: { groupBy: vi.fn(async () => [{ cwid: "abc0001" }]) },
       centerMembership: { findMany: centerFind },

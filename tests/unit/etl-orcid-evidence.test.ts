@@ -349,6 +349,24 @@ describe("recordFacts + the per-pair evidence", () => {
     expect(onFile).toEqual([]);
   });
 
+  it("a verified email on the person's linked Cornell record counts for the CWID", () => {
+    const args = {
+      pairs: [{ cwid: "jd0001", orcid: ORCID }],
+      onFile: new Set<string>(),
+      facts: new Map([
+        [ORCID, { ...f, emails: [{ email: "jd1@cornell.edu", verified: true }] }],
+      ]),
+      works: indexScholarWorks([]),
+      active: [JANE],
+    };
+    const linked = { ...JANE, cornellEmail: "JD1@cornell.edu" };
+    const run = (s: typeof JANE) =>
+      assembleEvidence({ ...args, scholars: new Map([["jd0001", s]]) })[0]!;
+    expect(run(linked)).toMatchObject({ emailVerified: true, band: "email_verified" });
+    expect(run(linked).evidenceDetail.email).toBe("jd1@cornell.edu");
+    expect(run(JANE).emailVerified).toBe(false);
+  });
+
   it("a coauthor's iD (neither given name nor surname agrees) gets no row and is no rule-2 competitor", () => {
     const coauthor = { ...f, names: ["francesco soria"], given: "Francesco", family: "Soria" };
     const rows = assembleEvidence({

@@ -36,6 +36,7 @@ import { DATA_QUALITY_EXPORT_CAP } from "@/lib/api/data-quality";
 import { toCsv, type CsvCell } from "@/lib/csv";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { isEnrolledDoctoralStudent, isPubliclyDisplayed } from "@/lib/eligibility";
+import { linkedOnFile, withLinkedOrcid } from "@/lib/edit/linked-records";
 import {
   CAMPUS_LABELS,
   lensCollegeName,
@@ -234,7 +235,7 @@ export async function loadOrcidPeopleRows(
 ): Promise<OrcidPersonRow[]> {
   if (cwids.length === 0) return [];
   const list = [...cwids];
-  const [scholars, dismissals, nih, center, students, suggestions] = await Promise.all([
+  const [stored, storedDismissals, nih, center, students, suggestions, linked] = await Promise.all([
     db.scholar.findMany({
       where: { cwid: { in: list } },
       select: {
@@ -262,7 +263,10 @@ export async function loadOrcidPeopleRows(
       select: { cwid: true, program: true, expectedGradYear: true },
     }),
     loadBestOpenSuggestions(db),
+    linkedOnFile(db, list),
   ]);
+  // As the page counts it: a Cornell row reads its iD from the person's CWID row.
+  const { rows: scholars, dismissals } = withLinkedOrcid(stored, storedDismissals, linked);
   const dismissed = new Set(
     withoutDismissed(
       scholars.flatMap((s) => (s.orcid === null ? [] : [{ cwid: s.cwid, orcid: s.orcid }])),

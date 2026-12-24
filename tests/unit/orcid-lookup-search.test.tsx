@@ -197,6 +197,7 @@ function fakeClient({ held = true } = {}) {
     orcidCandidate: table([
       { cwid: "eok3001", orcid: ID_HELD, source: "orcid_works", sourceDetail: null },
     ]),
+    scholarIdentityLink: table([]),
     orcidDismissal: table(dismissals),
     education: table([{ cwid: "ano4012", institution: "University of Ibadan" }]),
     profileAppointment: table([

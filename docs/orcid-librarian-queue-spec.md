@@ -218,7 +218,7 @@ No migration: `evidence_detail.byline` (`OrcidBylineDetail`). An ORCID record ca
 - **Band rule** (`bandOf`), only when `ORCID_BYLINE_BAND` is exactly "on" (cdk etl-stack: on in both envs since 2026-11-24): with names that agree and no competitor, two or more uncontested byline papers are Strong, one is at least Moderate. Off, each run logs the moves the term would make (`bylineBandShift`), as `ORCID_HISTORY_BAND` did. The guide's copy says the papers count; change it with the flag.
 - **Crossref flag** (`ORCID_BYLINE_CROSSREF`, exactly "on"; cdk etl-stack: on in both envs since 2026-11-25): it matters only with `ORCID_BYLINE_BAND` on. Off, `total`, `rejected`, `otherHolders` and `otherIds` are PubMed's alone, so the band, "(contested)" and the counts are what they were; the papers only Crossref prints are listed, counted in `uncounted`, and the tab says they don't count; what contests the iD only in Crossref is in `uncountedContests`, shown on the tab and read by nothing else. On, all of them come from PubMed and Crossref together and both `uncounted` fields are absent. Either way each run logs the moves Crossref makes beyond PubMed's (`bylineCrossrefShift`). The guide's copy holds either way: it says the card tells when Crossref's papers don't count.
 - **Bulk confirm did not widen** at first: the server floor for WCM needed ≥ 3 shared works and an institution match besides Strong, so a pair Strong by its byline papers alone was reviewed one at a time. Superseded by the byline route below. Ithaca's floor needs an Affiliation Manager or web-page source, which makes such a pair Strong on its own; byline papers do not change it.
-- **Not done**: a person with both a CWID and a NetID counts as their own rival (`scholar_identity_link` is not read), which can only keep a rating down. Europe PMC bylines. OpenAlex's author clustering is not byline evidence.
+- **Not done**: a paper accepted in ReCiter under a person's linked NetID still counts as another holder's byline, which can only keep a rating down. (The iD on file on that record no longer does: see "One person, two records".) Europe PMC bylines. OpenAlex's author clustering is not byline evidence.
 
 ## Bulk review: the byline route and one control row (2026-11-26)
 
@@ -521,7 +521,7 @@ The request names the destination (`to`), so the server checks it for itself and
 
 - in scope: a superuser, or a unit administrator whose units cover that scholar (`queueWriteAccess`, the same check made for the person the iD is on file for). 403 `other_not_in_scope`.
 - a live scholar in the queue's population (`inQueuePopulation`) with an open evidence row for this iD in band Strong or Email verified, read on the writer inside the transaction. That is what makes someone an "Also fits" scholar on the card (`loadOtherStrong`). Anyone else, whatever the CWID, is 404 `other_not_claimant`: someone with no pair for the iD, a weaker pair, a scored on-file row, someone who has left, a staff CWID.
-- not this person's own record on the other campus: no `known`-band `scholar_identity_link` row joins the two, in either direction (`linkedRecords`, the query `assertOrcidFree` runs). 409 `other_linked_record`, before the Remove. A To review Confirm for that record is refused with `on_linked_record` because the WCM row holds the iD; inside a Move the Remove has already cleared the holder by the time the Confirm checks, so the Move makes the check itself.
+- not this person's own Cornell record (`linkedNetids`): their iD is kept on the CWID. 409 `other_linked_record`, before the Remove. A Move the other way, from the Cornell record to the CWID, is allowed. A To review Confirm for that record is refused with `on_linked_record` because the WCM row holds the iD; inside a Move the Remove has already cleared the holder by the time the Confirm checks, so the Move makes the check itself.
 - `confirmPair` then also requires the pair not to be ruled out for them and no iD on file for them.
 
 So the destination is always someone the card could have shown this viewer, and the Confirm is one To review would have allowed.
@@ -533,7 +533,7 @@ Each with nothing written.
 - 409 `other_on_file`: the other scholar already has an iD on file, this one or another. Move is never a Replace: the reviewer opens that scholar and decides there.
 - 409 `confirmed_by_person`: the iD on this person was confirmed by the person, by a proxy or by ORCID sign-in. The same check Remove makes, in the same function. The card has no decision bar for such an iD, so no button.
 - 409 `other_dismissed`: the iD is ruled out for the other scholar.
-- 409 `other_linked_record`: the other scholar is this same person's record on the other campus. The iD stays where it is.
+- 409 `other_linked_record`: the other scholar is this same person's Cornell record. The iD stays on the CWID.
 - 409 `held_by_other` / `on_linked_record`: a third record holds the iD (`assertOrcidFree`).
 - 403 `impersonation_refused` under View as; 403 `not_in_scope` / `other_not_in_scope` for a unit administrator without both people.
 - 409 `state_changed`: this person no longer holds that iD, or it was confirmed by the person between the read and the write.
@@ -574,7 +574,7 @@ Refusals are item codes, as for the other On file decisions: `state_changed` whe
 
 ### Limits
 
-- The button is shown for an "Also fits" scholar who is this person's own record on the other campus: the card does not read the link. The write is refused with `other_linked_record`.
+- The button is shown for an "Also fits" scholar who is this person's own Cornell record until the next weekly evidence run drops that record's row: the card does not read the link. The write is refused with `other_linked_record`.
 - `other_on_file` is still answered when the other scholar got an iD after the card loaded; the message says to open them.
 - The other scholar's evidence row for the iD stays an open row until the weekly run, as after any To review Confirm, and the To review list loaded on the page is not read again.
 - An Undo after the nightly push to WCM Identity has run in the same 15 minutes: Identity has the iD on the other scholar until the next push.
@@ -1058,3 +1058,13 @@ An Affiliation Manager pair (Cornell's own NetID to iD list) is Strong when nobo
 - `name_agrees` stays false and the card still says the given name differs, with "The NetID fits the name on ORCID".
 - Bulk review still refuses a name that does not agree, so these are confirmed one at a time.
 - Not for a record with no public surname, a web-page pair, or any other source.
+
+## One person, two records (CWID and NetID)
+
+Someone with an active WCM record and a Cornell Ithaca record has one iD, kept on the CWID. `lib/edit/linked-records.ts` is the one definition of the link: a `known` row of `scholar_identity_link` (weekly), or the NetID ED lists on the scholar (`scholar.netid`, nightly). `strong` and `possible` matches never count, and a NetID two CWIDs claim is left alone.
+
+- **Evidence run**: the NetID row's candidates are scored under the CWID, and a verified email on the Cornell address counts. An iD verified only through the Cornell address is never auto-confirmed. An iD ruled out on the NetID row is not carried over.
+- **Queue**: one entry, under the CWID, which shows the NetID and can be searched by it. The Cornell record has none, so a Cornell unit administrator who does not reach the CWID no longer sees the person in To review.
+- **Confirm**: on the CWID it also takes the iD off the person's Cornell record if it is on file there (its own audit row, `orcid_set` with `kept_on_cwid`; no dismissal). On the Cornell record it is refused, 409 `kept_on_cwid`. Undo leaves the person undecided, in the queue under the CWID.
+- **Coverage**: the Cornell record counts as having the CWID's iD, or the CWID's open suggestion.
+- **When the CWID record goes inactive** the link stops counting and the Cornell record is reviewed on its own again.

@@ -232,6 +232,12 @@ function fakeClient() {
             .filter(([, s]) => !("deletedAt" in where) || live(s))
             .map(([c, s]) => row(c, s)),
       ),
+      findFirst: vi.fn(
+        async ({ where }: { where: { cwid: { in: string[] }; orcid: string } }) => {
+          const hit = [...scholars()].find(([c, s]) => where.cwid.in.includes(c) && s.orcid === where.orcid);
+          return hit ? row(...hit) : null;
+        },
+      ),
       findUnique: vi.fn(async ({ where }: { where: { cwid: string } }) => {
         const s = scholars().get(where.cwid);
         return s ? row(where.cwid, s) : null;
@@ -352,7 +358,7 @@ function fakeClient() {
         return { count: before - h.state.dismissals.length };
       }),
     },
-    scholarIdentityLink: { count: vi.fn(async () => 0) },
+    scholarIdentityLink: { findMany: vi.fn(async (): Promise<{ cwid: string; netid: string }[]> => []) },
     personOrcid: { count: vi.fn(async () => 0) },
     orcidAuthentication: {
       findMany: vi.fn(async () => []),
@@ -1935,15 +1941,23 @@ describe("POST /api/edit/orcid-queue/recheck: Move to the other scholar (ORCID_C
     expect(scholars().get("bb0002")!.orcid).toBe(ID_C);
   });
 
-  it("the other scholar is the same person's record on the other campus: other_linked_record, nothing written", async () => {
+  it("to the same person's Cornell record: other_linked_record, nothing written", async () => {
     // The confirm's own check cannot see it: after the Remove nobody holds the iD.
-    fake().scholarIdentityLink.count.mockResolvedValueOnce(1 as never);
+    Object.assign(scholars().get("bb0002")!, { campus: "ithaca", status: "external" });
+    fake().scholarIdentityLink.findMany.mockResolvedValue([{ cwid: "aa0001", netid: "bb0002" }]);
     const before = world();
     await refused(await recheck(post(MOVE)), 409, "other_linked_record", before);
-    expect(fake().scholarIdentityLink.count).toHaveBeenCalledWith({
-      where: { band: "known", cwid: { in: ["aa0001", "bb0002"] }, netid: { in: ["aa0001", "bb0002"] } },
-    });
     expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    fake().scholarIdentityLink.findMany.mockResolvedValue([]);
+  });
+
+  it("from the person's Cornell record to their CWID: moved", async () => {
+    Object.assign(scholars().get("aa0001")!, { campus: "ithaca", status: "external" });
+    fake().scholarIdentityLink.findMany.mockResolvedValue([{ cwid: "bb0002", netid: "aa0001" }]);
+    expect((await recheck(post(MOVE))).status).toBe(200);
+    expect(scholars().get("aa0001")!.orcid).toBeNull();
+    expect(scholars().get("bb0002")!.orcid).toBe(ID_A);
+    fake().scholarIdentityLink.findMany.mockResolvedValue([]);
   });
 
   it("the confirm refused AFTER the remove step: the iD is still on file for the first person", async () => {

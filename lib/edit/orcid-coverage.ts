@@ -159,6 +159,7 @@ import {
   fundingScholarWhere,
   parseFunding,
 } from "@/lib/edit/funding-filter";
+import { linkedOnFile, withLinkedOrcid } from "@/lib/edit/linked-records";
 import type { OrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { loadBestOpenSuggestions } from "@/lib/edit/orcid-queue.server";
 import {
@@ -1450,6 +1451,7 @@ export function buildOrcidCoverage(
 export type OrcidCoverageClient = Pick<
   PrismaClient,
   | "scholar"
+  | "scholarIdentityLink"
   | "grant"
   | "personNihProfile"
   | "orcidCandidate"
@@ -1520,7 +1522,7 @@ export async function loadOrcidCoverage(
   /** One college picked: its rows are Cornell departments (by name; they have no code). */
   const oneCollege =
     kind === "college" && params.units.length === 1 && params.units[0].startsWith("college:");
-  const [readScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads, fundedRows, nihNow] = await Promise.all([
+  const [storedScholars, nih, era, candidates, storedDismissals, unitRows, openAuthorship, lensReads, fundedRows, nihNow] = await Promise.all([
     // Same population the Identity ETL writes to (`etl/identity/index.ts`),
     // narrowed to status=active like every other console aggregate.
     db.scholar.findMany({
@@ -1606,6 +1608,13 @@ export async function loadOrcidCoverage(
           select: { cwid: true },
         }),
   ]);
+  // Someone with a WCM and a Cornell record has one iD, kept on the CWID: their
+  // Cornell row counts as having it.
+  const { rows: readScholars, dismissals } = withLinkedOrcid(
+    storedScholars,
+    storedDismissals,
+    params.campus !== undefined || ithacaUnit ? await linkedOnFile(db) : new Map(),
+  );
   // No Rank facet here: instructor / lecturer count as full-time faculty (Paul, 12-18).
   const allScholars = readScholars.map((s) => ({ ...s, roleCategory: foldRankType(s.roleCategory) }));
   const unitMatch = unitRows === null ? null : new Set(unitRows.map((r) => r.cwid));

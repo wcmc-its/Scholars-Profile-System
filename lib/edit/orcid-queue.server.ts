@@ -23,6 +23,7 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { candidatesByPerson, linkedNetids } from "@/lib/edit/linked-records";
 import { fundingScholarWhere } from "@/lib/edit/funding-filter";
 import {
   MANUAL_DIVISION_SOURCE,
@@ -98,6 +99,7 @@ type Client = Pick<
   | "orcidDismissal"
   | "orcidPairSeen"
   | "scholar"
+  | "scholarIdentityLink"
   | "orcidCandidate"
   | "division"
   | "divisionMembership"
@@ -217,6 +219,8 @@ export class OrcidQueueRefused extends Error {
       | "other_not_in_queue"
       | "held_by_other"
       | "on_linked_record"
+      // The row is a Cornell record whose person's iD is kept on their CWID.
+      | "kept_on_cwid"
       | "not_bulk_eligible"
       | "undo_expired"
       | "confirmed_by_person"
@@ -318,6 +322,8 @@ type QueueState = {
   /** `cwid|orcid` → the note of a unit administrator's flag ("" = none). */
   flags: Map<string, string>;
   people: Set<string> | null;
+  /** CWID → the person's linked Cornell NetID (`linkedNetids`). */
+  netids: Map<string, string>;
   filter: OrcidQueueFilter;
 };
 
@@ -379,7 +385,9 @@ export function inQueuePopulation(
 
 /** `only`: one scholar's pairs (the card route) or several scholars' (the
  *  look-up), else every evidence row.
- *  `scope`: a pair of a scholar outside it is never open. */
+ *  `scope`: a pair of a scholar outside it is never open.
+ *  A Cornell Ithaca row linked to an active WCM row has no open pairs: the person
+ *  is in the queue once, under the CWID, with both rows' candidate sources. */
 export async function loadQueueState(
   client: ReadClient,
   scope: OrcidQueueScope,
@@ -403,8 +411,18 @@ export async function loadQueueState(
       instMatch: true,
     },
   });
-  const cwids = [...new Set(all.map((r) => r.cwid))];
-  const [scholars, dismissals, candidates, people, reach] = await Promise.all([
+  const links = await linkedNetids(
+    client,
+    only === undefined ? undefined : Array.isArray(only) ? only : [only],
+  );
+  const cwids = [...new Set(all.map((r) => r.cwid))].filter((c) => !links.has(c));
+  const shownIds = new Set(cwids);
+  const netids = new Map(
+    [...links].filter(([, cwid]) => shownIds.has(cwid)).map(([netid, cwid]) => [cwid, netid]),
+  );
+  // The linked NetIDs' rows are read too: their sources and dismissals.
+  const withNetids = [...cwids, ...netids.values()];
+  const [scholars, dismissals, stored, people, reach] = await Promise.all([
     cwids.length === 0
       ? Promise.resolve([])
       : client.scholar.findMany({
@@ -414,13 +432,13 @@ export async function loadQueueState(
     cwids.length === 0
       ? Promise.resolve([])
       : client.orcidDismissal.findMany({
-          where: { cwid: { in: cwids } },
+          where: { cwid: { in: withNetids } },
           select: { cwid: true, orcid: true },
         }),
     cwids.length === 0
       ? Promise.resolve([])
       : client.orcidCandidate.findMany({
-          where: { cwid: { in: cwids } },
+          where: { cwid: { in: withNetids } },
           select: { cwid: true, orcid: true, source: true, sourceDetail: true },
         }),
     matchPeople(client, cwids, filter),
@@ -432,6 +450,7 @@ export async function loadQueueState(
       .map((s) => [s.cwid, s.orcid]),
   );
   const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
+  const candidates = candidatesByPerson(stored, links, dismissed);
   const sources = new Map<string, OrcidCandidateSource[]>();
   const notes = new Map<string, string>();
   const flags = new Map<string, string>();
@@ -465,7 +484,7 @@ export async function loadQueueState(
       onFile: state === "conflict" ? onFile : null,
     });
   }
-  return { open, sources, notes, flags, people, filter };
+  return { open, sources, notes, flags, people, netids, filter };
 }
 
 /** The pair passes the filter: its scholar the person facets, and (when
@@ -570,13 +589,74 @@ export async function assertOrcidFree(
   throw new OrcidQueueRefused(409, linked ? "on_linked_record" : "held_by_other");
 }
 
-/** Whether two of these rows are one human's records on the two campuses (a
- *  `known`-band link, in either direction). */
+/** Whether two of these rows are one human's records on the two campuses
+ *  (`linkedNetids`, in either direction). */
 export async function linkedRecords(tx: Tx, ids: string[]): Promise<boolean> {
-  const linked = await tx.scholarIdentityLink.count({
-    where: { band: "known", cwid: { in: ids }, netid: { in: ids } },
+  return [...(await linkedNetids(tx, ids))].some(
+    ([netid, cwid]) => ids.includes(netid) && ids.includes(cwid),
+  );
+}
+
+/**
+ * The iD being confirmed for a CWID, when the person's own linked Cornell row holds
+ * it: it comes off that row in the same transaction, with its own audit row, so the
+ * person still has one iD in one place. No dismissal: the iD IS theirs. An iD the
+ * person confirmed themselves stays put (`confirmed_by_person`).
+ * Undo of the confirm does not put it back on the Cornell row: the person is then
+ * undecided, in the queue under their CWID.
+ */
+async function takeFromCornellRow(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  links: ReadonlyMap<string, string>,
+  meta: WriteMeta,
+): Promise<void> {
+  const netids = [...links].filter(([, cwid]) => cwid === pair.cwid).map(([netid]) => netid);
+  if (netids.length === 0) return;
+  const holder = await tx.scholar.findFirst({
+    where: { cwid: { in: netids }, orcid: pair.orcid, deletedAt: null },
+    select: {
+      cwid: true,
+      orcidConfirmMethod: true,
+      orcidConfirmedAt: true,
+      orcidConfirmedBy: true,
+    },
   });
-  return linked > 0;
+  if (!holder) return;
+  if (isPersonConfirmedMethod(holder.orcidConfirmMethod))
+    throw new OrcidQueueRefused(409, "confirmed_by_person");
+  const { count } = await tx.scholar.updateMany({
+    where: {
+      cwid: holder.cwid,
+      orcid: pair.orcid,
+      orcidConfirmMethod: holder.orcidConfirmMethod,
+    },
+    data: {
+      orcid: null,
+      orcidConfirmedAt: null,
+      orcidConfirmMethod: null,
+      orcidConfirmedBy: null,
+      ...RECHECK_CLEARED,
+    },
+  });
+  if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
+  await appendAuditRow(tx, {
+    actorCwid: meta.actor,
+    impersonatedCwid: meta.impersonatedCwid,
+    targetEntityType: "scholar",
+    targetEntityId: holder.cwid,
+    action: "orcid_set",
+    fieldsChanged: ["orcid"],
+    beforeValues: {
+      orcid: pair.orcid,
+      method: holder.orcidConfirmMethod,
+      confirmed_by: holder.orcidConfirmedBy,
+      confirmed_at: holder.orcidConfirmedAt?.toISOString() ?? null,
+    },
+    afterValues: { orcid: null, kept_on_cwid: pair.cwid, ...viaAudit(meta) },
+    ts: meta.ts,
+    requestId: meta.requestId,
+  });
 }
 
 /** What a decision reads from `orcid_candidate_evidence`: the band and the scored facts. */
@@ -648,6 +728,8 @@ export async function confirmPair(
     }),
   );
   if (!evidence) throw new OrcidQueueRefused(404, "not_in_queue");
+  const links = await linkedNetids(tx, [pair.cwid]);
+  if (links.has(pair.cwid)) throw new OrcidQueueRefused(409, "kept_on_cwid");
   const { held, dismissed } = await readOnFile(tx, pair.cwid);
   const onFile = held.orcid;
   if (onFile === pair.orcid) throw new OrcidQueueRefused(409, "already_on_file");
@@ -657,6 +739,7 @@ export async function confirmPair(
   if (onFile !== null && isPersonConfirmedMethod(held.orcidConfirmMethod))
     throw new OrcidQueueRefused(409, "confirmed_by_person");
   if (onFile !== null) assertLibrarianFor(held.orcidConfirmMethod, meta);
+  await takeFromCornellRow(tx, pair, links, meta);
   await assertOrcidFree(tx, pair.cwid, pair.orcid, meta.allowHolder);
   const replaced = held.orcid !== null && held.orcid !== pair.orcid ? [held.orcid] : [];
   const method = meta.via ? "unit_admin" : "librarian";
@@ -1634,7 +1717,10 @@ export async function loadBestOpenSuggestions(
     const cur = best.get(p.cwid);
     if (!cur || compareCandidates(p, cur) < 0) best.set(p.cwid, p);
   }
-  return new Map([...best].map(([cwid, p]) => [cwid, { orcid: p.orcid, band: p.band }]));
+  const out = new Map([...best].map(([cwid, p]) => [cwid, { orcid: p.orcid, band: p.band }]));
+  // The person's Cornell row has no open pair of its own: the CWID's counts for it.
+  for (const [cwid, netid] of st.netids) if (out.has(cwid)) out.set(netid, out.get(cwid)!);
+  return out;
 }
 
 /** Scholars whose iD the ETL confirmed from a verified email. */
@@ -1785,6 +1871,7 @@ export async function loadOrcidQueue(
       .sort();
     return {
       cwid,
+      ...(st.netids.has(cwid) ? { netid: st.netids.get(cwid) } : {}),
       campus: s?.campus === "ithaca" ? "ithaca" : "wcm",
       name: publishedName(s, cwid),
       surname: (s?.fullName ?? cwid).trim().split(/\s+/).pop()!.toLowerCase(),
@@ -2450,6 +2537,7 @@ export async function loadOrcidQueueCard(
     ...(identity ? { identity } : {}),
     ...(onFileRow ? { onFileRow } : {}),
     cwid,
+    ...(st.netids.has(cwid) ? { netid: st.netids.get(cwid) } : {}),
     slug: me ? publicProfileSlug(me) : null,
     name: publishedName(me ?? undefined, cwid),
     scholarNames: [...new Set([me?.fullName, me?.preferredName].filter((n): n is string => !!n))],

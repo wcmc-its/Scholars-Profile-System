@@ -18,6 +18,8 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "Another scholar record already holds this iD. Remove it there first if it belongs here.";
   if (code === "on_linked_record")
     return "This person's record on the other campus already holds this iD, so it stays there.";
+  if (code === "kept_on_cwid")
+    return "This is the Cornell record of someone who also has a WCM record, where their iD is kept. Look up their CWID and decide it there.";
   if (code === "undo_expired")
     return "That decision is more than 15 minutes old. Change it from the scholar's own editor.";
   if (code === "not_your_decision")
@@ -48,7 +50,7 @@ export function errorMessage(status: number, code: string | undefined): string {
   if (code === "other_on_file")
     return "The other scholar already has an iD on file, so nothing was moved. Open them and decide there.";
   if (code === "other_linked_record")
-    return "The other scholar is this same person's record on the other campus, so the iD stays where it is.";
+    return "The other scholar is this same person's Cornell record, so the iD stays on their CWID.";
   if (code === "other_dismissed")
     return "This iD is ruled out for the other scholar, so it can't be moved to them.";
   if (code === "other_not_claimant")
