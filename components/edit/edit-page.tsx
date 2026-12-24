@@ -646,6 +646,8 @@ export type EditPageProps = {
   profileLinksEnabled?: boolean;
   /** `ORCID_CONNECT` (#3115): the ORCID card offers "Connect your ORCID iD" to the scholar themselves. */
   orcidConnectEnabled?: boolean;
+  /** "See the evidence" on the ORCID card; null = the viewer cannot open that page. */
+  orcidEvidenceHref?: string | null;
   /** GrantRecs Phase 3 (`SELF_EDIT_GRANT_RECS`): whether the "Grants for me"
    *  rail item + panel are surfaced. Computed by the server page (env flag) and
    *  threaded in like the other feature gates; self + superuser only. */
@@ -787,6 +789,7 @@ export function EditPage({
   orcidTabEnabled = false,
   profileLinksEnabled = false,
   orcidConnectEnabled = false,
+  orcidEvidenceHref = null,
   grantRecsEnabled = false,
   grantRecsFeedbackEnabled = false,
   biosketchEnabled = false,
@@ -1062,6 +1065,7 @@ export function EditPage({
         profileLinksEnabled,
         grantRecsFeedbackEnabled,
         orcidConnectEnabled,
+        orcidEvidenceHref,
       )}
     </EditShell>
   );
@@ -1193,6 +1197,7 @@ function renderPanel(
   profileLinksEnabled: boolean,
   grantRecsFeedbackEnabled: boolean,
   orcidConnectEnabled = false,
+  orcidEvidenceHref: string | null = null,
 ) {
   const cwid = ctx.scholar.cwid;
   // Child cards model only self vs superuser. A proxy reuses the SELF cards
@@ -1645,6 +1650,7 @@ function renderPanel(
               confirmMethod={ctx.scholar.orcidConfirmMethod ?? null}
               shownOnProfile={ctx.scholar.hiddenSections.includes("showOrcid")}
               connectEnabled={orcidConnectEnabled && mode === "self"}
+              evidenceHref={orcidEvidenceHref}
             />
           )}
           {profileLinksEnabled && (
