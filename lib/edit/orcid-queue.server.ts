@@ -1502,6 +1502,10 @@ export function asDetail(v: unknown): OrcidEvidenceDetail | null {
       : {}),
     ...(asTitles(d.titles) ? { titles: asTitles(d.titles)! } : {}),
     ...(typeof d.unitMatch === "string" && d.unitMatch ? { unitMatch: d.unitMatch } : {}),
+    ...(typeof d.unitEntry?.department === "string" &&
+    (d.unitEntry.kind === "employment" || d.unitEntry.kind === "education")
+      ? { unitEntry: { kind: d.unitEntry.kind, department: d.unitEntry.department } }
+      : {}),
     ...(d.netidFits === true ? { netidFits: true as const } : {}),
     ...(asAffiliations(d.affiliations) ? { affiliations: asAffiliations(d.affiliations)! } : {}),
     ...(asDegrees(d.degrees) ? { degrees: asDegrees(d.degrees)! } : {}),

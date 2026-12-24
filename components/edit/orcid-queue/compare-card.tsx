@@ -314,7 +314,8 @@ const ownDegree = ({ ours }: OrcidDegreePair) =>
   [ours.degree, ours.institution, ours.year].filter(Boolean).join(", ");
 
 /** The organizations on an iD's record that match WCM, Cornell or the scholar's
- *  own history, a degree that is ours, and a public Cornell address. */
+ *  own history, a degree or (Cornell Ithaca) a department that is ours, and a public
+ *  Cornell address. */
 export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
   const institutions = groupInstitutions(x.detail?.institutions ?? []);
   return institutions.length > 0 || x.detail?.institutionEmail ? (
@@ -327,6 +328,11 @@ export function InstitutionsFact({ row: x }: { row: OrcidQueueRow }) {
       ))}
       {x.detail?.degrees?.match ? (
         <Fact ok>Same school, degree and year as ours: {ownDegree(x.detail.degrees.match)}</Fact>
+      ) : null}
+      {x.detail?.unitMatch && x.detail.unitEntry ? (
+        <Fact ok sub={`On ORCID: ${x.detail.unitEntry.department}`}>
+          Same department as ours: {x.detail.unitMatch}
+        </Fact>
       ) : null}
       {x.detail?.institutionEmail ? (
         <Fact ok>A Cornell email on the record: {x.detail.institutionEmail}</Fact>
@@ -420,17 +426,26 @@ export const titlesOf = (x: OrcidQueueRow) =>
  *  the scholar's. `department`: the scholar's own. */
 export function TitleFact({ row: x, department }: { row: OrcidQueueRow; department: string | null }) {
   const titles = titlesOf(x);
+  const entry = x.detail?.unitEntry;
+  // Cornell Ithaca: the record's wording can differ from ours, so ours is named.
+  const verdict = () => {
+    const other = titles?.orcid.title ? ", different title" : "";
+    const theirs = titles?.orcid.department;
+    if (sameUnit(theirs, department)) return `Same department${other}`;
+    if (sameUnit(theirs, x.detail?.unitMatch)) return `Same ${entry ? "department" : "division"}${other}`;
+    if (entry?.kind === "employment" && entry.department === theirs)
+      return `Same department as ours: ${x.detail!.unitMatch}${other}`;
+    return entry
+      ? "Not our title or department on this entry; another Cornell entry names our department"
+      : "Title and department do not match ours";
+  };
   return titles ? (
     <Fact
       ok={titles.result !== null && x.nameAgrees ? true : null}
       sub={
         <>
           {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
-          {titles.result === null
-            ? sameUnit(titles.orcid.department, x.detail?.unitMatch ?? department)
-              ? `${sameUnit(titles.orcid.department, department) ? "Same department" : "Same division"}${titles.orcid.title ? ", different title" : ""}`
-              : "Title and department do not match ours"
-            : TITLE_VERDICT[titles.result]}
+          {titles.result === null ? verdict() : TITLE_VERDICT[titles.result]}
           {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}
         </>
       }

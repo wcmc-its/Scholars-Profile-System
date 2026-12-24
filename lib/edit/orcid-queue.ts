@@ -486,6 +486,9 @@ export type OrcidEvidenceDetail = {
    *  record names (`unitMatchOf`). Absent when none does, and on rows an earlier run
    *  wrote. */
   unitMatch?: string;
+  /** Cornell Ithaca: the entry `unitMatch` was found on, as the record spells it (the
+   *  two can differ in wording, `ithacaUnitMatchOf`). Absent otherwise. */
+  unitEntry?: { kind: "employment" | "education"; department: string };
   /** The record lists a Weill Cornell line (not plain "Cornell"); `dates`: its start
    *  or end year is within one of an appointment of ours. Absent when it lists
    *  none, and on rows an earlier run wrote. */
