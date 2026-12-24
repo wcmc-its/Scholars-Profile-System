@@ -174,6 +174,7 @@ function fakeClient(scholars = SCHOLARS) {
       { cwid: "uok3002", orcid: ID_NAME, source: "orcid_name", sourceDetail: null },
       { cwid: "iok3003", orcid: ID_SHARED, source: "orcid_works", sourceDetail: null },
     ]),
+    scholarIdentityLink: table([]),
     orcidDismissal: table([
       {
         cwid: "rok3004",

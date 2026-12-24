@@ -681,6 +681,7 @@ describe("loadOrcidCoverage", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([cand("f6", "rpm_admin")]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: {
         findMany: vi.fn().mockResolvedValue([{ cwid: "f6", orcid: "iD-a" }]),
       },
@@ -702,6 +703,7 @@ describe("loadOrcidCoverage", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const client = fake as unknown as OrcidCoverageClient;
@@ -1003,6 +1005,7 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as OrcidCoverageClient;
     const select = {
@@ -1015,19 +1018,20 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     await loadOrcidCoverage(client, parseOrcidCoverageParams({ nih: "all" }));
     expect(findMany.mock.calls[0][0]).toEqual({ where: { deletedAt: null, status: "active" }, select });
     await loadOrcidCoverage(client, parseOrcidCoverageParams({ campus: "ithaca" }));
+    // calls[2]: the CWIDs whose NetID ED lists (`linkedNetids`), read for a view with Cornell rows.
     expect(findMany.mock.calls[1][0]).toEqual({
       where: { deletedAt: null, campus: "ithaca", status: "external" },
       select,
     });
     const r = await loadOrcidCoverage(client, parseOrcidCoverageParams({ campus: "all" }));
-    expect(findMany.mock.calls[2][0]).toEqual({
+    expect(findMany.mock.calls[3][0]).toEqual({
       where: {
         deletedAt: null,
         OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
       },
       select: { ...select, campus: true },
     });
-    expect(findMany).toHaveBeenCalledTimes(3);
+    expect(findMany).toHaveBeenCalledTimes(5);
     // The default leaves out u1 (no person type) and ie1 (emeritus).
     expect(r.campuses!.map((c) => c.selected.people)).toEqual([8, 8]);
     expect(r.leftOut).toEqual([
@@ -1338,6 +1342,7 @@ describe("open authorship rows waiting", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const fresh = new Date(Date.now() - 3_600_000);
@@ -1468,6 +1473,7 @@ describe("unit mode", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([cand("f6", "rpm_inferred", 5)]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
       divisionMembership: { findMany: vi.fn().mockResolvedValue([]) },
       centerMembership: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1920,6 +1926,7 @@ describe("unit lens", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
       orcidOpenAuthorship: { findMany: vi.fn().mockResolvedValue([]) },
       divisionMembership: { findMany: vi.fn().mockResolvedValue([]) },
@@ -2338,6 +2345,7 @@ describe("loadOrcidCoverage rank types", () => {
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      scholarIdentityLink: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const picked = parseOrcidCoverageParams({ type: "full_time_faculty" });

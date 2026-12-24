@@ -152,6 +152,7 @@ import {
   type OrcidWorkStatusDetail,
   type ReciterWorkStatus,
 } from "@/lib/edit/orcid-queue";
+import { candidatesByPerson, linkedNetids } from "@/lib/edit/linked-records";
 import { lastNameKey } from "@/lib/last-name-key";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
 
@@ -497,6 +498,9 @@ export type EvidenceRow = {
 
 type EvidenceScholar = NamedScholar & {
   email: string | null;
+  /** The address on the person's linked Cornell Ithaca row (`linkedNetids`). A
+   *  verified match on it counts like one on `email`, but is never auto-confirmed. */
+  cornellEmail?: string | null;
   /** `scholar.primary_title` / `primary_department`, what the queue card shows.
    *  Absent = not known: no title match. */
   primaryTitle?: string | null;
@@ -907,7 +911,7 @@ export function assembleEvidence(args: {
         .filter((c) => c !== p.cwid)
         .map((c) => ({ cwid: c, shared: shared.get(key(c, p.orcid)) ?? 0 })),
     });
-    const email = verifiedEmailOf(f, s.email);
+    const email = verifiedEmailOf(f, s.email) ?? verifiedEmailOf(f, s.cornellEmail ?? null);
     const inst = instMatchFacts(f);
     const history = historyMatches(f.orgs, args.history?.get(p.cwid.toLowerCase()) ?? []);
     const rule = surnameRule(recordFamilyName(f), s);
@@ -1214,6 +1218,14 @@ export function affiliationManagerBand(
   if (!ITHACA_STRONG_SOURCES.some((x) => sources?.includes(x)) || e.competitor || !named)
     return band;
   return band === "email_verified" || band === "strong" ? band : "strong";
+}
+
+/** The verified address is the scholar's own, not their linked Cornell row's. Pure. */
+export function ownEmailVerified(
+  r: { evidenceDetail: Pick<OrcidEvidenceDetail, "email"> },
+  s: Pick<EvidenceScholar, "email"> | undefined,
+): boolean {
+  return !!r.evidenceDetail.email && r.evidenceDetail.email === s?.email?.trim().toLowerCase();
 }
 
 /** The `email_verified` rows the auto-confirm may write: the scholar has no iD
@@ -1829,7 +1841,18 @@ async function main(): Promise<number> {
   const ithaca = ithacaOn
     ? scholars.filter((s) => s.campus === "ithaca" && s.status === "external" && !s.deletedAt)
     : [];
-  const byCwid = new Map([...active, ...ithaca].map((s) => [s.cwid, s]));
+  // A Cornell Ithaca row linked to an active WCM row: the person is scored once,
+  // under the CWID, on both rows' candidates and email addresses.
+  const links = ithacaOn ? await linkedNetids(db.write) : new Map<string, string>();
+  const cornellEmail = new Map(
+    ithaca.flatMap((s) => (links.has(s.cwid) ? [[links.get(s.cwid)!, s.email] as const] : [])),
+  );
+  const byCwid = new Map(
+    [...active, ...ithaca].map((s) => [
+      s.cwid,
+      { ...s, cornellEmail: cornellEmail.get(s.cwid) ?? null },
+    ]),
+  );
   const dismissed = new Set(
     (await db.write.orcidDismissal.findMany({ select: { cwid: true, orcid: true } })).map(
       (d) => `${d.cwid}|${d.orcid}`,
@@ -1847,9 +1870,16 @@ async function main(): Promise<number> {
   const sources = new Map<string, string[]>();
   // `cwid|orcid` → papers carrying the iD that ReCiter rejected for the person.
   const rpmRejected = new Map<string, number>();
-  for (const c of await db.write.orcidCandidate.findMany({
-    select: { cwid: true, orcid: true, source: true, articlesRejected: true },
-  })) {
+  const candidates = candidatesByPerson(
+    await db.write.orcidCandidate.findMany({
+      select: { cwid: true, orcid: true, source: true, articlesRejected: true },
+    }),
+    links,
+    dismissed,
+  );
+  if (links.size > 0)
+    console.log(`${links.size} Cornell Ithaca rows scored under their linked CWID`);
+  for (const c of candidates) {
     const k = `${c.cwid}|${c.orcid}`;
     if (dismissed.has(k) || !byCwid.has(c.cwid)) continue;
     if (c.source === "rpm_inferred" && c.articlesRejected > 0)
@@ -2041,7 +2071,11 @@ async function main(): Promise<number> {
     bylineRows && crossrefRows
       ? indexBylines([...bylineRows, ...crossrefRows], { dismissed, deprecated })
       : undefined;
-  const heldBy = heldByOrcid(scholars, deprecated);
+  // A linked Cornell Ithaca row is the same person, never a rival holder.
+  const heldBy = heldByOrcid(
+    scholars.filter((s) => !links.has(s.cwid)),
+    deprecated,
+  );
 
   const flags: BandFlags = {
     historyBand: isHistoryBandEnabled(),
@@ -2185,13 +2219,20 @@ async function main(): Promise<number> {
 
   // `held` spans every live row, so an iD confirmed on a Cornell Ithaca row blocks a
   // WCM auto-confirm of it too; only active WCM rows are eligible.
+  // Verified only through the Cornell address: for a librarian, as every iD on a
+  // Cornell Ithaca row is (Ithaca ORCID plan, decision 3).
+  const ownVerified = new Set(
+    rows
+      .filter((r) => ownEmailVerified(r, byCwid.get(r.cwid)))
+      .map((r) => `${r.cwid}|${r.orcid}`),
+  );
   const plan = planAutoConfirm(
     rows,
     new Map(scholars.filter((s) => !s.deletedAt).map((s) => [s.cwid, s.orcid])),
     dismissed,
     new Set(active.filter((s) => s.campus === "wcm").map((s) => s.cwid)),
     sources,
-  );
+  ).filter((p) => ownVerified.has(`${p.cwid}|${p.orcid}`));
   if (dryRun) {
     await autoConfirmStep(db.write, plan, { enabled: isEmailAutoconfirmEnabled(), dryRun });
     await ratePeopleStep(facts);

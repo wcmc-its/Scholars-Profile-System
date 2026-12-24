@@ -193,8 +193,21 @@ describe("campus filters", () => {
 describe("assertOrcidFree", () => {
   const tx = (holders: string[], linked: number) =>
     ({
-      scholar: { findMany: vi.fn().mockResolvedValue(holders.map((cwid) => ({ cwid }))) },
-      scholarIdentityLink: { count: vi.fn().mockResolvedValue(linked) },
+      scholar: {
+        findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+          "orcid" in where
+            ? holders.map((cwid) => ({ cwid }))
+            : "netid" in where
+              ? []
+              : [
+                  { cwid: "abc2001", campus: "wcm" },
+                  { cwid: "ab123", campus: "ithaca" },
+                ],
+        ),
+      },
+      scholarIdentityLink: {
+        findMany: vi.fn().mockResolvedValue(linked ? [{ cwid: "abc2001", netid: "ab123" }] : []),
+      },
       personOrcid: { count: vi.fn().mockResolvedValue(0) },
     }) as never;
   const code = (p: Promise<void>) =>

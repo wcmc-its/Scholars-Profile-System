@@ -199,6 +199,11 @@ export function ScholarDetail({
       <span className="text-muted-foreground flex flex-wrap items-baseline gap-3 text-[13.5px]">
         <span>
           CWID <span className={cn(MONO, "text-foreground")}>{card.cwid}</span>
+          {card.netid && (
+            <>
+              {" · "}NetID <span className={cn(MONO, "text-foreground")}>{card.netid}</span>
+            </>
+          )}
         </span>
         {card.slug ? (
           <Link href={profilePath(card.slug)} prefetch={false} className={LINK} target="_blank">

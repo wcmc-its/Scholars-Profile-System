@@ -818,6 +818,7 @@ describe("loaders", () => {
           },
         ),
       },
+      scholarIdentityLink: { findMany: vi.fn(async () => []) },
       orcidDismissal: {
         findMany: vi.fn(async (args: { where?: { cwid: string | { in: string[] } } }) =>
           [

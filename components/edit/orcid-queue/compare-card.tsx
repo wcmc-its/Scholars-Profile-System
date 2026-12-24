@@ -1149,6 +1149,11 @@ export function CompareCard({
           <span className="text-muted-foreground flex flex-wrap items-baseline gap-x-2">
             <span>
               CWID <span className={cn(MONO, "text-foreground")}>{card.cwid}</span>
+              {card.netid && (
+                <>
+                  {" · "}NetID <span className={cn(MONO, "text-foreground")}>{card.netid}</span>
+                </>
+              )}
             </span>
             {profile ? (
               <>

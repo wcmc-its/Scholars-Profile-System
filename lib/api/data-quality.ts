@@ -94,6 +94,7 @@ import {
 export type DataQualityClient = Pick<
   PrismaClient,
   | "scholar"
+  | "scholarIdentityLink"
   | "department"
   | "division"
   | "center"

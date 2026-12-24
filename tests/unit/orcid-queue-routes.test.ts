@@ -209,8 +209,8 @@ const h = vi.hoisted(() => {
         ),
       ),
     },
-    // assertOrcidFree: no cross-campus links in these fixtures.
-    scholarIdentityLink: { count: vi.fn(async () => 0) },
+    // No cross-campus links in these fixtures.
+    scholarIdentityLink: { findMany: vi.fn(async () => []) },
     personOrcid: { count: vi.fn(async () => 0) },
     scholar: {
       findUnique: vi.fn(async ({ where }: { where: { cwid: string } }) => {

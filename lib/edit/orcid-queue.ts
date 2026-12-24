@@ -795,6 +795,8 @@ export type OrcidRuledOut = {
 /** One scholar and every candidate iD for them, best first (v2 item 5). */
 export type OrcidQueueCard = {
   cwid: string;
+  /** The person's linked Cornell NetID, as on the summary. */
+  netid?: string;
   slug: string | null;
   name: string;
   /** The names the ETL compared (fullName, preferredName), distinct. */
@@ -920,6 +922,9 @@ export type OrcidQueueSummaryCandidate = {
  *  auto-confirmed iDs are in it, flagged by `autoConfirmed`. */
 export type OrcidQueueSummary = {
   cwid: string;
+  /** The person's linked Cornell NetID (`lib/edit/linked-records.ts`): their
+   *  Cornell record has no queue entry of its own. */
+  netid?: string;
   /** `scholar.campus` (absent on summaries built before the Ithaca ORCID step). */
   campus?: OrcidQueueCampus;
   name: string;
@@ -971,6 +976,7 @@ export function withoutFacet(
 export type OrcidQueueFacetSummary = Pick<
   OrcidQueueSummary,
   | "cwid"
+  | "netid"
   | "name"
   | "campus"
   | "roleCategory"
@@ -1058,14 +1064,14 @@ export function competitorRules(
   return out;
 }
 
-/** v3 search: name, CWID, or ORCID iD with or without dashes. Pure. */
+/** v3 search: name, CWID, linked Cornell NetID, or ORCID iD with or without dashes. Pure. */
 export function matchesQueueSearch(
-  s: Pick<OrcidQueueFacetSummary, "name" | "cwid" | "candidates">,
+  s: Pick<OrcidQueueFacetSummary, "name" | "cwid" | "netid" | "candidates">,
   raw: string,
 ): boolean {
   const q = raw.trim().toLowerCase();
   if (!q) return true;
-  if (s.name.toLowerCase().includes(q) || s.cwid.toLowerCase().includes(q)) return true;
+  if ([s.name, s.cwid, s.netid ?? ""].some((v) => v.toLowerCase().includes(q))) return true;
   const bare = q.replace(/[-\s]/g, "");
   return (
     bare.length > 0 &&
