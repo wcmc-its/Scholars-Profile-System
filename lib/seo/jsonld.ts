@@ -152,6 +152,8 @@ export function buildPersonJsonLd(
   sameAs.push(...(profile.externalProfileUrls ?? []));
 
   const url = `${baseUrl}${canonicalProfilePath(profile.slug)}`;
+  // "" = known no-photo (lib/headshot.ts headshotUrl); undefined drops the key.
+  const image = profile.identityImageEndpoint || undefined;
 
   const out: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -160,9 +162,13 @@ export function buildPersonJsonLd(
     url,
     // Declare this page as the canonical home of the Person entity — a name
     // signal that helps consolidate the bare-name query onto the profile (#684).
-    mainEntityOfPage: url,
-    // "" = known no-photo (lib/headshot.ts headshotUrl); undefined drops the key.
-    image: profile.identityImageEndpoint || undefined,
+    // With a photo, also name it as the page's primary image: the page shows
+    // dozens of co-author headshots and Google picked one of those as the
+    // search-result thumbnail.
+    mainEntityOfPage: image
+      ? { "@type": "WebPage", "@id": url, url, primaryImageOfPage: image }
+      : url,
+    image,
     affiliation: {
       "@type": "Organization",
       name: "Weill Cornell Medicine",

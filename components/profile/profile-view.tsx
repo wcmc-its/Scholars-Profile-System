@@ -232,6 +232,7 @@ export async function ProfileView({ slug }: { slug: string }) {
                   cwid={profile.cwid}
                   preferredName={profile.preferredName}
                   identityImageEndpoint={profile.identityImageEndpoint}
+                  alt={profile.publishedName}
                 />
               </div>
               <h1 className="page-title text-[36px] leading-[1.05] tracking-tight">

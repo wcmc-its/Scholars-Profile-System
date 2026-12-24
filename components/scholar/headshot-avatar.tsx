@@ -47,6 +47,7 @@ export function HeadshotAvatar({
   size,
   className,
   fallbackTone = "gradient",
+  alt = "",
 }: {
   cwid: string;
   preferredName: string;
@@ -60,6 +61,9 @@ export function HeadshotAvatar({
    *  "rail": the taxonomy scholar-card mockup's beige `--apollo-rail` circle
    *  with serif initials in `--apollo-bar`. */
   fallbackTone?: "gradient" | "rail";
+  /** Leave empty except for the profile page's own headshot, where the name
+   *  tells image search which of the page's many faces is the scholar. */
+  alt?: string;
 }) {
   const [imgStatus, setImgStatus] = useState<"loading" | "loaded" | "error">(
     "loading"
@@ -91,11 +95,11 @@ export function HeadshotAvatar({
       {mounted && !noImage && (
         <AvatarImage
           src={src}
-          // Decorative: every headshot is rendered next to the scholar's name as
+          // Decorative by default: every headshot is rendered next to the scholar's name as
           // visible text, so naming the image too makes a screen reader announce
           // the name twice. Empty alt drops it from the a11y tree (axe
           // `image-redundant-alt`). #575.
-          alt=""
+          alt={alt}
           className="aspect-square h-full w-full object-cover object-top"
           onLoadingStatusChange={(s) =>
             setImgStatus(
