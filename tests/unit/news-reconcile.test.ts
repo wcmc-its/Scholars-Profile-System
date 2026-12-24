@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   articlesToMentions,
   assertNoLegacyOriginRows,
+  LEGACY_ORIGIN_WHERE,
   reconcile,
   type ExistingMention,
 } from "@/etl/news/index";
@@ -284,6 +285,15 @@ describe("articlesToMentions — story dedup (#2241)", () => {
 });
 
 describe("assertNoLegacyOriginRows (#2200 source-repoint interlock)", () => {
+  it("does not count clips or hand-added stories, which link off-site by design", () => {
+    // One "Add a story" link to a department page stopped the whole nightly import.
+    expect(LEGACY_ORIGIN_WHERE).toEqual({
+      outlet: null,
+      source: { not: "CURATOR" },
+      NOT: { url: { startsWith: `${ORIGIN}/news/` } },
+    });
+  });
+
   it("passes on a table with no rows under a previous origin", async () => {
     await expect(assertNoLegacyOriginRows(async () => 0)).resolves.toBeUndefined();
   });
