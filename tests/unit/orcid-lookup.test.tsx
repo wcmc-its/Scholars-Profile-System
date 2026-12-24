@@ -375,6 +375,50 @@ describe("look-up by name or CWID", () => {
     expect((await people("ngo2031")).notInScholars!.rows.map((p) => p.cwid)).toEqual(["ngo2031"]);
   });
 
+  describe("a person with a CWID and a Cornell NetID", () => {
+    beforeEach(() => {
+      h.client.current = {
+        ...fakeClient(),
+        scholar: table([
+          scholar("eok3001", "Emeka Linked", "Medicine", { netid: "el12", orcid: ID_ONFILE, orcidConfirmMethod: "librarian" }),
+          scholar("el12", "Emeka Linked", "Physics", { campus: "ithaca", status: "external" }),
+        ]),
+        orcidCandidateEvidence: table([]),
+        orcidDismissal: table([]),
+      } as never;
+    });
+
+    it.each(["el12", "Linked", "eok3001"])("%s: one line, the CWID's, with the NetID", async (q) => {
+      const { rows, total } = (await people(q)).inScholars;
+      expect(total).toBe(1);
+      expect(rows).toEqual([
+        expect.objectContaining({
+          cwid: "eok3001",
+          netid: "el12",
+          status: "iD on file, confirmed by a librarian",
+          dest: "onfile",
+        }),
+      ]);
+    });
+
+    it("a viewer who does not reach the CWID is told where the Cornell record is reviewed", async () => {
+      h.session.mockResolvedValue(UNIT_ADMIN);
+      h.units.mockResolvedValue(ONE_DEPT);
+      h.reachMany.mockImplementation(async (_a: string, cwids: readonly string[]) =>
+        new Set(cwids.filter((c) => c === "el12")),
+      );
+      const { rows } = (await people("el12")).inScholars;
+      expect(rows).toEqual([
+        expect.objectContaining({
+          cwid: "el12",
+          status: "Reviewed under this person's WCM record",
+          dest: null,
+        }),
+      ]);
+      expect(rows[0]).not.toHaveProperty("netid");
+    });
+  });
+
   it("offers no On file destination when that tab is off", async () => {
     vi.stubEnv("ORCID_CONFIRMED_VIEW", "off");
     const rows = (await people("chidi")).inScholars.rows;

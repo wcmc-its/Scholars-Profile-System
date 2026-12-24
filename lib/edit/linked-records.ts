@@ -6,7 +6,8 @@
  * active. The NetID row's candidates and evidence count for the CWID, it has no
  * queue entry of its own, and coverage reads its iD through the link. When the
  * CWID row goes inactive the link stops counting here and the NetID row stands
- * on its own again.
+ * on its own again, with the iD the CWID had: `etl/ithaca-roster/carry-orcid.ts`
+ * copies it over when ED drops the CWID.
  *
  * Linked = a `known` row of `scholar_identity_link` (weekly), or the NetID that ED
  * lists on the scholar (`scholar.netid`, nightly), so a link added to ED counts the
@@ -17,15 +18,11 @@ import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 
 type LinkClient = Pick<PrismaClient, "scholar" | "scholarIdentityLink"> | Prisma.TransactionClient;
 
-/**
- * NetID → CWID for every live Cornell Ithaca row whose person has an active WCM
- * row. `only`: just the links that touch one of these ids, on either side. A NetID
- * two CWIDs claim is left out: which one is the person is for a human to settle.
- */
-export async function linkedNetids(
+/** NetID (lower case) → every CWID a link gives it, live or not. */
+export async function netidClaims(
   client: LinkClient,
   only?: readonly string[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, Set<string>>> {
   const touches = only
     ? { OR: [{ cwid: { in: [...only] } }, { netid: { in: [...only] } }] }
     : {};
@@ -46,6 +43,19 @@ export async function linkedNetids(
     if (!netid || netid === l.cwid.toLowerCase()) continue;
     claims.set(netid, (claims.get(netid) ?? new Set()).add(l.cwid));
   }
+  return claims;
+}
+
+/**
+ * NetID → CWID for every live Cornell Ithaca row whose person has an active WCM
+ * row. `only`: just the links that touch one of these ids, on either side. A NetID
+ * two CWIDs claim is left out: which one is the person is for a human to settle.
+ */
+export async function linkedNetids(
+  client: LinkClient,
+  only?: readonly string[],
+): Promise<Map<string, string>> {
+  const claims = await netidClaims(client, only);
   if (claims.size === 0) return new Map();
   const live = await client.scholar.findMany({
     where: {

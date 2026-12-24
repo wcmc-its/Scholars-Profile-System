@@ -8,8 +8,9 @@
  *             identity_cornell_directory (names the roster lacks)
  *        └──▶ plan.ts ──▶ scholar
  *
- * Never writes a WCM row, live or departed (ED owns those); new Ithaca rows have no
- * child rows. Writes only when ITHACA_ROSTER is "on"; otherwise logs what it would do.
+ * The roster never writes a WCM row, live or departed (ED owns those); new Ithaca rows
+ * have no child rows. The last step (`carry-orcid.ts`) hands a retired CWID's ORCID iD
+ * to the person's NetID row, whichever campus owns that row by then. Writes only when ITHACA_ROSTER is "on"; otherwise logs what it would do.
  *
  * Usage: `npm run etl:ithaca-roster`
  */
@@ -18,6 +19,7 @@ import { assertPruneVolume, assertSourceVolume } from "@/lib/etl-guard";
 import { withEtlRun } from "@/lib/etl-run";
 import { ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
+import { carryOrcidsFromRetired } from "./carry-orcid";
 import { planRoster, toPeople, type IthacaPerson, type RosterRow } from "./plan";
 
 const fields = (p: IthacaPerson) => ({
@@ -126,6 +128,13 @@ async function main(): Promise<number> {
     });
   }
   console.log(`ithaca-roster: ${summary}`);
+  const carry = await carryOrcidsFromRetired(db.write);
+  if (carry.carried.length || carry.held.length || carry.dismissals)
+    console.log(
+      `ithaca-roster: ORCID iD carried from a retired CWID to the NetID for ${carry.carried.length} ` +
+        `(${carry.carried.join(", ")}), ${carry.dismissals} ruled-out iDs with them; ` +
+        `not carried, someone else has the iD: ${carry.held.join(", ") || "none"}`,
+    );
   // rowsProcessed = roster size, not rows changed: the integrity volume guard
   // compares night to night, and a quiet night (few updates) is not a collapse.
   return people.length;
