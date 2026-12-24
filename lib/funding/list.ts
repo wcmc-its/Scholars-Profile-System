@@ -5,7 +5,7 @@
  * why. Nothing about staff leaves here. 🔴 The WCM limits do, so never serve this from a public
  * route. Server only (`db`); the client component imports the type alone.
  */
-import { decodeEntities } from "@/components/search/highlight-snippet";
+import { decodeEntities, stripHtmlTags } from "@/components/search/highlight-snippet";
 import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { db } from "@/lib/db";
 import { careerStagesOf } from "@/lib/funding/screening";
@@ -61,10 +61,10 @@ const HEALTH_AGENCY =
 
 const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? null;
 
-// Real tags only: "<45 years and >2 years" is text. Decoded twice: some titles arrive escaped
-// two times ("&amp;ndash;").
+// A "<" that starts no tag ("<45 years and >2 years") is escaped first, so it is not stripped as
+// one. Decoded twice: some titles arrive escaped two times ("&amp;ndash;").
 const clean = (s: string): string =>
-  decodeEntities(decodeEntities(s.replace(/<\/?[a-z][^>]*>/gi, "")))
+  decodeEntities(decodeEntities(stripHtmlTags(s.replace(/<(?![/!a-z])/gi, "&lt;"))))
     .replace(/&ndash;/g, "–")
     .replace(/&mdash;/g, "—")
     .replace(/&rsquo;/g, "’")
