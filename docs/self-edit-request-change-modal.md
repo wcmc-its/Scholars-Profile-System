@@ -186,7 +186,7 @@ user who has no OS handler can still copy it. This directly resolves the current
   address comes from the server-trusted config, never from client input — in
   Phase 2 the client sends only `issueId`; the server maps to the recipient.
   *Open redirect via self-service href:* hrefs are a fixed in-code allowlist
-  (`WEB_DIRECTORY_URL`, `PUBLICATION_MANAGER_URL`, `ORCID_MANAGE_URL`); only
+  (`WEB_DIRECTORY_URL`, `PUBLICATION_MANAGER_CURATE_URL`, `ORCID_MANAGE_URL`); only
   `{cwid}` is interpolated, URL-encoded. New tabs use `rel="noopener noreferrer"`.
 - **Out of scope.** *Spam/volume* (Phase 1 send is the user's own mail client;
   Phase 2 adds rate limiting). *Authz* — unchanged: `/edit` is already gated to

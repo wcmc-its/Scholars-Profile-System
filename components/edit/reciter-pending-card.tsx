@@ -35,13 +35,16 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { PUBLICATION_MANAGER_URL } from "@/lib/edit/request-a-change";
+import { publicationManagerHref } from "@/lib/edit/request-a-change";
 import { cn } from "@/lib/utils";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import type { ReciterSuggestion } from "@/lib/reciter/client";
 
 export type ReciterPendingCardProps = {
   suggestions: ReadonlyArray<ReciterSuggestion>;
+  /** The scholar whose curate page the button opens. Absent = the signed-in
+   *  person's own (Publication Manager's front door). */
+  cwid?: string;
   /** `"self"` (default) uses first-person copy ("your profile"); `"superuser"`
    *  reframes it in the third person for an admin curating another scholar's
    *  suggestions, mirroring the COI-gap / Publications cards. */
@@ -59,6 +62,7 @@ const PUBMED_URL = (pmid: string) =>
 
 export function ReciterPendingCard({
   suggestions,
+  cwid,
   mode = "self",
   scholarName = "",
 }: ReciterPendingCardProps) {
@@ -96,12 +100,11 @@ export function ReciterPendingCard({
       )}
 
       <div className="flex">
-        {/* Front door to Publication Manager — its default landing IS the curate
-            page where the scholar accepts/rejects. Intentionally not deep-linked
-            (product decision): the scholar lands on the curate view directly. */}
+        {/* The scholar's curate page by CWID: the front door would open the
+            administrator's own page when one is curating for the scholar. */}
         <Button asChild variant="apollo" size="sm">
           <Link
-            href={PUBLICATION_MANAGER_URL}
+            href={publicationManagerHref(cwid)}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="reciter-pending-cta"
@@ -350,5 +353,12 @@ export function ReciterPendingCardClient({
 } = {}) {
   const suggestions = useReciterPendingSuggestions(cwid);
   if (suggestions.length === 0) return null;
-  return <ReciterPendingCard suggestions={suggestions} mode={mode} scholarName={scholarName} />;
+  return (
+    <ReciterPendingCard
+      suggestions={suggestions}
+      cwid={cwid}
+      mode={mode}
+      scholarName={scholarName}
+    />
+  );
 }

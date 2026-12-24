@@ -33,9 +33,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PUBLICATION_MANAGER_URL } from "@/lib/edit/request-a-change";
+import { publicationManagerHref } from "@/lib/edit/request-a-change";
 
 export type FirstHideNoticeDialogProps = {
+  /** The scholar whose Publication Manager page the reject link opens. */
+  cwid?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Primary action — proceed with the hide the scholar already initiated. */
@@ -52,6 +54,7 @@ export type FirstHideNoticeDialogProps = {
 };
 
 export function FirstHideNoticeDialog({
+  cwid,
   open,
   onOpenChange,
   onHide,
@@ -81,7 +84,7 @@ export function FirstHideNoticeDialog({
             </span>{" "}
             Then don&apos;t hide {many ? "those" : "it"} —{" "}
             <a
-              href={PUBLICATION_MANAGER_URL}
+              href={publicationManagerHref(cwid)}
               target="_blank"
               rel="noreferrer"
               onClick={onNotMine}

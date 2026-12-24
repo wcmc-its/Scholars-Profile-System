@@ -29,7 +29,10 @@
  * persist in ReCiter / leadership reports / the Faculty Review Tool).
  *
  * Constraints (operator, 2026-05-26): no deep-linking to any system. Superusers /
- * org-unit admins can perform these fixes for scholars in their purview.
+ * org-unit admins can perform these fixes for scholars in their purview. One
+ * exception: Publication Manager links open the scholar's own curate page
+ * (`PUBLICATION_MANAGER_CURATE_URL`), because its front door opens the page of
+ * whoever is signed in, which for an administrator is the wrong person.
  *
  * ITS Support routes become ServiceNow tickets when `REQUEST_CHANGE_SERVICENOW`
  * is on (#520, `lib/edit/servicenow.ts`). Faculty Affairs and OSRA stay on email:
@@ -46,10 +49,13 @@ export const WEB_DIRECTORY_URL = "https://directory.weill.cornell.edu/update/pro
  *  mirrors them read-only, so the "Request a change" path is a self-service
  *  external link, never a mailto / ticket (same shape as ORCID→ReCiter). */
 const WEILL_RESEARCH_GATEWAY_URL = "https://wrg.weill.cornell.edu";
-/** Publication Manager (ReCiter) front door — the single source of truth for
- *  the "reject a misattributed paper at the source" link, reused by the
- *  publications "Request a change" path and the first-hide notice (#570). */
+/** Publication Manager (ReCiter) front door: opens the signed-in person's own
+ *  page. Link to `publicationManagerHref(cwid)` instead wherever the scholar is known. */
 export const PUBLICATION_MANAGER_URL = "https://reciter.weill.cornell.edu/";
+/** The scholar's own curate page, where their papers are accepted and rejected.
+ *  Use this, not the front door, wherever an administrator can see the link: the
+ *  front door opens the signed-in person's page. `{cwid}` is substituted at render. */
+export const PUBLICATION_MANAGER_CURATE_URL = "https://reciter.weill.cornell.edu/curate/{cwid}";
 /** ORCID self-management; `{cwid}` is substituted by the panel at render. */
 export const ORCID_MANAGE_URL = "https://reciter.weill.cornell.edu/manageprofile/{cwid}";
 /** The in-app ORCID surface (Identifiers & Profiles tab), per scholar. */
@@ -465,7 +471,7 @@ export const REQUEST_A_CHANGE: Record<RequestAttribute, AttributeChangeConfig> =
         description: "Wrongly attributed. Rejecting it at the source clears it everywhere, not just here.",
         action: selfService({
           tool: "Publication Manager",
-          href: PUBLICATION_MANAGER_URL,
+          href: PUBLICATION_MANAGER_CURATE_URL,
           cta: "Flag as not mine",
           instruction:
             "Don't just hide it. Reject the article in Publication Manager so it isn't misattributed in other venues too. The correction reaches Scholars within about 24 hours.",
@@ -477,7 +483,7 @@ export const REQUEST_A_CHANGE: Record<RequestAttribute, AttributeChangeConfig> =
         description: "Add it with its PMID and it appears within a day.",
         action: selfService({
           tool: "Publication Manager",
-          href: PUBLICATION_MANAGER_URL,
+          href: PUBLICATION_MANAGER_CURATE_URL,
           cta: "Add by PMID",
           instruction:
             "Claim it in Publication Manager by its PubMed ID. It reaches Scholars within about 24 hours.",
@@ -675,4 +681,12 @@ export function getChangeConfig(attr: RequestAttribute): AttributeChangeConfig {
 /** Substitute `{cwid}` in a self-service href (ORCID). */
 export function resolveSelfServiceHref(href: string, cwid: string): string {
   return href.replace("{cwid}", encodeURIComponent(cwid));
+}
+
+/** The scholar's own curate page in Publication Manager; without a CWID, the front
+ *  door (the signed-in person's page). */
+export function publicationManagerHref(cwid?: string): string {
+  return cwid
+    ? resolveSelfServiceHref(PUBLICATION_MANAGER_CURATE_URL, cwid)
+    : PUBLICATION_MANAGER_URL;
 }

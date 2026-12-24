@@ -276,7 +276,7 @@ Distinct from the confirm pattern above. The **first time per browser session** 
 | **Persistence** | `sessionStorage` flag, set on an **informed choice** — "Hide it" or "It's not mine" — but **not** on Cancel/Esc: a scholar who backs out before deciding is re-educated on the next hide (harmless, and the safer direction). Storage-unavailable degrades to always-show (informational, never blocking). |
 | **Scope** | Publication self-hide only. Never on Show/restore, never on other entity types, never on the superuser whole-publication takedown. |
 
-The reject link reuses the single-source-of-truth `PUBLICATION_MANAGER_URL` from `lib/edit/request-a-change.ts`.
+The reject link opens the scholar's own curate page: `publicationManagerHref(cwid)` from `lib/edit/request-a-change.ts`.
 
 ---
 

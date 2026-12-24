@@ -656,7 +656,7 @@ describe("PublicationsCard — first-hide-of-session notice (#570)", () => {
     // The footer duplicate is gone; the educational inline body link is the
     // not-mine path inside the notice.
     const notMine = screen.getByRole("link", { name: /reject it in Publication Manager/i });
-    expect(notMine.getAttribute("href")).toBe("https://reciter.weill.cornell.edu/");
+    expect(notMine.getAttribute("href")).toBe(`https://reciter.weill.cornell.edu/curate/${CWID}`);
     expect(notMine.getAttribute("target")).toBe("_blank");
     fireEvent.click(notMine);
     expect(f).not.toHaveBeenCalled();

@@ -29,7 +29,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PUBLICATION_MANAGER_URL, WEB_DIRECTORY_URL } from "@/lib/edit/request-a-change";
+import { publicationManagerHref, WEB_DIRECTORY_URL } from "@/lib/edit/request-a-change";
 import { unitKindLabel, type ManageableUnit } from "@/lib/edit/manageable-units";
 import { firstName, type OrcidEvidence } from "@/lib/edit/orcid";
 import { cn } from "@/lib/utils";
@@ -128,11 +128,12 @@ export function HomePanel({
   // publications feed against the scholar; neither is theirs to act on here.)
   const rows = [
     overviewRow({ basePath, hasBio, isAdmin, name: preferredName }),
-    orcidRow({ state: orcid, basePath, isAdmin, name: preferredName }),
+    orcidRow({ state: orcid, basePath, cwid, isAdmin, name: preferredName }),
     visibilityRow({ basePath, isHidden, isAdmin }),
     headshotRow({ state: headshot, isAdmin, name: preferredName }),
     publicationsRow({
       basePath,
+      cwid,
       total: totalPublications,
       hidden: hiddenPublications,
       pending: pendingSuggestions,
@@ -474,11 +475,13 @@ function visibilityRow({
 function orcidRow({
   state,
   basePath,
+  cwid,
   isAdmin,
   name,
 }: {
   state: OrcidRowState;
   basePath: string;
+  cwid?: string;
   isAdmin: boolean;
   name: string;
 }): Row {
@@ -532,7 +535,7 @@ function orcidRow({
             <>
               on {accepted} of {whose} accepted publications in{" "}
               <a
-                href={PUBLICATION_MANAGER_URL}
+                href={publicationManagerHref(cwid)}
                 target="_blank"
                 rel="noreferrer"
                 className="text-apollo-slate underline underline-offset-2"
@@ -605,11 +608,13 @@ function headshotRow({
 
 function publicationsRow({
   basePath,
+  cwid,
   total,
   hidden,
   pending,
 }: {
   basePath: string;
+  cwid?: string;
   total: number;
   hidden: number;
   /** Live ReCiter pending suggestions (already fetched by HomePanel; `[]` when
@@ -633,7 +638,7 @@ function publicationsRow({
           : `${total} shown on this profile.`,
     teaser:
       pending.length > 0 ? (
-        <PublicationsSuggestionTeaser hero={hero} count={pending.length} />
+        <PublicationsSuggestionTeaser cwid={cwid} hero={hero} count={pending.length} />
       ) : null,
     // Both self and superuser have a per-scholar Publications tab to deep-link
     // into (a superuser manages pubs on the scholar's behalf).
@@ -653,9 +658,11 @@ function publicationsRow({
  * line still shows so the row's "to-do" marker always has an explanation.
  */
 function PublicationsSuggestionTeaser({
+  cwid,
   hero,
   count,
 }: {
+  cwid?: string;
   hero: ReciterSuggestion | null;
   count: number;
 }) {
@@ -670,7 +677,7 @@ function PublicationsSuggestionTeaser({
         </p>
       ) : null}
       <a
-        href={PUBLICATION_MANAGER_URL}
+        href={publicationManagerHref(cwid)}
         target="_blank"
         rel="noopener noreferrer"
         data-testid="home-reciter-pending-link"
