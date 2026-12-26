@@ -1688,22 +1688,31 @@ type CardPair = Pick<
   "orcid" | "band" | "shared" | "worksTotal" | "nameAgrees" | "competitor" | "onFile"
 > & { state: OrcidQueueRow["state"]; newWorks?: number; instMatch?: boolean };
 
+/** The candidate sources recorded when a pair was scored. */
+const scoredSourcesOf = (evidenceDetail: unknown): OrcidCandidateSource[] =>
+  (asDetail(evidenceDetail)?.sources ?? []).filter(isOrcidCandidateSource).sort();
+
 function pairsByScholar(
   st: QueueState,
-  auto: Array<{ cwid: string; orcid: string | null }>,
+  auto: Awaited<ReturnType<typeof loadAutoConfirmed>>,
 ): Map<string, CardPair[]> {
   const byCwid = new Map<string, CardPair[]>();
   const add = (cwid: string, p: CardPair) => byCwid.set(cwid, [...(byCwid.get(cwid) ?? []), p]);
   for (const p of st.open) add(p.cwid, p);
   for (const a of auto) {
     if (!a.orcid) continue;
+    const e = a.evidence;
+    const k = pairKey(a.cwid, a.orcid);
+    // `loadQueueState` reads the sources of scholars with an open pair only.
+    if (e && !st.sources.has(k)) st.sources.set(k, scoredSourcesOf(e.evidenceDetail));
     add(a.cwid, {
       orcid: a.orcid,
       band: "email_verified",
-      shared: 0,
-      worksTotal: 0,
-      nameAgrees: false,
-      competitor: false,
+      shared: e?.shared ?? 0,
+      worksTotal: e?.worksTotal ?? 0,
+      nameAgrees: e?.nameAgrees ?? false,
+      competitor: e?.competitor ?? false,
+      ...(e ? { newWorks: e.newWorks, instMatch: e.instMatch } : {}),
       state: "auto_confirmed",
       onFile: a.orcid,
     });
@@ -1731,9 +1740,11 @@ export async function loadBestOpenSuggestions(
   return out;
 }
 
-/** Scholars whose iD the ETL confirmed from a verified email. */
-const loadAutoConfirmed = (client: ReadClient, cwid?: string) =>
-  client.scholar.findMany({
+/** Scholars whose iD the ETL confirmed from a verified email, each with that iD's
+ *  evidence row. The iD is on file, so its row is read by its key: `OPEN_EVIDENCE`
+ *  leaves it out. */
+async function loadAutoConfirmed(client: ReadClient, cwid?: string) {
+  const held = await client.scholar.findMany({
     where: {
       ...(cwid ? { cwid } : {}),
       orcidConfirmMethod: "email_verified",
@@ -1743,6 +1754,16 @@ const loadAutoConfirmed = (client: ReadClient, cwid?: string) =>
     },
     select: { cwid: true, orcid: true },
   });
+  if (held.length === 0) return [];
+  const rows = await client.orcidCandidateEvidence.findMany({
+    where: { cwid: { in: held.map((h) => h.cwid) } },
+  });
+  const evidence = new Map(rows.map((r) => [pairKey(r.cwid, r.orcid), r]));
+  return held.map((h) => ({
+    ...h,
+    evidence: h.orcid ? evidence.get(pairKey(h.cwid, h.orcid)) : undefined,
+  }));
+}
 
 /**
  * v3: every scholar in the queue under `filter`, as list summaries. A scholar
@@ -2432,7 +2453,8 @@ export async function loadOrcidQueueCard(
     (dismissals.length > 0 ||
       (QUEUE_CONFIRM_METHODS.includes(me.orcidConfirmMethod ?? "") && !!me.orcid));
   if (ps.length === 0 && !decidedOnly) return null;
-  const detailBy = new Map(details.map((d) => [d.orcid, d]));
+  const autoEvidence = autoConfirmed.flatMap((a) => (a.evidence ? [a.evidence] : []));
+  const detailBy = new Map([...details, ...autoEvidence].map((d) => [d.orcid, d]));
   const onFileOrcid = ps.find((p) => p.onFile)?.onFile ?? me?.orcid ?? null;
   const compare = !!opts.compare && isCompareCard({ candidates: ps });
   // The compare card's on-file column: the iD's own evidence row, read by its
@@ -2445,7 +2467,7 @@ export async function loadOrcidQueueCard(
         })
       : null;
   const people = new Set<string>();
-  for (const d of onFileEvidence ? [...details, onFileEvidence] : details)
+  for (const d of [...detailBy.values(), ...(onFileEvidence ? [onFileEvidence] : [])])
     for (const c of namedByEvidence(d)) people.add(c);
   for (const d of dismissals) if (d.otherCwid) people.add(d.otherCwid);
   const reach = await scopedCwids(client, scope, [...people]);
@@ -2514,9 +2536,7 @@ export async function loadOrcidQueueCard(
           sources:
             liveSources.length > 0
               ? liveSources
-              : (asDetail(onFileEvidence.evidenceDetail)?.sources ?? []).filter(
-                  isOrcidCandidateSource,
-                ),
+              : scoredSourcesOf(onFileEvidence.evidenceDetail),
           sourceNote: st.notes.get(onFileKey) ?? null,
           flagNote: st.flags.get(onFileKey),
         })

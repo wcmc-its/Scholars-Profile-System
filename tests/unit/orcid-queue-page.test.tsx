@@ -673,9 +673,20 @@ describe("loaders", () => {
       /** More scholars the ETL email-confirmed / with a dismissal and no open pair. */
       autoConfirmedToo?: string[];
       dismissedToo?: string[];
+      /** e00001's `evidence_detail`: their email-confirmed iD was scored on file. */
+      autoDetail?: unknown;
     } = {},
   ) => {
-    const evidence = [
+    const evidence: Array<{
+      cwid: string;
+      orcid: string;
+      band: string;
+      shared: number;
+      onFile?: boolean;
+    }> = [
+      ...(opts.autoDetail
+        ? [{ cwid: "e00001", orcid: ORCID, band: "email_verified", shared: 3, onFile: true }]
+        : []),
       { cwid: "a00001", orcid: ORCID, band: "strong", shared: 4 },
       { cwid: "a00001", orcid: OTHER_2, band: "weak", shared: 0 }, // a's second candidate
       { cwid: "b00001", orcid: ORCID, band: "strong", shared: 4 }, // dismissed
@@ -698,7 +709,12 @@ describe("loaders", () => {
         e.cwid === "a00001"
           ? [...STATUS_SAMPLE, { title: "Old row", year: 2020, status: "bogus" }]
           : [],
-      evidenceDetail: e.cwid === "a00001" ? (opts.detail ?? DETAIL) : null,
+      evidenceDetail:
+        e.cwid === "a00001"
+          ? (opts.detail ?? DETAIL)
+          : e.cwid === "e00001"
+            ? opts.autoDetail
+            : null,
     });
     const held: Record<string, string | null> = {
       a00001: null,
@@ -752,8 +768,16 @@ describe("loaders", () => {
     return {
       orcidCandidateEvidence: {
         findMany: vi.fn(
-          async (args: { where?: { cwid?: string | { in: string[] }; band?: string } } = {}) =>
+          async (
+            args: {
+              where?: { cwid?: string | { in: string[] }; band?: string; onFile?: boolean };
+            } = {},
+          ) =>
             evidence
+              .filter(
+                (e) =>
+                  args.where?.onFile === undefined || (e.onFile ?? false) === args.where.onFile,
+              )
               .filter((e) => {
                 const c = args.where?.cwid;
                 return !c || (typeof c === "string" ? e.cwid === c : c.in.includes(e.cwid));
@@ -1229,6 +1253,40 @@ describe("loaders", () => {
     expect(e.candidates).toEqual([
       expect.objectContaining({ autoConfirmed: true, state: "auto_confirmed" }),
     ]);
+  });
+
+  it("an email-confirmed iD shows the evidence stored for it, though its row is marked on file", async () => {
+    const { loadOrcidQueue, loadOrcidQueueCard } = await actual();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    const autoDetail = { ...DETAIL, sources: ["rpm_inferred", "orcid_email"] };
+    const card = (await loadOrcidQueueCard(client({ autoDetail }), "e00001"))!;
+    expect(card.candidates).toEqual([
+      expect.objectContaining({
+        state: "auto_confirmed",
+        instMatch: true,
+        nameAgrees: true,
+        shared: 3,
+        worksTotal: 5,
+        newWorks: 1,
+        sources: ["orcid_email", "rpm_inferred"],
+      }),
+    ]);
+    expect(card.candidates[0]!.detail?.names).toEqual(DETAIL.names);
+
+    // The list: the same facts, and How discovered finds them.
+    const listed = (q: OrcidQueueData) => q.summaries.find((s) => s.cwid === "e00001");
+    expect(listed(await loadOrcidQueue(client({ autoDetail })))!.candidates[0]).toMatchObject({
+      band: "email_verified",
+      shared: 3,
+      worksTotal: 5,
+      nameAgrees: true,
+      sources: ["orcid_email", "rpm_inferred"],
+    });
+    const bySource = { ...EMPTY_ORCID_QUEUE_FILTER, sources: ["orcid_email" as const] };
+    expect(listed(await loadOrcidQueue(client({ autoDetail }), bySource))).toBeDefined();
   });
 
   it("v3 B1: queue age from orcid_pair_seen; null when no pair is recorded", async () => {
@@ -2173,6 +2231,15 @@ describe("client", () => {
     fireEvent.click(screen.getByTestId("orcid-queue-pubs-rec"));
     expect(pubs.textContent).toContain(
       "13 of the scholar's 20 ReCiter publications aren't on this ORCID record",
+    );
+  });
+
+  it("publications: a scholar with none in ReCiter is not told every one is on the record", async () => {
+    mount([CARD({ reciterTotal: 0 }, [{ ...ROW, shared: 0 }])]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    fireEvent.click(screen.getByTestId("orcid-queue-pubs-rec"));
+    expect(screen.getByTestId("orcid-queue-pubs").textContent).toContain(
+      "ReCiter has no accepted publications for this scholar.",
     );
   });
 
