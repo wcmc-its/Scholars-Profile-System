@@ -366,6 +366,22 @@ describe("EditPage router — the Apollo shell + rail", () => {
     expect(within(also).getByTestId("orcid-also-suggested-evidence").querySelectorAll("li")).toHaveLength(2);
   });
 
+  it("Identifiers & Profiles: a unit administrator reads why the iD on file is there, and is offered no other iD", () => {
+    const onFileOnly: EditContext = {
+      ...ctx,
+      scholar: { ...ctx.scholar, orcid: "0000-0002-1825-0097", orcidConfirmMethod: "librarian" },
+      orcidVerdict: null,
+      orcidCandidates: [
+        { orcid: "0000-0002-1825-0097", source: "web_page_seed", accepted: 3, rejected: 0, detail: "lab site" },
+      ],
+    };
+    render(<EditPage ctx={onFileOnly} mode="unit-admin" attr="identifiers-profiles" orcidTabEnabled />);
+    const why = screen.getByTestId("orcid-on-file-evidence").textContent;
+    expect(why).toContain("Confirmed by a WCM librarian");
+    expect(why).toMatch(/Recorded on 3 papers listed on .+ lab site/);
+    expect(screen.queryByTestId("orcid-also-suggested")).toBeNull();
+  });
+
   it("Home: with the flag off the ORCID CTA hands off to ReCiter Manage Profile (external), and the tab is not in the rail", () => {
     render(<EditPage ctx={ctx} mode="self" />);
     const cta = screen.getByTestId("home-card-orcid");

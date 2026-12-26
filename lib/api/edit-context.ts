@@ -997,7 +997,9 @@ export async function loadEditContext(
     includeHighlights?: boolean;
     includeReporterProfile?: boolean;
     includeMenteeSuggestions?: boolean;
-    includeOrcidSuggestion?: boolean;
+    /** `"on-file"`: only the rows about the iD on file (why it is there), and no
+     *  verdict, so nothing is suggested. */
+    includeOrcidSuggestion?: boolean | "on-file";
   },
 ): Promise<EditContext | null> {
   const scholar = await client.scholar.findUnique({
@@ -1907,16 +1909,17 @@ export async function loadEditContext(
   // mirror re-creates them nightly, so this is what keeps them gone.
   let orcidVerdictValue: OrcidVerdict | null = null;
   let orcidCandidateRows: OrcidEvidenceRow[] = [];
-  if (opts?.includeOrcidSuggestion === true) {
+  const onFileOnly = opts?.includeOrcidSuggestion === "on-file";
+  if (opts?.includeOrcidSuggestion && !(onFileOnly && !scholar.orcid)) {
     const [candidates, dismissals] = await Promise.all([
       client.orcidCandidate.findMany({
-        where: { cwid },
+        where: { cwid, ...(onFileOnly ? { orcid: scholar.orcid! } : {}) },
         select: { cwid: true, orcid: true, source: true, articlesAccepted: true, articlesRejected: true, sourceDetail: true },
       }),
       client.orcidDismissal.findMany({ where: { cwid }, select: { cwid: true, orcid: true } }),
     ]);
     const rows = withoutDismissed(candidates, dismissals);
-    orcidVerdictValue = orcidVerdict(rows, SUGGEST_MIN_ACCEPTED);
+    if (!onFileOnly) orcidVerdictValue = orcidVerdict(rows, SUGGEST_MIN_ACCEPTED);
     // A unit administrator's flag is for the librarians, not a suggestion to the person.
     orcidCandidateRows = rows.filter((r) => r.source !== "unit_admin_flag").map((r) => ({
       orcid: r.orcid,

@@ -1123,7 +1123,7 @@ function orcidRowState(ctx: EditContext): OrcidRowState {
   const evidenceFor = (id: string) =>
     ctx.orcidCandidates
       .filter((c) => c.orcid === id)
-      .map(({ source, accepted, rejected }) => ({ source, accepted, rejected }));
+      .map(({ source, accepted, rejected, detail }) => ({ source, accepted, rejected, detail }));
   // The on-file iD's own rows can out-vote a rival; with an iD on file,
   // re-fold every row about OTHER iDs so a strong candidate that DISAGREES with
   // the on-file iD still surfaces ("we also found").

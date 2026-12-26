@@ -81,6 +81,8 @@ export type ProfilesRosterProps = {
   viewerCwid: string;
   /** The viewer can open the ORCID iDs look-up: a row with no iD on file links there. */
   orcidLookup?: boolean;
+  /** The viewer can open the ORCID iDs page's On file tab: an iD on file links to its evidence. */
+  orcidEvidence?: boolean;
   /** cwid → iDs To review shows for that person (no iD on file only). */
   orcidToReview?: Readonly<Record<string, number>>;
 };
@@ -179,6 +181,7 @@ export function ProfilesRoster({
   viewAsReadOnly = false,
   viewerCwid,
   orcidLookup = false,
+  orcidEvidence = false,
   orcidToReview = {},
 }: ProfilesRosterProps) {
   const filters: FilterState = {
@@ -332,9 +335,20 @@ export function ProfilesRoster({
                         {e.orcid ? (
                           <>
                             <span className="font-mono text-xs">{e.orcid}</span>
-                            <span className="text-muted-foreground block text-xs">
-                              {e.orcidConfirmed ? "Confirmed" : "Not confirmed"}
-                            </span>
+                            {orcidEvidence ? (
+                              <Link
+                                href={`/edit/orcid-queue?tab=onfile&open=${encodeURIComponent(e.cwid)}`}
+                                className="text-apollo-slate block text-xs hover:underline"
+                                aria-label={`${e.orcidConfirmed ? "Confirmed" : "Not confirmed"}: see the evidence for ${e.name}`}
+                                data-testid={`roster-orcid-evidence-${e.cwid}`}
+                              >
+                                {e.orcidConfirmed ? "Confirmed →" : "Not confirmed →"}
+                              </Link>
+                            ) : (
+                              <span className="text-muted-foreground block text-xs">
+                                {e.orcidConfirmed ? "Confirmed" : "Not confirmed"}
+                              </span>
+                            )}
                           </>
                         ) : (
                           <>
