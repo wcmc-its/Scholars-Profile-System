@@ -439,6 +439,8 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 
 The ORCID card on a scholar's `/edit` profile shows "See the evidence" beside the iD on file. It opens `/edit/orcid-queue?tab=onfile&open=<cwid>`, this tab on that person's card. The page computes it (`orcidEvidenceHref`, `app/edit/scholar/[cwid]/page.tsx`) for the viewers the card opens for: a superuser, or an administrator of a unit that holds the scholar. Nobody else gets the link, the scholar included.
 
+The same administrator also reads the reason under the iD ("Matched on 4 of …"), as the scholar and a superuser do. The page loads only the candidate rows about the iD on file for them (`includeOrcidSuggestion: "on-file"`): a suggested iD is never sent, because it is reviewed in the queue. On the Profiles list, "Confirmed" and "Not confirmed" link to the same card for a viewer who can open the queue.
+
 ### Shared pieces
 
 Exported from `compare-card.tsx` and used by both cards: `Row`, `Fact`, `NameFact`, `SharedOf`, `BylineFact`, `RpmRejected`, `WorksBlock`. The On file pieces are in `components/edit/orcid-queue/on-file.tsx`.

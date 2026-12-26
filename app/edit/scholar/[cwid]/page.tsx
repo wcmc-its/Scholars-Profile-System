@@ -132,7 +132,13 @@ export default async function EditScholarPage({
   // #2634 — mentee suggestions: same actor rule as COI-gap (self or a genuine
   // superuser; never a steward / proxy / unit-admin).
   const includeMenteeSuggestions = isMenteeSuggestionsEnabled() && (isSelf || session.isSuperuser);
-  const includeOrcidSuggestion = isOrcidSuggestionEnabled() && (isSelf || session.isSuperuser);
+  // A unit administrator reads why the iD on file is there, as the ORCID iDs page
+  // already shows them; suggestions stay in that queue.
+  const includeOrcidSuggestion =
+    isOrcidSuggestionEnabled() &&
+    (isSelf ||
+      session.isSuperuser ||
+      (isOrcidQueueTabVisible(session, isUnitAdmin) && ("on-file" as const)));
   // RePORTER "Is this you?" matches — superuser parity with the COI-gap gate
   // above (self OR a genuine superuser; the confirm/revoke routes re-authorize).
   const includeReporterProfile =

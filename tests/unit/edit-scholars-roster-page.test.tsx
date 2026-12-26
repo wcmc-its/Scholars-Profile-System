@@ -473,6 +473,18 @@ describe("ProfilesRoster — row name links to the editor", () => {
     expect(cell.textContent).toContain("Not confirmed");
   });
 
+  it("ORCID iD: an iD on file links to its evidence for a viewer who can open the On file tab", async () => {
+    const entries = [{ ...ROW, orcid: "0000-0002-1825-0097", orcidConfirmed: true }];
+    await renderRoster({ entries, orcidEvidence: true });
+    const link = screen.getByTestId(`roster-orcid-evidence-${ROW.cwid}`);
+    expect(link.textContent).toBe("Confirmed →");
+    expect(link.getAttribute("href")).toBe(`/edit/orcid-queue?tab=onfile&open=${ROW.cwid}`);
+    cleanup();
+    await renderRoster({ entries });
+    expect(screen.queryByTestId(`roster-orcid-evidence-${ROW.cwid}`)).toBeNull();
+    expect(screen.getByTestId(`roster-orcid-${ROW.cwid}`).textContent).toContain("Confirmed");
+  });
+
   it("no iD, viewer can open the look-up: a count To review shows, else 'Look up on ORCID'", async () => {
     await renderRoster({ orcidLookup: true, orcidToReview: { [ROW.cwid]: 2 } });
     const link = screen.getByTestId(`roster-orcid-lookup-${ROW.cwid}`);

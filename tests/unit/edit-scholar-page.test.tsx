@@ -411,7 +411,11 @@ describe("/edit/scholar/[cwid] — authorization matrix", () => {
       expect(await hrefFor(ADMIN)).toBeNull();
     });
 
-    it("an administrator of the scholar's unit gets it", async () => {
+    /** What the page asked the loader for on its last render. */
+    const asked = () => mockLoadEditContext.mock.calls.at(-1)![4].includeOrcidSuggestion;
+
+    it("an administrator of the scholar's unit gets it, and the reasons for the iD on file only", async () => {
+      vi.stubEnv("SELF_EDIT_ORCID_SUGGESTION", "on");
       units.current = { ...NO_UNITS, departments: [{ code: "DEPT-MED" }], total: 1 };
       mockGetSession.mockResolvedValue({ cwid: "uadm01" });
       mockScholarFindUnique.mockResolvedValue({ deptCode: "DEPT-MED", divCode: null, deletedAt: null });
@@ -420,6 +424,20 @@ describe("/edit/scholar/[cwid] — authorization matrix", () => {
       ]);
       mockDepartmentFindUnique.mockResolvedValue({ name: "Medicine" });
       expect(await hrefFor({ cwid: "uadm01", isSuperuser: false })).toBe(HREF);
+      expect(asked()).toBe("on-file");
+      vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "off");
+      expect(await hrefFor({ cwid: "uadm01", isSuperuser: false })).toBeNull();
+      expect(asked()).toBe(false);
+    });
+
+    it("the scholar and a superuser still get suggestions; a content editor gets no reasons", async () => {
+      vi.stubEnv("SELF_EDIT_ORCID_SUGGESTION", "on");
+      await hrefFor({ cwid: "sch001", isSuperuser: false });
+      expect(asked()).toBe(true);
+      await hrefFor(ADMIN);
+      expect(asked()).toBe(true);
+      await hrefFor({ cwid: "cedit1", isSuperuser: false, isCommsSteward: true, isContentEditor: true });
+      expect(asked()).toBe(false);
     });
 
     it("the scholar, an observer and a content editor do not", async () => {

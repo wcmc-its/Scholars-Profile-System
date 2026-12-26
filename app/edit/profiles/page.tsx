@@ -43,6 +43,7 @@ import { isEmptyScope, loadDataQualityScope } from "@/lib/edit/data-quality";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
+import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { isOrcidLookupEnabled } from "@/lib/edit/orcid-lookup";
 import {
   adminsPeopleUnit,
@@ -163,7 +164,8 @@ export default async function EditScholarsPage({
 
   // ORCID iD cell: for a viewer who can open the ORCID iDs page (the queue's own
   // gate) and its look-up, each person with no iD on file links there, with the
-  // number of iDs To review shows them (the queue's own reading, in their scope).
+  // number of iDs To review shows them (the queue's own reading, in their scope),
+  // and each iD on file links to its evidence on the On file tab.
   let orcidLookup = false;
   if (isOrcidIdsTabsEnabled() && isOrcidLookupEnabled()) {
     // Units are read only for a non-superuser, and only once the flags are on.
@@ -228,6 +230,7 @@ export default async function EditScholarsPage({
         viewAsReadOnly={!session.isSuperuser}
         viewerCwid={session.cwid}
         orcidLookup={orcidLookup}
+        orcidEvidence={orcidLookup && isOrcidConfirmedViewEnabled()}
         orcidToReview={orcidToReview}
       />
     </ConsoleShell>

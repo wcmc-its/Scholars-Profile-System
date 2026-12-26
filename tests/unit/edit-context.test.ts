@@ -2122,6 +2122,27 @@ describe("loadEditContext — ORCID suggestion (includeOrcidSuggestion)", () => 
     expect(ctx!.orcidCandidates.map((r) => r.orcid)).toEqual(["iD-a", "iD-b"]);
   });
 
+  it("on-file → only the rows about the iD on file are read, and nothing is suggested", async () => {
+    const c = orcidClient([row("iD-a", "rpm_inferred", 4)], []);
+    c.scholar.findUnique.mockResolvedValue({ ...scholarRow(), orcid: "iD-a" });
+    const ctx = await loadEditContext(SELF, asClient(c), new Date(), undefined, {
+      includeOrcidSuggestion: "on-file",
+    });
+    expect(c.orcidCandidate.findMany.mock.calls[0]![0].where).toEqual({ cwid: SELF, orcid: "iD-a" });
+    expect(ctx!.orcidCandidates).toMatchObject([{ orcid: "iD-a", source: "rpm_inferred", accepted: 4 }]);
+    expect(ctx!.orcidVerdict).toBeNull();
+  });
+
+  it("on-file with no iD on file → neither table is read", async () => {
+    const c = orcidClient([row("iD-a", "rpm_inferred", 4)], []);
+    c.scholar.findUnique.mockResolvedValue({ ...scholarRow(), orcid: null });
+    const ctx = await loadEditContext(SELF, asClient(c), new Date(), undefined, {
+      includeOrcidSuggestion: "on-file",
+    });
+    expect(c.orcidCandidate.findMany).not.toHaveBeenCalled();
+    expect(ctx!.orcidCandidates).toEqual([]);
+  });
+
   it("off → neither table is read", async () => {
     const c = orcidClient([row("iD-a", "rpm_admin")], []);
     const ctx = await loadEditContext(SELF, asClient(c));
