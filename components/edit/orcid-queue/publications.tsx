@@ -281,9 +281,11 @@ export function Publications({
         </>
       ) : (
         <span className="font-semibold">
-          {onlyRec === 0
-            ? "Every ReCiter publication is on this ORCID record."
-            : `${fmt(onlyRec)} of the scholar's ${fmt(card.reciterTotal)} ReCiter publications aren't on this ORCID record`}
+          {card.reciterTotal === 0
+            ? "ReCiter has no accepted publications for this scholar."
+            : onlyRec === 0
+              ? "Every ReCiter publication is on this ORCID record."
+              : `${fmt(onlyRec)} of the scholar's ${fmt(card.reciterTotal)} ReCiter publications aren't on this ORCID record`}
         </span>
       )}
 
