@@ -4,7 +4,7 @@
  * most rare topics aren't on it. Whoever the search adds gets a closer read against their full
  * record before they count as a match.
  *
- * Runs after etl:grant-roster-read, on grants that job has finished. The search is free. Each
+ * Runs last, after etl:grant-roster-read and etl:grant-person-read, on grants the first finished. The search is free. Each
  * person read costs about $0.014 and is saved either way (close_mark 0 = doesn't fit), so nobody
  * is paid for twice.
  *
@@ -15,10 +15,10 @@
  *   npm run etl:grant-topic-search
  */
 import { db, disconnect } from "../../lib/db";
-import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { searchPeople } from "@/lib/api/search";
 import { matchQueryToTaxonomy } from "@/lib/api/search-taxonomy";
 import { withEtlRun } from "@/lib/etl-run";
+import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { CLOSER_MODEL, CLOSER_PEOPLE, closeRead } from "@/lib/grant-match/closer";
 import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
 import { loadPersonRecord } from "@/lib/grant-match/person-record";
@@ -52,13 +52,7 @@ type Grant = { id: string; text: string; topics: string[]; have: Set<string> };
 async function findGrants(): Promise<Grant[]> {
   const rows = await db.read.opportunity.findMany({
     where: {
-      AND: [
-        liveOpportunityWhere(new Date()),
-        // Spelled as OR because SQL drops nulls from `not: true`.
-        { OR: [{ isHonorific: null }, { isHonorific: false }] },
-      ],
-      isResearch: true,
-      suppressedAt: null,
+      ...liveGrantWhere(),
       reading: { is: { anyField: false, rosterHash: { not: null } } },
       ...(only ? { opportunityId: { in: only } } : {}),
     },

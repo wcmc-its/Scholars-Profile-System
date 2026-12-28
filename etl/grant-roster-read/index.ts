@@ -19,24 +19,17 @@
 import { generateText } from "ai";
 
 import { db, disconnect } from "../../lib/db";
-import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
-import { getScholarFullProfileBySlug } from "@/lib/api/profile";
 import { withEtlRun } from "@/lib/etl-run";
+import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
 import { type Budget, openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_GENERATE_MODEL as MODEL_ID } from "@/lib/llm/models";
 import { EligibilitySchema, grantText, textHash } from "../grant-readings/reading";
 import { HEAD, type Mark, parseMarks, question } from "./prompt";
-import { factsOf, type RosterBlock, rosterBlocks, type RosterFacts } from "./roster";
+import { loadRosterFacts } from "./load";
+import { profileHash, type RosterBlock, rosterBlocks, type RosterFacts } from "./roster";
 
-// The profile loader leaves these sections out unless the app's switches are on, and the ETL
-// task has none of them. The last one keeps methods marked sensitive out of the roster.
-process.env.CLINICAL_TRIALS_SECTION = "on";
-process.env.METHODS_LENS_ENABLED = "on";
-process.env.METHODS_LENS_SENSITIVE_GATE = "on";
-
-const PROFILES_AT_ONCE = 6;
 const GRANTS_AT_ONCE = 3;
 const ATTEMPTS = 2;
 /** Long, because a call cut off here is still billed. */
@@ -47,7 +40,6 @@ const MAX_CALL_USD = 1;
 /** Calls that didn't find their stored block. Each costs about 12 times a normal one. */
 const MAX_COLD_CALLS = 15;
 const MAX_FIRST_FAILURES = 3;
-const AREAS_SINCE = 2019;
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -65,13 +57,7 @@ type DueGrant = { id: string; text: string; hash: string };
 async function findDue(): Promise<DueGrant[]> {
   const grants = await db.read.opportunity.findMany({
     where: {
-      AND: [
-        liveOpportunityWhere(new Date()),
-        // Spelled as OR because SQL drops nulls from `not: true`.
-        { OR: [{ isHonorific: null }, { isHonorific: false }] },
-      ],
-      isResearch: true,
-      suppressedAt: null,
+      ...liveGrantWhere(),
       ...(only ? { opportunityId: { in: only } } : {}),
     },
     select: {
@@ -102,48 +88,34 @@ async function findDue(): Promise<DueGrant[]> {
   return due;
 }
 
-async function loadRoster(): Promise<RosterBlock[]> {
-  const people = await db.read.scholar.findMany({
-    where: { roleCategory: "full_time_faculty", status: "active", deletedAt: null },
-    select: { cwid: true, slug: true, popsSpecialties: true, popsExpertise: true },
-  });
-  const areaName = new Map(
-    (await db.read.subtopic.findMany({ select: { id: true, label: true, displayName: true } })).map((s) => [
-      s.id,
-      s.displayName || s.label,
-    ]),
-  );
-  const facts: RosterFacts[] = [];
-  const queue = [...people];
-  await Promise.all(
-    Array.from({ length: PROFILES_AT_ONCE }, async () => {
-      for (let s = queue.shift(); s; s = queue.shift()) {
-        const profile = await getScholarFullProfileBySlug(s.slug);
-        if (!profile) continue; // Left since the list was read.
-        const visible = new Set(profile.publications.map((p) => p.pmid));
-        const weight = new Map<string, number>();
-        const topics = await db.read.publicationTopic.findMany({
-          where: { cwid: s.cwid, year: { gte: AREAS_SINCE } },
-          select: { pmid: true, primarySubtopicId: true, score: true, authorPosition: true },
-        });
-        for (const t of topics) {
-          const name = t.primarySubtopicId && areaName.get(t.primarySubtopicId);
-          if (!name || !visible.has(t.pmid)) continue;
-          const w = Number(t.score) * (/first|last/.test(t.authorPosition) ? 2 : 1);
-          weight.set(name, (weight.get(name) ?? 0) + w);
-        }
-        const areas = [...weight].sort((a, b) => b[1] - a[1]).map(([name]) => name);
-        facts.push(factsOf(profile, { areas, specialties: s.popsSpecialties, expertise: s.popsExpertise }));
-      }
-    }),
-  );
-  // Most of the roster missing would mark every grant as read against the wrong people.
-  if (facts.length < people.length * 0.95)
-    throw new Error(`only ${facts.length} of ${people.length} profiles loaded`);
+async function loadRoster(): Promise<{ facts: RosterFacts[]; blocks: RosterBlock[] }> {
+  const facts = await loadRosterFacts();
   const blocks = rosterBlocks(facts);
   const chars = blocks.reduce((n, b) => n + b.text.length, 0);
   console.log(`Roster: ${facts.length} people in ${blocks.length} blocks, ${chars} characters.`);
-  return blocks;
+  return { facts, blocks };
+}
+
+/**
+ * After the first read, record everyone on the roster as covered. Without this all of them would
+ * look new to etl:grant-person-read. Later grants are read against the whole roster anyway.
+ */
+async function recordFirstRoster(facts: RosterFacts[]): Promise<void> {
+  if ((await db.write.opportunityMatchPerson.count()) > 0) return;
+  const { _min } = await db.write.opportunityReading.aggregate({ _min: { rosterReadAt: true } });
+  if (!_min.rosterReadAt) return;
+  // Someone added since the earliest read missed it, so they stay due.
+  const before = await db.write.scholar.findMany({
+    where: { cwid: { in: facts.map((f) => f.cwid) }, createdAt: { lt: _min.rosterReadAt } },
+    select: { cwid: true },
+  });
+  const covered = new Set(before.map((s) => s.cwid));
+  const readAt = new Date();
+  await db.write.opportunityMatchPerson.createMany({
+    data: facts.filter((f) => covered.has(f.cwid)).map((f) => ({ cwid: f.cwid, profileHash: profileHash(f), readAt })),
+    skipDuplicates: true,
+  });
+  console.log(`Recorded ${covered.size} people as read against the grants so far.`);
 }
 
 let coldCalls = 0;
@@ -215,7 +187,7 @@ async function main(): Promise<number> {
   if (queue.length === 0) return 0;
   const budget = await openBudget(limitUsd);
   const before = budget.spentUsd;
-  const blocks = await loadRoster();
+  const { facts, blocks } = await loadRoster();
   let saved = 0;
   let marked = 0;
   let failed = 0;
@@ -250,6 +222,7 @@ async function main(): Promise<number> {
   console.log(
     `Read ${saved} grants, failed ${failed}, ${marked} people marked, $${(budget.spentUsd - before).toFixed(2)}. Failed grants are tried again next run.`,
   );
+  if (saved > 0) await recordFirstRoster(facts);
   if (stop) throw stop;
   // Some failures wait for the next run; ALL failing is an outage (IAM, Bedrock) worth an alarm.
   if (failed > 0 && saved === 0) throw new Error(`all ${failed} grants failed`);
