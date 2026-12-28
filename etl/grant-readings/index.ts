@@ -1,0 +1,126 @@
+/**
+ * Grant readings: Sonnet reads each live grant once and records what it pays for, the diseases,
+ * genes and methods it names, whether it is open to nearly any field, and who can lead it.
+ * Grant matching uses these rows; nothing shows them yet.
+ *
+ * A grant is read again only when its text changes. Each reading is saved as it lands, so a run
+ * that stops keeps what it paid for.
+ *
+ * Hand-run for now, and every run that isn't a dry run spends money on Bedrock:
+ *   npm run etl:grant-readings -- --dry-run        count what is due, no AI and no writes
+ *   npm run etl:grant-readings -- --only=ID,ID     just these grants, if they are due
+ *   npm run etl:grant-readings
+ */
+import { generateObject } from "ai";
+
+import { db, disconnect } from "../../lib/db";
+import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
+import { withEtlRun } from "@/lib/etl-run";
+import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
+import { DEFAULT_EXTRACT_MODEL as MODEL_ID } from "@/lib/llm/models";
+import { grantText, ReadingSchema, SYSTEM_PROMPT, textHash } from "./reading";
+
+/** ponytail: a cap on grants, not dollars. The monthly dollar limit comes with the roster read,
+ *  which is where the money goes. */
+const MAX_PER_RUN = 1500;
+const CONCURRENCY = 4;
+const ATTEMPTS = 2;
+const TIMEOUT_MS = 120_000;
+
+const args = process.argv.slice(2);
+const dryRun = args.includes("--dry-run");
+const only = args.find((a) => a.startsWith("--only="))?.slice("--only=".length).split(",").filter(Boolean);
+const unknown = args.filter((a) => a !== "--dry-run" && !a.startsWith("--only="));
+// A mistyped --only would otherwise read, and pay for, every grant.
+if (unknown.length > 0 || only?.length === 0) {
+  console.error(`Unknown or empty option: ${unknown.join(" ") || "--only="}`);
+  process.exit(1);
+}
+
+async function findDue() {
+  const grants = await db.read.opportunity.findMany({
+    where: {
+      AND: [
+        liveOpportunityWhere(new Date()),
+        // Spelled as OR because SQL drops nulls from `not: true`.
+        { OR: [{ isHonorific: null }, { isHonorific: false }] },
+      ],
+      isResearch: true,
+      suppressedAt: null,
+      ...(only ? { opportunityId: { in: only } } : {}),
+    },
+    select: {
+      opportunityId: true,
+      title: true,
+      sponsor: true,
+      mechanism: true,
+      synopsis: true,
+      eligibilityRaw: true,
+      reading: { select: { textHash: true } },
+    },
+    orderBy: { opportunityId: "asc" },
+  });
+  const due = grants
+    .map((g) => ({ id: g.opportunityId, text: grantText(g), hash: textHash(g), had: g.reading?.textHash }))
+    .filter((g) => g.hash !== g.had);
+  const changed = due.filter((g) => g.had).length;
+  console.log(`${grants.length} live grants: ${due.length - changed} never read, ${changed} with new text.`);
+  return due;
+}
+
+async function read(text: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { object } = await generateObject({
+        model: bedrockClient()(MODEL_ID),
+        schema: ReadingSchema,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT, providerOptions: BEDROCK_CACHE_POINT },
+          { role: "user", content: text },
+        ],
+        allowSystemInMessages: true,
+        maxOutputTokens: 4000,
+        abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!object.about.trim()) throw new Error("empty summary");
+      return object;
+    } catch (err) {
+      if (attempt >= ATTEMPTS) throw err;
+    }
+  }
+}
+
+async function main(): Promise<number> {
+  const queue = (await findDue()).slice(0, MAX_PER_RUN);
+  let saved = 0;
+  let failed = 0;
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, async () => {
+      for (let g = queue.shift(); g; g = queue.shift()) {
+        try {
+          const data = { ...(await read(g.text)), textHash: g.hash, model: MODEL_ID, readAt: new Date() };
+          await db.write.opportunityReading.upsert({
+            where: { opportunityId: g.id },
+            create: { opportunityId: g.id, ...data },
+            update: data,
+          });
+          saved++;
+        } catch (err) {
+          failed++;
+          console.warn(`[grant-readings] ${g.id} failed: ${err instanceof Error ? err.message : err}`);
+        }
+      }
+    }),
+  );
+  console.log(`Read ${saved}, failed ${failed}. Failed grants are tried again next run.`);
+  // Some failures wait for the next run; ALL failing is an outage (IAM, Bedrock) worth an alarm.
+  if (failed > 0 && saved === 0) throw new Error(`all ${failed} grant readings failed`);
+  return saved;
+}
+
+(dryRun ? findDue() : withEtlRun("GrantReadings", main))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => disconnect());

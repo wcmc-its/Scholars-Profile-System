@@ -638,6 +638,7 @@ export const UNSCHEDULED: Readonly<Record<string, string>> = {
   "RCR-Import": "hand-run bridge import (etl:reciter-rcr:import)",
   ReciterRefresh: "operator-run scanner; see etl/reciter-refresh/index.ts",
   FamilyReview: "hand-run (etl:family-review)",
+  GrantReadings: "hand-run until the roster read that uses it is scheduled (etl:grant-readings)",
 };
 
 /**
