@@ -196,6 +196,14 @@ describe("findVolumeRegressions — change-count sources (#2200)", () => {
     expect(out).toHaveLength(0);
   });
 
+  it("exempts InfoEd-Biosketch, which counts only the last 14 days of uploads", () => {
+    const out = findVolumeRegressions(
+      [{ source: "InfoEd-Biosketch", latest: 150, previous: 504, latestAt: hoursAgo(1) }],
+      { now: NOW },
+    );
+    expect(out).toHaveLength(0);
+  });
+
   it("still grades Identity-orcid, which records the scan size", () => {
     const out = findVolumeRegressions(
       [{ source: "Identity-orcid", latest: 476, previous: 5251, latestAt: hoursAgo(1) }],

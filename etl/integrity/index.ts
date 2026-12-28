@@ -162,6 +162,10 @@ export function staleSources(
 // CitationLinks (etl/citation-links) is the same: it only adds, and returns links
 // ADDED, roughly 1 to 2 million on the first load and a week's new ones after.
 // Its own assertSourceVolume and an empty-read check grade the links it reads.
+// InfoEd-Biosketch (etl/infoed-biosketch) reads only documents uploaded in the last 14
+// days, so its count follows how many proposals were submitted. Prod 2026-12-27: 504,
+// then 150 over the holidays with 0 failed documents, which failed this guard. It
+// throws on its own when most documents fail to extract, and freshness tracks it.
 export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "News",
   "NewsClips",
@@ -176,6 +180,7 @@ export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "PolicyCitations",
   "ClinicalCitations",
   "CitationLinks",
+  "InfoEd-Biosketch",
 ]);
 
 /**
