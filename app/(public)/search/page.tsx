@@ -3170,7 +3170,7 @@ function ResultsToolbar({
 // primary label" rule allows it (see `resolveSearchPeopleEsiFacet`'s
 // doc-comment in `lib/api/search-flags.ts`).
 const EARLY_STAGE_INVESTIGATOR_DEFINITION =
-  "Within 10 years of their terminal research or clinical degree, with no prior major independent research award as principal investigator — the NIH's definition of an Early Stage Investigator (ESI).";
+  "Within 10 years of their terminal research or clinical degree or the end of their clinical training, whichever is later, with no prior major independent research award as principal investigator — the NIH's definition of an Early Stage Investigator (ESI).";
 
 function FacetSidebar({
   deptDivs,

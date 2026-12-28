@@ -1016,6 +1016,7 @@ export async function rankResearchersForDescriptionSpine(
         clinicalPubs5y: true,
         appointments: { select: { startDate: true } },
         educations: { select: { year: true, degree: true } },
+        trainings: { select: { type: true, yearTo: true } },
         grants: {
           select: {
             externalId: true,
@@ -1064,8 +1065,7 @@ export async function rankResearchersForDescriptionSpine(
         opts.eligibilitySignals
           ? {
               ...base,
-              esiEligible: deriveGrantSignals({ grants: s.grants, educations: s.educations }, now)
-                .esiEligible,
+              esiEligible: deriveGrantSignals(s, now).esiEligible,
             }
           : base,
       ] as const;

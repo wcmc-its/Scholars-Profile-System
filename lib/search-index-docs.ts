@@ -350,16 +350,12 @@ export async function loadEsiEligibilityByCwid(
       cwid: true,
       grants: { select: { endDate: true, role: true, mechanism: true } },
       educations: { select: { year: true, degree: true } },
+      trainings: { select: { type: true, yearTo: true } },
     },
   });
   const now = new Date();
   const byCwid = new Map<string, boolean>();
-  for (const s of rows) {
-    byCwid.set(
-      s.cwid,
-      deriveGrantSignals({ grants: s.grants, educations: s.educations }, now).esiEligible,
-    );
-  }
+  for (const s of rows) byCwid.set(s.cwid, deriveGrantSignals(s, now).esiEligible);
   return byCwid;
 }
 

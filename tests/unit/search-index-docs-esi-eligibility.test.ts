@@ -17,11 +17,17 @@ import { loadEsiEligibilityByCwid } from "@/lib/search-index-docs";
 
 type GrantRow = { endDate: Date | null; role: string | null; mechanism: string | null };
 type EducationRow = { year: number | null; degree?: string | null };
+type TrainingRow = { type: string; yearTo: number | null };
 
 function mockClient(
-  rows: ReadonlyArray<{ cwid: string; grants: GrantRow[]; educations: EducationRow[] }>,
+  rows: ReadonlyArray<{
+    cwid: string;
+    grants: GrantRow[];
+    educations: EducationRow[];
+    trainings?: TrainingRow[];
+  }>,
 ) {
-  const findMany = vi.fn().mockResolvedValue(rows);
+  const findMany = vi.fn().mockResolvedValue(rows.map((r) => ({ trainings: [], ...r })));
   return { client: { scholar: { findMany } } as unknown as Parameters<
     typeof loadEsiEligibilityByCwid
   >[0], findMany };
@@ -67,6 +73,24 @@ describe("loadEsiEligibilityByCwid (#2300)", () => {
     const result = await loadEsiEligibilityByCwid(client);
 
     expect(result.get("eligible1")).toBe(true);
+  });
+
+  it("reads training rows, so a physician is dated from the end of clinical training", async () => {
+    const { client, findMany } = mockClient([
+      {
+        cwid: "physician1",
+        grants: [],
+        educations: [{ year: nowYear - 14, degree: "MD" }],
+        trainings: [{ type: "Fellowship", yearTo: nowYear - 7 }],
+      },
+    ]);
+
+    const result = await loadEsiEligibilityByCwid(client);
+
+    expect(result.get("physician1")).toBe(true);
+    expect(findMany.mock.calls[0][0].select.trainings).toEqual({
+      select: { type: true, yearTo: true },
+    });
   });
 
   it("is not eligible when the terminal degree year is missing / unparseable", async () => {
