@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { TOP_SCHOLARS_ELIGIBLE_ROLES } from "@/lib/eligibility";
 import { isFundingActive } from "@/lib/funding-active";
 import { PI_ROLES } from "@/lib/funding-roles";
+import { isMedicalDegree } from "@/lib/medical-degree";
 import { FEED_EXCLUDED_TYPES } from "@/lib/publication-types";
 import { scorePublication, type RankablePublication } from "@/lib/ranking";
 import { OPPORTUNITY_TOPIC_GATE, type OpportunityTopicScore } from "@/lib/search";
@@ -117,7 +118,7 @@ export type RankedScholar = {
   defaultScore: number;
   /** Grant-history signals (attached post-ranking; absent when not loaded). */
   esiEligible?: boolean;
-  /** Years since terminal degree; null when undateable. Feeds the ESI blurb clause. */
+  /** Years since terminal degree; null when undateable. Not the ESI clock. */
   yearsSinceDegree?: number | null;
   fundingStatus?: FundingStatus;
   /** Cross-ref: this opportunity is among the scholar's top-N forward matches. */
@@ -137,7 +138,7 @@ const MAJOR_PI_MECHANISMS = ["R01", "R37", "R35", "RF1", "U01", "DP1", "DP2", "D
 // call sites. ("MPI" was never a `Grant.role` value and matched nothing.)
 const LEAD_GRANT_ROLES = new Set<string>(PI_ROLES);
 
-// NIH ESI is keyed to the TERMINAL research/clinical degree, not the most recent
+// The degree half of NIH's ESI clock is the TERMINAL research/clinical degree, not the most recent
 // credential — so a later MPH/cert/fellowship row must not reset the clock. Match
 // research/clinical doctorates; non-doctoral rows (master's, residency, fellowship)
 // are dropped before taking the latest year.
@@ -150,7 +151,26 @@ const TERMINAL_DEGREE_RE =
 export type GrantSignalInput = {
   grants: ReadonlyArray<{ endDate: Date | null; role: string | null; mechanism: string | null }>;
   educations?: ReadonlyArray<{ year: number | null; degree?: string | null }>;
+  /** Required, so that a caller can't forget it and fall back to the degree-only clock. */
+  trainings: ReadonlyArray<{ type: string; yearTo: number | null }>;
 };
+
+/**
+ * Latest end year of post-graduate CLINICAL training, or null. Residency and internship
+ * always count. A fellowship counts only for someone with a medical degree: NIH includes
+ * clinical fellowships, and a PhD's "Fellowship" row is usually research. "Postdoctoral"
+ * never counts. An end year more than 10 years ahead is a typo (staging holds 2994 and
+ * 20112) and is ignored; a nearer one is training still under way.
+ */
+function clinicalTrainingEndYear(input: GrantSignalInput, now: Date): number | null {
+  const physician = (input.educations ?? []).some((e) => isMedicalDegree(e.degree));
+  const counts = physician ? /residen|intern|fellow/i : /residen|intern/i;
+  const years = input.trainings
+    .filter((t) => counts.test(t.type))
+    .map((t) => t.yearTo)
+    .filter((y): y is number => typeof y === "number" && y <= now.getFullYear() + 10);
+  return years.length > 0 ? Math.max(...years) : null;
+}
 
 export type GrantSignals = {
   esiEligible: boolean;
@@ -163,9 +183,11 @@ export type GrantSignals = {
  * - `fundingStatus` = any award still active per the canonical `isFundingActive`
  *   (end date + 12-month NCE grace), so it agrees with the profile's "Active
  *   funding" badge. Any role counts. ponytail: literal "currently funded".
- * - `esiEligible` = within the ESI window (years since the TERMINAL research/
- *   clinical degree < DEGREE_EARLY_MAX_YEARS) AND no prior major independent award
- *   held as PI. Unknown degree year → not eligible (we can't claim it).
+ * - `esiEligible` = fewer than DEGREE_EARLY_MAX_YEARS since the TERMINAL research/
+ *   clinical degree or the end of clinical training, WHICHEVER IS LATER (NIH's rule),
+ *   AND no prior major independent award held as PI. Neither year known → not
+ *   eligible (we can't claim it).
+ * - `yearsSinceDegree` stays degree-only; it is not the ESI clock.
  */
 export function deriveGrantSignals(input: GrantSignalInput, now: Date): GrantSignals {
   const grants = input.grants ?? [];
@@ -191,8 +213,12 @@ export function deriveGrantSignals(input: GrantSignalInput, now: Date): GrantSig
     (g) =>
       isLead(g) && MAJOR_PI_MECHANISMS.some((m) => (g.mechanism ?? "").toUpperCase().startsWith(m)),
   );
-  const esiEligible =
-    yearsSinceDegree !== null && yearsSinceDegree < DEGREE_EARLY_MAX_YEARS && !hasMajorPiAward;
+  const trainingEnd = clinicalTrainingEndYear(input, now);
+  const esiYears = Math.min(
+    yearsSinceDegree ?? Infinity,
+    trainingEnd === null ? Infinity : now.getFullYear() - trainingEnd,
+  );
+  const esiEligible = esiYears < DEGREE_EARLY_MAX_YEARS && !hasMajorPiAward;
   return { esiEligible, yearsSinceDegree, fundingStatus };
 }
 
@@ -573,6 +599,7 @@ export async function rankResearchersForOpportunity(
         primaryDepartment: true,
         appointments: { select: { startDate: true } },
         educations: { select: { year: true, degree: true } },
+        trainings: { select: { type: true, yearTo: true } },
         grants: { select: { endDate: true, role: true, mechanism: true } },
       },
     });
@@ -590,10 +617,7 @@ export async function rankResearchersForOpportunity(
         ),
       );
       profileByCwid.set(s.cwid, { title: s.primaryTitle, department: s.primaryDepartment });
-      signalsByCwid.set(
-        s.cwid,
-        deriveGrantSignals({ grants: s.grants, educations: s.educations }, now),
-      );
+      signalsByCwid.set(s.cwid, deriveGrantSignals(s, now));
     }
   }
 

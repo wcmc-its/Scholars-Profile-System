@@ -145,6 +145,7 @@ async function main() {
       cwid: true,
       professorialRank: true,
       educations: { select: { year: true, degree: true } },
+      trainings: { select: { type: true, yearTo: true } },
       grants: { select: { endDate: true, role: true, mechanism: true } },
     },
   });
@@ -152,10 +153,7 @@ async function main() {
   const esiByCwid = new Map<string, boolean>();
   for (const s of faculty) {
     rankByCwid.set(s.cwid, s.professorialRank ?? "None/Unranked");
-    esiByCwid.set(
-      s.cwid,
-      deriveGrantSignals({ grants: s.grants, educations: s.educations }, now).esiEligible,
-    );
+    esiByCwid.set(s.cwid, deriveGrantSignals(s, now).esiEligible);
   }
   const facultyEsi = [...esiByCwid.values()].filter(Boolean).length;
   console.log("FACULTY_TOTAL", faculty.length, "FACULTY_ESI_ELIGIBLE", facultyEsi);
