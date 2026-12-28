@@ -9,6 +9,7 @@
  * Hand-run for now, and every run that isn't a dry run spends money on Bedrock:
  *   npm run etl:grant-readings -- --dry-run        count what is due, no AI and no writes
  *   npm run etl:grant-readings -- --only=ID,ID     just these grants, if they are due
+ *   npm run etl:grant-readings -- --limit-usd=300  raise the monthly limit for this run
  *   npm run etl:grant-readings
  */
 import { generateObject } from "ai";
@@ -18,11 +19,11 @@ import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { withEtlRun } from "@/lib/etl-run";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_EXTRACT_MODEL as MODEL_ID } from "@/lib/llm/models";
+import { openBudget, OverLimitError, parseLimit, type Budget } from "@/lib/grant-match/spend";
 import { grantText, ReadingSchema, SYSTEM_PROMPT, textHash } from "./reading";
 
-/** ponytail: a cap on grants, not dollars. The monthly dollar limit comes with the roster read,
- *  which is where the money goes. */
-const MAX_PER_RUN = 1500;
+/** More than one reading has ever cost; what each call holds back from the limit. */
+const MAX_CALL_USD = 0.06;
 const CONCURRENCY = 4;
 const ATTEMPTS = 2;
 const TIMEOUT_MS = 120_000;
@@ -30,7 +31,8 @@ const TIMEOUT_MS = 120_000;
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const only = args.find((a) => a.startsWith("--only="))?.slice("--only=".length).split(",").filter(Boolean);
-const unknown = args.filter((a) => a !== "--dry-run" && !a.startsWith("--only="));
+const limitUsd = parseLimit(args);
+const unknown = args.filter((a) => a !== "--dry-run" && !/^--(only|limit-usd)=/.test(a));
 // A mistyped --only would otherwise read, and pay for, every grant.
 if (unknown.length > 0 || only?.length === 0) {
   console.error(`Unknown or empty option: ${unknown.join(" ") || "--only="}`);
@@ -68,37 +70,41 @@ async function findDue() {
   return due;
 }
 
-async function read(text: string) {
+async function read(text: string, budget: Budget) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const { object } = await generateObject({
-        model: bedrockClient()(MODEL_ID),
-        schema: ReadingSchema,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT, providerOptions: BEDROCK_CACHE_POINT },
-          { role: "user", content: text },
-        ],
-        allowSystemInMessages: true,
-        maxOutputTokens: 4000,
-        abortSignal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const { object } = await budget.call("grant-readings", MODEL_ID, MAX_CALL_USD, () =>
+        generateObject({
+          model: bedrockClient()(MODEL_ID),
+          schema: ReadingSchema,
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT, providerOptions: BEDROCK_CACHE_POINT },
+            { role: "user", content: text },
+          ],
+          allowSystemInMessages: true,
+          maxOutputTokens: 4000,
+          abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+        }),
+      );
       if (!object.about.trim()) throw new Error("empty summary");
       return object;
     } catch (err) {
-      if (attempt >= ATTEMPTS) throw err;
+      if (attempt >= ATTEMPTS || err instanceof OverLimitError) throw err;
     }
   }
 }
 
 async function main(): Promise<number> {
-  const queue = (await findDue()).slice(0, MAX_PER_RUN);
+  const queue = await findDue();
+  const budget = await openBudget(limitUsd);
+  let overLimit: OverLimitError | null = null;
   let saved = 0;
   let failed = 0;
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {
-      for (let g = queue.shift(); g; g = queue.shift()) {
+      for (let g = queue.shift(); g && !overLimit; g = queue.shift()) {
         try {
-          const data = { ...(await read(g.text)), textHash: g.hash, model: MODEL_ID, readAt: new Date() };
+          const data = { ...(await read(g.text, budget)), textHash: g.hash, model: MODEL_ID, readAt: new Date() };
           await db.write.opportunityReading.upsert({
             where: { opportunityId: g.id },
             create: { opportunityId: g.id, ...data },
@@ -106,6 +112,10 @@ async function main(): Promise<number> {
           });
           saved++;
         } catch (err) {
+          if (err instanceof OverLimitError) {
+            overLimit = err;
+            return;
+          }
           failed++;
           console.warn(`[grant-readings] ${g.id} failed: ${err instanceof Error ? err.message : err}`);
         }
@@ -113,6 +123,7 @@ async function main(): Promise<number> {
     }),
   );
   console.log(`Read ${saved}, failed ${failed}. Failed grants are tried again next run.`);
+  if (overLimit) throw overLimit;
   // Some failures wait for the next run; ALL failing is an outage (IAM, Bedrock) worth an alarm.
   if (failed > 0 && saved === 0) throw new Error(`all ${failed} grant readings failed`);
   return saved;

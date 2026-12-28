@@ -1238,6 +1238,27 @@ model OpportunityMatchPerson {
   @@map("opportunity_match_person")
 }
 
+/// One finished AI call that counts toward a monthly spending limit (lib/grant-match/spend.ts).
+model AiSpend {
+  id               Int      @id @default(autoincrement())
+  /// What the limit covers, such as "grant-matching".
+  feature          String   @db.VarChar(32)
+  /// The job or page that made the call.
+  step             String   @db.VarChar(32)
+  model            String   @db.VarChar(128)
+  /// All input, cached parts included.
+  inputTokens      Int      @map("input_tokens")
+  cacheReadTokens  Int      @map("cache_read_tokens")
+  cacheWriteTokens Int      @map("cache_write_tokens")
+  outputTokens     Int      @map("output_tokens")
+  /// Our estimate from list prices, not the bill.
+  usd              Decimal  @db.Decimal(10, 6)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([feature, createdAt])
+  @@map("ai_spend")
+}
+
 /// #1609 — a scholar's feedback on one "Grants for me" recommendation (the
 /// GrantRecs forward matcher, `SELF_EDIT_GRANT_RECS`). One row per
 /// (scholar, opportunity) while feedback is live; clearing it (Undo / un-save)
