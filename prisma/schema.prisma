@@ -228,6 +228,8 @@ model Scholar {
   myncbiCitations      MyncbiCitation[]
   clinicalTrials       PersonClinicalTrial[]
   fundableWorkAuthors  FundableWorkAuthor[]
+  opportunityMatches   OpportunityMatch[]
+  opportunityMatchRead OpportunityMatchPerson?
   datasetDeposits      PersonDatasetDeposit[]
   overviewGenerations  OverviewGeneration[]
   biosketchGenerations BiosketchGeneration[]
@@ -1152,10 +1154,88 @@ model Opportunity {
   /// reject health agencies' broad notices. `lib/funding/list.ts` has the rule.
   isBiomedicalRelevant Boolean?  @map("is_biomedical_relevant")
 
+  reading OpportunityReading?
+  matches OpportunityMatch[]
+
   @@index([status])
   @@index([dueDate])
   @@index([primaryTopicId])
   @@map("opportunity")
+}
+
+/// What one grant says, read once by Sonnet (etl/grant-readings) and again only when its text
+/// changes. Goes when the nightly import removes the grant.
+model OpportunityReading {
+  opportunityId String    @id @map("opportunity_id") @db.VarChar(128)
+  /// sha256 of the text the AI is given. A different hash means the grant changed: it is read
+  /// again here and against the roster. Never put a prompt version in it, because one prompt
+  /// edit would then buy a new roster read of every grant.
+  textHash      String    @map("text_hash") @db.Char(64)
+  /// What it pays for, about 20 words.
+  about         String    @db.Text
+  /// Limits on the applicant in a few words; empty when none are stated.
+  who           String    @db.Text
+  /// Diseases, genes and methods it names, `string[]`. Each is looked up in the people search.
+  terms         Json
+  /// Open to nearly any field, so it is never matched to people by topic.
+  anyField      Boolean   @map("any_field")
+  /// Who can lead it, `Eligibility` in etl/grant-readings/reading.ts. The AI's own answers:
+  /// the rules for NIH codes and for WCM are applied when a list is shown.
+  eligibility   Json
+  model         String    @db.VarChar(128)
+  readAt        DateTime  @map("read_at")
+  /// `textHash` at the last complete read against the faculty roster. Null or different = due.
+  /// A grant that was read and fits nobody has this set and no `OpportunityMatch` rows.
+  rosterHash    String?   @map("roster_hash") @db.Char(64)
+  rosterReadAt  DateTime? @map("roster_read_at")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [opportunityId], onDelete: Cascade)
+
+  @@map("opportunity_reading")
+}
+
+/// One person who may fit one grant. "Grants for me" reads it by cwid and the best people for a
+/// grant by opportunityId. 🔴 AI opinions about named faculty: never return a row from a public
+/// route.
+model OpportunityMatch {
+  opportunityId String    @map("opportunity_id") @db.VarChar(128)
+  cwid          String    @db.VarChar(32)
+  /// Mark from the person's one-line roster entry: 3 = fits work they do now, 2 = a realistic
+  /// stretch. Null = that read left them out and the people search found them.
+  mark          Int?      @db.TinyInt
+  /// Place in the reply that gave the mark, 1 = best. Each reply ranks only the people it saw,
+  /// so places from different replies can't be compared.
+  place         Int?
+  model         String?   @db.VarChar(128)
+  markedAt      DateTime? @map("marked_at")
+  /// Mark after the closer read of the full record: 3 = strong fit, 2 = worth a look, 0 = leave
+  /// out. Null = not read closely yet. Overrides `mark`; a search find shows only once it is set.
+  closeMark     Int?      @map("close_mark") @db.TinyInt
+  closeWhy      String?   @map("close_why") @db.Text
+  /// Shown beside the match, such as "Right topic, few papers in this area".
+  closeNote     String?   @map("close_note") @db.Text
+  closeModel    String?   @map("close_model") @db.VarChar(128)
+  closeReadAt   DateTime? @map("close_read_at")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [opportunityId], onDelete: Cascade)
+  scholar     Scholar     @relation(fields: [cwid], references: [cwid], onDelete: Cascade)
+
+  @@id([opportunityId, cwid])
+  @@index([cwid])
+  @@map("opportunity_match")
+}
+
+/// When one person was last read against every live grant. No row = never, so they are due.
+model OpportunityMatchPerson {
+  cwid        String   @id @db.VarChar(32)
+  /// sha256 of the facts that make them due again: grants and trials they lead, and research
+  /// areas. A few new papers don't change it.
+  profileHash String   @map("profile_hash") @db.Char(64)
+  readAt      DateTime @map("read_at")
+
+  scholar Scholar @relation(fields: [cwid], references: [cwid], onDelete: Cascade)
+
+  @@map("opportunity_match_person")
 }
 
 /// #1609 — a scholar's feedback on one "Grants for me" recommendation (the
