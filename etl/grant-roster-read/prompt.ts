@@ -1,9 +1,6 @@
 /** What Opus is asked for each grant and block of people, and how its answer is checked. */
+import { WCM_RULE } from "@/lib/grant-match/eligibility";
 import type { RosterBlock } from "./roster";
-
-/** WCM's rule for principal investigators, from its published policies (2026-12-28). */
-const WCM_RULE =
-  "Weill Cornell's rule: a principal investigator must be a paid employee with a primary appointment in a department. Research associates and other academic staff qualify; don't mark them down for not being faculty unless the call asks for faculty. Postdocs, fellows and students may lead only opportunities that name trainees like them. Emeritus faculty can't lead. Voluntary, adjunct and affiliated faculty apply through the employer that pays them, which is allowed.";
 
 /** As tested on 2026-12-28, except the sentence on thin records, which is new. */
 export const HEAD = `You help a US medical school find the right people for a funding opportunity. Below is a numbered list of its people, one line each, then one opportunity.

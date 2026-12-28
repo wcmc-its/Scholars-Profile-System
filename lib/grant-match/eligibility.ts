@@ -1,6 +1,10 @@
 /** Who can lead a grant, by rule and without AI, from what the reading recorded. */
 import type { Eligibility } from "@/etl/grant-readings/reading";
 
+/** WCM's rule for principal investigators, from its published policies (2026-12-28). */
+export const WCM_RULE =
+  "Weill Cornell's rule: a principal investigator must be a paid employee with a primary appointment in a department. Research associates and other academic staff qualify; don't mark them down for not being faculty unless the call asks for faculty. Postdocs, fellows and students may lead only opportunities that name trainees like them. Emeritus faculty can't lead. Voluntary, adjunct and affiliated faculty apply through the employer that pays them, which is allowed.";
+
 type Fix = { codes: RegExp; how: "set" | "fill"; answers: Partial<Eligibility> };
 
 /** NIH codes settle what a call's text often leaves out. "fill" answers only a "?"; "set"
