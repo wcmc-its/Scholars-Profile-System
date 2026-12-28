@@ -96,6 +96,7 @@
     "etl:gates": "tsx etl/gates/index.ts",
     "etl:fundable-work": "tsx etl/fundable-work/index.ts",
     "etl:grant-readings": "tsx etl/grant-readings/index.ts",
+    "etl:grant-roster-read": "tsx etl/grant-roster-read/index.ts",
     "etl:center-pub-relevance": "tsx etl/center-pub-relevance/index.ts",
     "etl:nci2a-grant-disease": "tsx etl/nci2a-grant-disease/index.ts",
     "etl:translational-portfolio": "tsx etl/translational-portfolio/index.ts",

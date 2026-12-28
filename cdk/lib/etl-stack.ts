@@ -731,7 +731,7 @@ export class EtlStack extends Stack {
     // before this leaves the building) — that review, not this IAM grant, is
     // the real gate on a prod population run.
     //
-    // Sonnet 5.5 + the Sonnet 4.x family only, not Opus —
+    // Sonnet 5.5 + the Sonnet 4.x family, and Opus 5.5 for one job (below) —
     // inferCancerFundingJudgments and the newsroom honors ETL call
     // DEFAULT_EXTRACT_MODEL (lib/llm/models.ts), a Sonnet 5.5 id, and nothing
     // in this CDK app overrides CANCER_FUNDING_MODEL to anything else. Sonnet
@@ -755,6 +755,10 @@ export class EtlStack extends Stack {
             // 5-5, not a sonnet-5 glob, so a later family bump stays a reviewed change.
             `arn:aws:bedrock:*:${this.account}:inference-profile/us.anthropic.claude-sonnet-5-5*`,
             "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5*",
+            // Opus 5.5 for grant matching's roster read (etl/grant-roster-read), which keeps
+            // to a monthly spending limit (lib/grant-match/spend.ts). Pinned to 5-5 too.
+            `arn:aws:bedrock:*:${this.account}:inference-profile/us.anthropic.claude-opus-5-5*`,
+            "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-5-5*",
           ],
         }),
       ],

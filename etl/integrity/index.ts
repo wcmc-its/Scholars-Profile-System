@@ -168,6 +168,7 @@ export function staleSources(
 // throws on its own when most documents fail to extract, and freshness tracks it.
 // GrantReadings (etl/grant-readings) reads a grant once and again only when its text
 // changes: about 1,160 on the first run, then a few dozen. All calls failing throws.
+// GrantRosterRead (etl/grant-roster-read) returns grants read, the same way.
 export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "News",
   "NewsClips",
@@ -184,6 +185,7 @@ export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "CitationLinks",
   "InfoEd-Biosketch",
   "GrantReadings",
+  "GrantRosterRead",
 ]);
 
 /**
