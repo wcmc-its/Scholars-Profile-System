@@ -1,6 +1,6 @@
 /** `/edit/funding` — the sign-in gate, and the list's filters. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSession = vi.fn();
 const load = vi.fn();
@@ -138,5 +138,45 @@ describe("FundingList", () => {
     fireEvent.click(box(/Limited submission/));
     expect(screen.getByText("Page 1 of 2")).toBeTruthy();
     expect(titles()).toHaveLength(20);
+  });
+});
+
+describe("use of the list", () => {
+  const sent: Blob[] = [];
+  const events = () => Promise.all(sent.map(async (b) => JSON.parse(await b.text())));
+  beforeEach(() => {
+    sent.length = 0;
+    vi.stubGlobal("navigator", { sendBeacon: (_: string, b: Blob) => sent.push(b) > 0 });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("records the view, an expanded grant and the funder link, but not a collapse", async () => {
+    show([item({ id: "g1", title: "Seed Grant" })]);
+    const title = screen.getByRole("button", { name: "Seed Grant" });
+    fireEvent.click(title);
+    fireEvent.click(screen.getByRole("link"));
+    fireEvent(screen.getByRole("link"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    fireEvent(screen.getByRole("link"), new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    fireEvent.click(title);
+    expect(await events()).toEqual([
+      { kind: "view" },
+      { kind: "open", opportunityId: "g1" },
+      { kind: "funder", opportunityId: "g1" },
+      { kind: "funder", opportunityId: "g1" },
+    ]);
+  });
+
+  it("works when the browser refuses or lacks the beacon", () => {
+    vi.stubGlobal("navigator", {
+      sendBeacon: () => {
+        throw new Error("blocked");
+      },
+    });
+    show([item({ title: "Seed Grant" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Seed Grant" }));
+    expect(screen.getByRole("link")).toBeTruthy();
+    vi.stubGlobal("navigator", {});
+    show([item({ title: "Other" })]);
+    expect(titles()).toContain("Other");
   });
 });

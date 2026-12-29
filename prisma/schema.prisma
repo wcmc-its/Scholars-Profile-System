@@ -1153,6 +1153,8 @@ model Opportunity {
   /// ReciterAI's verdict; null = never judged. 🔴 Never hide a grant on this alone: it can
   /// reject health agencies' broad notices. `lib/funding/list.ts` has the rule.
   isBiomedicalRelevant Boolean?  @map("is_biomedical_relevant")
+  /// Day the import first saved this grant. Set on create, never on update. Null = not known.
+  firstSeen            DateTime? @map("first_seen") @db.Date
 
   reading OpportunityReading?
   matches OpportunityMatch[]
@@ -1288,6 +1290,23 @@ model GrantRecFeedback {
   @@unique([cwid, opportunityId])
   @@index([opportunityId])
   @@map("grant_rec_feedback")
+}
+
+/// One use of the funding list (`/edit/funding`). Written by `POST /api/edit/funding/event`,
+/// which leaves out the people in `FUNDING_EVENT_EXCLUDED_CWIDS`.
+model FundingListEvent {
+  id            BigInt   @id @default(autoincrement())
+  /// The REAL signed-in person, never the "View as" one.
+  actorCwid     String   @map("actor_cwid") @db.VarChar(32)
+  /// `FundingEventKind`: view | open | funder (lib/funding/events.ts).
+  kind          String   @db.VarChar(16)
+  /// Null for `view`. Not an FK, so the row outlives a grant the import removes.
+  opportunityId String?  @map("opportunity_id") @db.VarChar(128)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([opportunityId])
+  @@map("funding_list_event")
 }
 
 /// Issue #195 — Per-CWID PhD program record sourced from ED's

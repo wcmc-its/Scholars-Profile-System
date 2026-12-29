@@ -56,6 +56,7 @@ describe("Opportunity model — codegen", () => {
       dueDateKind: "application",
       lastConfirmed: new Date("2026-07-01"),
       isBiomedicalRelevant: true,
+      firstSeen: null,
     };
 
     expect(row.opportunityId).toBe("grants_gov:359855");
