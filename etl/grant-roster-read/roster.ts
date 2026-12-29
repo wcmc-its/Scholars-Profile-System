@@ -12,7 +12,19 @@ import type { ProfilePayload } from "@/lib/api/profile";
  *  found about 30 good people a grant, against 59 in blocks of 510. */
 const BLOCK_SIZE = 500;
 /** Roles that lead a grant. */
-const LEAD_ROLE = /^(PI|Co-PI|PI-Subaward)$/;
+export const LEAD_ROLE = /^(PI|Co-PI|PI-Subaward)$/;
+
+/** First year of papers that count toward someone's research areas. */
+export const AREAS_SINCE = 2019;
+
+/** Research areas by paper score, strongest first; papers as first or last author count double. */
+export function rankAreas(rows: { area: string; score: number; authorPosition: string }[]): string[] {
+  const weight = new Map<string, number>();
+  for (const { area, score, authorPosition } of rows)
+    weight.set(area, (weight.get(area) ?? 0) + score * (/first|last/.test(authorPosition) ? 2 : 1));
+  // Ties go by name: a changing order would make someone look changed (profileHash).
+  return [...weight].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name]) => name);
+}
 
 export type RosterFacts = {
   cwid: string;

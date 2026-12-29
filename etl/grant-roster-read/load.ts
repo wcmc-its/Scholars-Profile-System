@@ -1,7 +1,7 @@
 /** Reads the facts behind every roster line: all active full-time faculty. */
 import { db } from "@/lib/db";
 import { getScholarFullProfileBySlug } from "@/lib/api/profile";
-import { factsOf, type RosterFacts } from "./roster";
+import { AREAS_SINCE, factsOf, rankAreas, type RosterFacts } from "./roster";
 
 // The profile loader leaves these sections out unless the app's switches are on, and the ETL
 // task has none of them. The last one keeps methods marked sensitive out of the roster.
@@ -10,7 +10,6 @@ process.env.METHODS_LENS_ENABLED = "on";
 process.env.METHODS_LENS_SENSITIVE_GATE = "on";
 
 const PROFILES_AT_ONCE = 6;
-const AREAS_SINCE = 2019;
 
 export async function loadRosterFacts(): Promise<RosterFacts[]> {
   const people = await db.read.scholar.findMany({
@@ -31,19 +30,18 @@ export async function loadRosterFacts(): Promise<RosterFacts[]> {
         const profile = await getScholarFullProfileBySlug(s.slug);
         if (!profile) continue; // Left since the list was read.
         const visible = new Set(profile.publications.map((p) => p.pmid));
-        const weight = new Map<string, number>();
         const topics = await db.read.publicationTopic.findMany({
           where: { cwid: s.cwid, year: { gte: AREAS_SINCE } },
           select: { pmid: true, primarySubtopicId: true, score: true, authorPosition: true },
         });
-        for (const t of topics) {
-          const name = t.primarySubtopicId && areaName.get(t.primarySubtopicId);
-          if (!name || !visible.has(t.pmid)) continue;
-          const w = Number(t.score) * (/first|last/.test(t.authorPosition) ? 2 : 1);
-          weight.set(name, (weight.get(name) ?? 0) + w);
-        }
-        // Ties go by name: a changing order would make someone look changed (profileHash).
-        const areas = [...weight].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name]) => name);
+        const areas = rankAreas(
+          topics.flatMap((t) => {
+            const area = t.primarySubtopicId && areaName.get(t.primarySubtopicId);
+            return area && visible.has(t.pmid)
+              ? [{ area, score: Number(t.score), authorPosition: t.authorPosition }]
+              : [];
+          }),
+        );
         facts.push(factsOf(profile, { areas, specialties: s.popsSpecialties, expertise: s.popsExpertise }));
       }
     }),
