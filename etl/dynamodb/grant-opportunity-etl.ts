@@ -125,7 +125,7 @@ export async function projectGrantOpportunities(
         };
         return writer.opportunity.upsert({
           where: { opportunityId: w.opportunityId },
-          create: { opportunityId: w.opportunityId, ...data },
+          create: { opportunityId: w.opportunityId, ...data, firstSeen: now },
           update: data,
         });
       }),

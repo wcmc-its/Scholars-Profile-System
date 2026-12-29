@@ -68,6 +68,9 @@ describe("projectGrantOpportunities", () => {
     const firstArg = upsert.mock.calls[0][0] as { where: { opportunityId: string }; create: Record<string, unknown> };
     expect(firstArg.where).toEqual({ opportunityId: "grants_gov:1" });
     expect(firstArg.create.lastRefreshedAt).toBe(NOW);
+    // Only when the row is new: a nightly update must not move the day we first held it.
+    expect(firstArg.create.firstSeen).toBe(NOW);
+    expect((upsert.mock.calls[0][0] as { update: object }).update).not.toHaveProperty("firstSeen");
     // Written as null when absent, so a row whose limit is withdrawn does not keep the old one.
     expect(firstArg.create).toMatchObject({
       wcmInternalDeadline: null,

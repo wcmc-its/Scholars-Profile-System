@@ -4,9 +4,10 @@
  * The signed-in funding list (`/edit/funding`). The whole set arrives with the page, so search,
  * filters, sorting and paging all run here. Mockup approved 2026-12-24.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { FacetGroup, stripSponsorPrefix } from "@/components/edit/opportunity-browse";
+import { sendFundingEvent } from "@/lib/funding/events";
 import type { FundingListItem } from "@/lib/funding/list";
 import { formatDue, formatUsd } from "@/lib/match-display";
 
@@ -79,6 +80,7 @@ export function FundingList({ items, today }: { items: FundingListItem[]; today:
   const [openId, setOpenId] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
   const top = useRef<HTMLDivElement>(null);
+  useEffect(() => sendFundingEvent("view"), []);
 
   const rows = useMemo(
     () =>
@@ -148,7 +150,7 @@ export function FundingList({ items, today }: { items: FundingListItem[]; today:
             setPage(0);
           }}
           placeholder="Search title, sponsor or description"
-          aria-label="Search funding opportunities"
+          aria-label="Search grants"
           autoComplete="off"
           className={`${CONTROL} w-[340px] max-w-full px-3`}
         />
@@ -181,7 +183,7 @@ export function FundingList({ items, today }: { items: FundingListItem[]; today:
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <aside
           id="funding-filters"
-          aria-label="Filter opportunities"
+          aria-label="Filter grants"
           className={`bg-apollo-rail border-apollo-rail-border w-full shrink-0 space-y-5 rounded-[var(--apollo-radius-card)] border p-4 lg:block lg:w-[250px] ${railOpen ? "" : "hidden"}`}
         >
           {GROUPS.map(({ title, order }) => (
@@ -228,14 +230,17 @@ export function FundingList({ items, today }: { items: FundingListItem[]; today:
               Nothing matches. Remove a filter or change the search.
             </p>
           ) : (
-            <ul aria-label="Funding opportunities" className="flex flex-col gap-2.5">
+            <ul aria-label="Grants" className="flex flex-col gap-2.5">
               {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((g) => (
                 <FundingCard
                   key={g.id}
                   g={g}
                   today={today}
                   open={openId === g.id}
-                  onToggle={() => setOpenId(openId === g.id ? null : g.id)}
+                  onToggle={() => {
+                    if (openId !== g.id) sendFundingEvent("open", g.id);
+                    setOpenId(openId === g.id ? null : g.id);
+                  }}
                 />
               ))}
             </ul>
@@ -386,6 +391,9 @@ function FundingCard({
                 href={g.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => sendFundingEvent("funder", g.id)}
+                // A middle click opens the page too, and fires no `click`.
+                onAuxClick={(e) => e.button === 1 && sendFundingEvent("funder", g.id)}
                 className="rounded-md bg-[var(--color-accent-slate)] px-3 py-1.5 text-[13px] text-white hover:opacity-90"
               >
                 Open the funder&rsquo;s page

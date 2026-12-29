@@ -33,11 +33,11 @@ import { profilePath } from "@/lib/profile-url";
  * `Popover` opened by a context-styled trigger:
  *
  *   - With a scholar row (the common case): View my profile · Edit my profile ·
- *     Funding opportunities · Separator · console rows · Separator · Sign out.
+ *     Browse grants · Separator · console rows · Separator · Sign out.
  *   - In the console: the same, but the superuser roster row is replaced by a
  *     "Back to Scholars" link (→ `/`); the other destinations stay.
  *   - Without a scholar row (a staff superuser without their own scholar
- *     profile — D5.3): Funding opportunities, the console section + Sign out.
+ *     profile — D5.3): Browse grants, the console section + Sign out.
  *
  * **Console entry points (role-aware-navigation-entry-points-spec.md).** The
  * `/api/auth/session` probe reports `consoleLinks` — the ordered `/edit` console
@@ -319,7 +319,7 @@ export function AccountMenu({
                     </>
                   ) : null}
                   <Link href="/edit/funding" className={ROW_CLASS} data-testid="account-menu-funding">
-                    Funding opportunities
+                    Browse grants
                   </Link>
                   <Separator className="my-1" />
                 </>

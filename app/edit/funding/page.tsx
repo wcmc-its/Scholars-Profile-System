@@ -14,7 +14,7 @@ import { loadFundingList } from "@/lib/funding/list";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Funding opportunities",
+  title: "Browse grants",
   robots: { index: false, follow: false },
 };
 
@@ -28,7 +28,7 @@ export default async function FundingPage() {
     <div className="bg-apollo-page min-h-screen">
       <ConsoleTopBar variant="console" showAccountMenu />
       <main className="mx-auto w-full max-w-[var(--max-content)] px-4 py-8 sm:px-6">
-        <h1 className="page-title">Funding opportunities</h1>
+        <h1 className="page-title">Browse grants</h1>
         <p className="text-muted-foreground mt-1 mb-5 max-w-[66ch] text-sm">
           Grants you can apply for now or soon, from foundations, societies and federal agencies.
           Always confirm dates and rules on the funder&rsquo;s page.

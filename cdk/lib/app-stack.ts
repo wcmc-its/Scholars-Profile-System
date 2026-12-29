@@ -2476,6 +2476,14 @@ export class AppStack extends Stack {
           this,
           `/sps/${env}/app/feedback-export-allowlist`,
         ),
+        // Whose use of the funding list (/edit/funding) is never saved: comma-separated
+        // CWIDs. From SSM for the same reasons as the list above. The operator creates
+        // `/sps/<env>/app/funding-event-excluded-cwids` (String) BEFORE deploying; without
+        // it the CloudFormation deploy fails and the running app is untouched.
+        FUNDING_EVENT_EXCLUDED_CWIDS: ssm.StringParameter.valueForStringParameter(
+          this,
+          `/sps/${env}/app/funding-event-excluded-cwids`,
+        ),
         // Instant email per feedback submission with free text
         // (lib/feedback/notify.ts). Reuses the weekly digest's recipient list,
         // which the ETL stack already requires in SSM; a single space disables.
