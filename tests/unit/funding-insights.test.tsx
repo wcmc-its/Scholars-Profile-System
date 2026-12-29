@@ -142,6 +142,10 @@ describe("stateOf", () => {
       stateOf({ ...g, reading: { ...reading, eligibility: { ...eligibility, school: "no" } } }, 0),
     ).toBe("closed");
     expect(stateOf({ ...g, reading: { ...reading, anyField: true } }, 0)).toBe("any");
+    // The title overrides the AI, as on the officers' page.
+    expect(
+      stateOf({ ...g, title: "Pragmatic Trials", reading: { ...reading, anyField: true } }, 1),
+    ).toBe("matched");
     expect(stateOf({ ...g, reading: { ...reading, rosterHash: null } }, 0)).toBe("ready");
     expect(stateOf(g, 2)).toBe("matched");
     expect(stateOf(g, 0)).toBe("none");

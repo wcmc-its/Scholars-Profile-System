@@ -14,7 +14,7 @@ import {
 } from "@/lib/funding/insights";
 import { loadFundingList } from "@/lib/funding/list";
 import { shownMark } from "@/lib/grant-match/best-people";
-import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
 
 const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? null;
 const nyDay = (d: Date): string => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -31,7 +31,7 @@ export function stateOf(
   const eligibility = EligibilitySchema.safeParse(g.reading?.eligibility);
   if (!g.reading || !eligibility.success) return "unread";
   if (closedToFaculty(withNihCodes(eligibility.data, g.title, g.mechanism))) return "closed";
-  if (g.reading.anyField) return "any";
+  if (openToAnyField(g.reading.anyField, g.title)) return "any";
   if (g.reading.rosterHash === null) return "ready";
   return shown > 0 ? "matched" : "none";
 }
