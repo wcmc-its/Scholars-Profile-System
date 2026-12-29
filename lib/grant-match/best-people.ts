@@ -8,7 +8,7 @@ import { AREAS_SINCE, LEAD_ROLE, rankAreas } from "@/etl/grant-roster-read/roste
 import { loadPublicationSuppressions } from "@/lib/api/manual-layer";
 import { getScholarFullProfileBySlug, type ProfilePayload } from "@/lib/api/profile";
 import { db } from "@/lib/db";
-import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
 import { NEVER_DISPLAY_TYPES } from "@/lib/publication-types";
 import { htmlToPlainText } from "@/lib/utils";
 
@@ -135,7 +135,7 @@ export async function loadGrantPeople(opportunityId: string): Promise<GrantPeopl
     withNihCodes(EligibilitySchema.parse(reading.eligibility), grant.title, grant.mechanism),
   );
   if (closed) return { state: "closed", why: closed };
-  if (reading.anyField) return { state: "anyField", who: reading.who };
+  if (openToAnyField(reading.anyField, grant.title)) return { state: "anyField", who: reading.who };
   // Not compared with today's text: Grants.gov reorders it nightly, which would hide the people.
   if (reading.rosterHash === null) return { state: "unread" };
 
@@ -168,8 +168,9 @@ const COMMON = new Set(
 const words = (text: string) =>
   new Set((text.toLowerCase().match(/[a-z]{4,}|hiv/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 7)));
 
-/** Up to two of a person's own grants, trials and papers that share the most words with the
- *  grant. No AI. Empty means no word matched, not that they have nothing. */
+/** Up to two of a person's own grants, trials and papers that share words with the grant: the
+ *  best grant or trial they lead, then whatever shares the most. Paper titles are longer and share
+ *  more words, so they would push out the work that says most. No AI. Empty means no word matched, not that they have nothing. */
 export function evidenceFor(
   grantText: string,
   p: Pick<ProfilePayload, "grants" | "clinicalTrials" | "publications">,
@@ -191,6 +192,8 @@ export function evidenceFor(
     })
     .filter((i) => i.shared > 0)
     .sort((a, b) => b.shared - a.shared);
+  const lead = items.findIndex((i) => i.kind !== "Paper");
+  if (lead > 0) items.unshift(...items.splice(lead, 1));
   // A renewed grant, or a preprint and its paper, share a title.
   const seen = new Set<string>();
   return items
