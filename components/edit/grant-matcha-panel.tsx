@@ -22,7 +22,8 @@
  * (`assessMatchSignal`); this surface adds no second banner and never reads the structured
  * matcher's abstain signal.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -32,9 +33,11 @@ import {
   OpportunityFactsLine,
   SourceBadge,
 } from "@/components/edit/opportunity-browse";
+import { GRANT_PEOPLE_PATH, GrantBestPeople } from "@/components/edit/grant-best-people";
 import { MatchaPanel, type EligibilityRequirements } from "@/components/edit/matcha-panel";
 import type { CareerStage } from "@/lib/career-stage";
 import { careerStagesOf, facultyPiMayHold, requirementsFrom } from "@/lib/funding/screening";
+import type { GrantPeople } from "@/lib/grant-match/best-people";
 import { appealByStageSummary } from "@/lib/match-display";
 
 type Selected = {
@@ -167,6 +170,107 @@ function ClampedSynopsis({ text, sourceUrl }: { text: string; sourceUrl: string 
 // component. Re-exported so existing consumers (and its test suite) keep resolving here.
 export { requirementsFrom };
 
+/** The grant's best people. `null` while loading, "failed" when the request did. */
+function useGrantPeople(id: string | null): GrantPeople | "failed" | null {
+  const [loaded, setLoaded] = useState<{ id: string; result: GrantPeople | "failed" } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    fetch(`${GRANT_PEOPLE_PATH}?opp=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as GrantPeople;
+      })
+      .catch(() => "failed" as const)
+      .then((result) => {
+        if (active) setLoaded({ id, result });
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  // Like `status` in the panel, this lags the URL by a render.
+  return loaded && loaded.id === id ? loaded.result : null;
+}
+
+/**
+ * "Best people" and "Matcha search" for a grant the AI has read; just Matcha, with no tabs, for
+ * one it hasn't. The open tab is `?view=matcha` in the URL. Matcha's search costs a Bedrock call
+ * and runs when it mounts, so it mounts when its tab is first opened and then stays mounted.
+ */
+function GrantViews({
+  opportunityId,
+  people,
+  matcha,
+}: {
+  opportunityId: string;
+  people: GrantPeople | "failed" | null;
+  matcha: ReactNode;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const onMatcha = searchParams.get("view") === "matcha";
+  const [opened, setOpened] = useState(onMatcha);
+  if (onMatcha && !opened) setOpened(true);
+
+  if (people === null) return <p className="text-muted-foreground mt-4 text-sm">Loading…</p>;
+  if (people === "failed")
+    return (
+      <>
+        <p className="text-muted-foreground mt-4 text-sm">
+          Couldn&rsquo;t check for a list of best people. Reload to try again.
+        </p>
+        {matcha}
+      </>
+    );
+  if (people.state !== "read" && people.state !== "anyField" && people.state !== "closed")
+    return matcha;
+
+  const hrefFor = (view: "people" | "matcha"): Route => {
+    const params = new URLSearchParams(searchParams);
+    if (view === "matcha") params.set("view", "matcha");
+    else params.delete("view");
+    return `${pathname}?${params}` as Route;
+  };
+  const tab = (view: "people" | "matcha", label: string) => {
+    const isActive = (view === "matcha") === onMatcha;
+    return (
+      <Link
+        href={hrefFor(view)}
+        role="tab"
+        aria-selected={isActive}
+        scroll={false}
+        className={`-mb-px border-b-2 py-2.5 text-sm transition-colors ${
+          isActive
+            ? "border-[var(--color-accent-slate)] font-medium text-[var(--color-accent-slate)]"
+            : "text-muted-foreground hover:text-foreground border-transparent hover:no-underline"
+        }`}
+      >
+        {label}
+      </Link>
+    );
+  };
+  return (
+    <>
+      <div role="tablist" className="mt-5 flex gap-7 border-b border-[var(--color-border)]">
+        {tab("people", "Best people")}
+        {tab("matcha", "Matcha search")}
+      </div>
+      <div role="tabpanel" aria-label="Best people" hidden={onMatcha} className="max-w-[820px]">
+        <GrantBestPeople opportunityId={opportunityId} result={people} />
+      </div>
+      {opened ? (
+        <div role="tabpanel" aria-label="Matcha search" hidden={!onMatcha}>
+          {matcha}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function GrantMatchaPanel({
   adminEnabled = false,
 }: {
@@ -178,6 +282,7 @@ export function GrantMatchaPanel({
   const pathname = usePathname();
   const selectedId = useSearchParams().get("opp");
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const people = useGrantPeople(selectedId);
 
   useEffect(() => {
     // Empty (`?opp=`) is not a selection — `get` returns "", not null, so test truthiness.
@@ -372,30 +477,39 @@ export function GrantMatchaPanel({
                 showSourceLink={!current.selected.synopsis}
               />
             </div>
-            {current.selected.note ? (
-              <p className="border-apollo-border bg-apollo-surface-2 text-foreground/90 mt-4 rounded-md border px-3 py-2 text-sm">
-                {current.selected.note}
-              </p>
-            ) : null}
-            <div className="mt-4">
-              <MatchaPanel
-                key={current.id}
-                initialDescription={current.selected.askSeed}
-                // A stated reason not to rank replaces the auto-run: the ask is seeded and waiting,
-                // but no Bedrock call is billed for a question we already know the answer to.
-                autoRun={current.selected.note === null}
-                eligibility={current.selected.requirements}
-                // Redesign 2026-08: the ask here is the opportunity's own title + synopsis, not
-                // something the officer typed — owner confirmed editing it back doesn't make
-                // sense for source-originated data. `/edit/matcha`'s paste-an-email flow keeps
-                // "Edit paste" (this prop's default).
-                allowEditPaste={false}
-                // Zero-results fix 4 — the nothing-extracted (RM1) empty state links out to the
-                // FOA so the officer can fetch the research-strategy text the synopsis lacks.
-                // Same `sourceUrl` the facts line and synopsis header already render.
-                sourceUrl={current.selected.facts.sourceUrl}
-              />
-            </div>
+            <GrantViews
+              key={`views-${current.id}`}
+              opportunityId={current.id}
+              people={people}
+              matcha={
+                <>
+                  {current.selected.note ? (
+                    <p className="border-apollo-border bg-apollo-surface-2 text-foreground/90 mt-4 rounded-md border px-3 py-2 text-sm">
+                      {current.selected.note}
+                    </p>
+                  ) : null}
+                  <div className="mt-4">
+                    <MatchaPanel
+                      key={current.id}
+                      initialDescription={current.selected.askSeed}
+                      // A stated reason not to rank replaces the auto-run: the ask is seeded and waiting,
+                      // but no Bedrock call is billed for a question we already know the answer to.
+                      autoRun={current.selected.note === null}
+                      eligibility={current.selected.requirements}
+                      // Redesign 2026-08: the ask here is the opportunity's own title + synopsis, not
+                      // something the officer typed — owner confirmed editing it back doesn't make
+                      // sense for source-originated data. `/edit/matcha`'s paste-an-email flow keeps
+                      // "Edit paste" (this prop's default).
+                      allowEditPaste={false}
+                      // Zero-results fix 4 — the nothing-extracted (RM1) empty state links out to the
+                      // FOA so the officer can fetch the research-strategy text the synopsis lacks.
+                      // Same `sourceUrl` the facts line and synopsis header already render.
+                      sourceUrl={current.selected.facts.sourceUrl}
+                    />
+                  </div>
+                </>
+              }
+            />
           </div>
         </div>
       )}

@@ -15,6 +15,8 @@ const NIH_CODES: Fix[] = [
   // Small businesses, and schools with little NIH money.
   { codes: /\b(R4[1-4]|SB1|U4[34]|SBIR|STTR|R15|R16)\b/, how: "set", answers: { school: "no" } },
   { codes: /\b(F3[012]|K99|KT1|K32)\b/, how: "fill", answers: { trainee: "yes", early: "no", senior: "no", staff: "no" } },
+  // Senior fellowships: for established investigators, though F awards read as trainee ones.
+  { codes: /\bF33\b/, how: "set", answers: { aimed: "no", senior: "yes" } },
   // Career awards need a full-time appointment.
   { codes: /\b(K01|K08|K23|K25|K76|KR1|KC1|K22)\b/, how: "fill", answers: { early: "yes", senior: "no", part: "no", staff: "no" } },
   { codes: /\b(K02|K07|K18|K24|K26|KS1)\b/, how: "fill", answers: { trainee: "no", part: "no", staff: "no" } },

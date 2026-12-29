@@ -112,7 +112,10 @@ describe("GrantMatchaPanel — ?opp= URL state", () => {
     await waitFor(() => expect(screen.getByTestId("matcha-panel")).toBeTruthy());
 
     // The DETAIL route — the list route omits synopsis.
-    expect(requested).toEqual(["/api/opportunities/abc"]);
+    expect(requested.sort()).toEqual([
+      "/api/edit/grant-matcha/people?opp=abc",
+      "/api/opportunities/abc",
+    ]);
     expect(screen.getByTestId("matcha-panel").textContent).toBe(
       "Outstanding New Environmental Scientist\n\nSupports early-stage investigators studying environmental exposures.",
     );
