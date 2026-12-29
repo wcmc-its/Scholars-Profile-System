@@ -146,6 +146,8 @@ describe("eligibility rules", () => {
   it("closes small-business and NIH staff calls", () => {
     expect(closedToFaculty(withNihCodes(blank, "SBIR Phase I", "R43"))).toBe("our school can't apply");
     expect(closedToFaculty(withNihCodes(blank, "Intramural awards", null))).toBe("our school can't apply");
+    const partner = "Collaborative Research with the NIH Intramural Research Program (U01)";
+    expect(closedToFaculty(withNihCodes(blank, partner, null))).toBeNull();
   });
   it("doesn't take a call for award holders as the award itself", () => {
     expect(withNihCodes(blank, "R03 for K08 Recipients", "R03").senior).toBe("?");
