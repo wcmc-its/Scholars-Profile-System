@@ -1,7 +1,7 @@
 /** lib/edit/servicenow.ts — config gate + the token-then-create exchange (#520). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createScholarProfileRequest, serviceNowConfig } from "@/lib/edit/servicenow";
+import { createScholarProfileRequest, fetchTicketStates, serviceNowConfig } from "@/lib/edit/servicenow";
 import { REQUEST_A_CHANGE, REQUEST_DETAIL_MAX } from "@/lib/edit/request-a-change";
 import { composeBody, resolveRequestChange } from "@/lib/edit/request-change";
 
@@ -150,6 +150,42 @@ describe("createScholarProfileRequest", () => {
       createScholarProfileRequest(CFG, { ...REQ, details: "x".repeat(4001) }),
     ).rejects.toThrow(/too long/);
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchTicketStates", () => {
+  it("never calls ServiceNow without an id (that would return everyone's requests)", async () => {
+    const fn = stub();
+    expect((await fetchTicketStates(CFG, [])).size).toBe(0);
+    expect((await fetchTicketStates(CFG, [""])).size).toBe(0);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("asks for all ids in one GET and keys the states by RITM", async () => {
+    const fn = stub(
+      TOKEN(),
+      json(200, {
+        result: [
+          { external_id: "SPS-a", request: "REQ1", ritm: [{ number: "RITM1", state: "Work in Progress" }] },
+          { external_id: "sps-b", request: "REQ2", ritm: [{ number: "RITM2", state: "Closed Complete" }] },
+          { external_id: "sps-c", request: "REQ3" },
+        ],
+      }),
+    );
+    expect([...(await fetchTicketStates(CFG, ["sps-a", "sps-b", "sps-c"]))]).toEqual([
+      ["RITM1", "Work in Progress"],
+      ["RITM2", "Closed Complete"],
+    ]);
+    const [url, init] = fn.mock.calls[1];
+    expect(new URL(String(url)).searchParams.get("external_id")).toBe("sps-a,sps-b,sps-c");
+    expect(init).toMatchObject({ method: "GET", redirect: "error" });
+  });
+
+  it("reads the no-match message as no states, and throws on an error status", async () => {
+    stub(TOKEN(), json(200, { result: { Message: "No matched Requests" } }));
+    expect((await fetchTicketStates(CFG, ["sps-x"])).size).toBe(0);
+    stub(TOKEN(), json(503, {}));
+    await expect(fetchTicketStates(CFG, ["sps-x"])).rejects.toThrow(/503/);
   });
 });
 

@@ -35,6 +35,7 @@ import { firstName, type OrcidEvidence } from "@/lib/edit/orcid";
 import { cn } from "@/lib/utils";
 import { PubTitle } from "@/components/publication/pub-html";
 import { useReciterPendingSuggestions } from "@/components/edit/reciter-pending-card";
+import type { OpenRequest } from "@/app/api/edit/open-requests/route";
 import type { ReciterSuggestion } from "@/lib/reciter/client";
 
 // Must match EditShell's `<main aria-labelledby="panel-heading">` and
@@ -74,6 +75,9 @@ export type HomePanelProps = {
    *  `/api/edit/reciter-pending` and shows a compact teaser only if a high-confidence
    *  (≥70) hero suggestion comes back. Off (default) ⇒ ZERO fetch, nothing renders. */
   reciterPendingEnabled?: boolean;
+  /** Whether to list the scholar's open myHelpdesk requests (#520). Off (default) ⇒
+   *  no fetch; on, the section still renders only when something is open. */
+  openRequestsEnabled?: boolean;
   /** The ORCID row (`SELF_EDIT_ORCID_SUGGESTION`): `onFile` = the asserted iD
    *  (`scholar.orcid`, or the RPM-admin iD when the flag is on); `suggested` = the
    *  sole strong-inferred iD from `orcid_candidate` with its accepted-article count,
@@ -112,6 +116,7 @@ export function HomePanel({
   manageableUnits = [],
   isSuperuser = false,
   reciterPendingEnabled = false,
+  openRequestsEnabled = false,
   orcid = { onFile: null, suggested: null },
 }: HomePanelProps) {
   const headshot = useHeadshotProbe(identityImageEndpoint);
@@ -193,9 +198,78 @@ export function HomePanel({
         </div>
       )}
 
+      {openRequestsEnabled && cwid && <OpenRequests cwid={cwid} />}
+
       {(manageableUnits.length > 0 || isSuperuser) && (
         <ManageableUnitsSection units={manageableUnits} />
       )}
+    </section>
+  );
+}
+
+/**
+ * "Open requests" — the "Request a change" tickets ITS hasn't closed yet (#520),
+ * with ServiceNow's own status text. Renders nothing while loading, when none are
+ * open, or when the read fails; Change history keeps the full list.
+ */
+function OpenRequests({ cwid }: { cwid: string }) {
+  const [requests, setRequests] = React.useState<OpenRequest[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    fetch(`/api/edit/open-requests?cwid=${encodeURIComponent(cwid)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { requests?: OpenRequest[] } | null) => {
+        if (active) setRequests(data?.requests ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [cwid]);
+
+  if (requests.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="home-open-requests-heading"
+      className="flex flex-col gap-2"
+      data-testid="home-open-requests"
+    >
+      <h3
+        id="home-open-requests-heading"
+        className="text-muted-foreground text-xs font-semibold tracking-wide uppercase"
+      >
+        Open requests in myHelpdesk
+      </h3>
+      <ul className="divide-apollo-border divide-y">
+        {requests.map((r) => (
+          <ChecklistRow
+            key={r.ritm}
+            testId={`home-request-${r.ritm}`}
+            marker="info"
+            title={r.about}
+            subtitle={
+              <>
+                {r.issue && <span className="block">{r.issue}</span>}
+                <span className="block">
+                  {r.state} · {r.ritm} · Sent{" "}
+                  {new Date(r.sentAt).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </span>
+              </>
+            }
+            action={
+              r.url && (
+                <RowButton href={r.url}>
+                  View<span className="sr-only"> {r.ritm} in myHelpdesk</span>
+                </RowButton>
+              )
+            }
+          />
+        ))}
+      </ul>
     </section>
   );
 }

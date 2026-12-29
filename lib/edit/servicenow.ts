@@ -17,6 +17,7 @@ export const SERVICENOW_DETAILS_MAX = 4000;
 /** Token + two create attempts: 5 + 10 + 10s, under CloudFront's 30s cut-off. */
 const TOKEN_TIMEOUT_MS = 5_000;
 const CREATE_TIMEOUT_MS = 10_000;
+const STATUS_TIMEOUT_MS = 10_000;
 
 export type ServiceNowConfig = { base: string; clientId: string; clientSecret: string };
 
@@ -54,9 +55,13 @@ export type ScholarProfileRequest = {
   watchList?: string[];
 };
 
-async function post(url: string, init: RequestInit): Promise<Record<string, unknown>> {
+async function call(
+  method: "GET" | "POST",
+  url: string,
+  init: RequestInit,
+): Promise<Record<string, unknown>> {
   // `redirect: "error"` so the secret / token can't follow a redirect elsewhere.
-  const res = await fetch(url, { method: "POST", redirect: "error", ...init });
+  const res = await fetch(url, { method, redirect: "error", ...init });
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok || !body) {
     const error = body?.error as { detail?: string; message?: string } | string | undefined;
@@ -70,16 +75,9 @@ async function post(url: string, init: RequestInit): Promise<Record<string, unkn
   return body;
 }
 
-/** File one request. Throws unless ServiceNow returns both a REQ and a RITM number. */
-export async function createScholarProfileRequest(
-  cfg: ServiceNowConfig,
-  req: ScholarProfileRequest,
-): Promise<{ request: string; ritm: string; ritmUrl: string | null }> {
-  if (req.details.length > SERVICENOW_DETAILS_MAX) {
-    throw new Error(`ServiceNow details too long: ${req.details.length}`);
-  }
-  // ponytail: a token per request; cache it if volume ever leaves a handful a day.
-  const token = await post(`${cfg.base}/oauth_token.do`, {
+async function getToken(cfg: ServiceNowConfig): Promise<string> {
+  // ponytail: a token per call; cache it if volume ever leaves a handful a day.
+  const token = await call("POST", `${cfg.base}/oauth_token.do`, {
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
     body: new URLSearchParams({
       grant_type: "client_credentials",
@@ -89,10 +87,22 @@ export async function createScholarProfileRequest(
     signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
   });
   if (typeof token.access_token !== "string") throw new Error("ServiceNow token missing");
+  return token.access_token;
+}
 
-  const create = () => post(`${cfg.base}/api/wermc/scholars_profile_request`, {
+/** File one request. Throws unless ServiceNow returns both a REQ and a RITM number. */
+export async function createScholarProfileRequest(
+  cfg: ServiceNowConfig,
+  req: ScholarProfileRequest,
+): Promise<{ request: string; ritm: string; ritmUrl: string | null }> {
+  if (req.details.length > SERVICENOW_DETAILS_MAX) {
+    throw new Error(`ServiceNow details too long: ${req.details.length}`);
+  }
+  const token = await getToken(cfg);
+
+  const create = () => call("POST", `${cfg.base}/api/wermc/scholars_profile_request`, {
     headers: {
-      authorization: `Bearer ${token.access_token}`,
+      authorization: `Bearer ${token}`,
       "content-type": "application/json",
       accept: "application/json",
     },
@@ -123,4 +133,37 @@ export async function createScholarProfileRequest(
   // Only ever link to the instance we called.
   const ritmUrl = typeof url === "string" && url.startsWith(`${cfg.base}/`) ? url : null;
   return { request, ritm, ritmUrl };
+}
+
+/**
+ * The current state of each ticket, keyed by RITM number (`"Work in Progress"`,
+ * `"Closed Complete"`, …). A ticket ServiceNow doesn't know is absent. Keyed by
+ * RITM, not external_id, because ServiceNow echoes the id in its stored casing.
+ */
+export async function fetchTicketStates(
+  cfg: ServiceNowConfig,
+  externalIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const states = new Map<string, string>();
+  // An empty external_id returns EVERY active request, whoever it is about.
+  const ids = externalIds.filter(Boolean);
+  if (ids.length === 0) return states;
+  const token = await getToken(cfg);
+  const body = await call(
+    "GET",
+    `${cfg.base}/api/wermc/scholars_profile_request/request_details?external_id=${encodeURIComponent(ids.join(","))}`,
+    {
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+    },
+  );
+  // No match at all is a 200 whose `result` is `{ Message }` instead of a list.
+  if (!Array.isArray(body.result)) return states;
+  for (const row of body.result as Array<{ ritm?: unknown }>) {
+    if (!Array.isArray(row?.ritm)) continue;
+    for (const r of row.ritm as Array<{ number?: unknown; state?: unknown }>) {
+      if (typeof r?.number === "string" && typeof r.state === "string") states.set(r.number, r.state);
+    }
+  }
+  return states;
 }

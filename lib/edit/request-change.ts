@@ -14,7 +14,7 @@ import { siteBaseUrl } from "@/lib/site-url";
 import { htmlToPlainText } from "@/lib/utils";
 
 /** Human label per attribute — drives the email subject + body (mirrors the dialog map). */
-const ATTRIBUTE_LABEL: Record<RequestAttribute, string> = {
+export const ATTRIBUTE_LABEL: Record<RequestAttribute, string> = {
   "name-title": "Name & title",
   photo: "Photo",
   appointments: "Positions & appointments",
