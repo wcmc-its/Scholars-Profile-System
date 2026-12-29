@@ -231,16 +231,16 @@ function OpenRequests({ cwid }: { cwid: string }) {
   return (
     <section
       aria-labelledby="home-open-requests-heading"
-      className="flex flex-col gap-2"
+      className="bg-apollo-surface-2 border-apollo-border-strong overflow-hidden rounded-[9px] border"
       data-testid="home-open-requests"
     >
       <h3
         id="home-open-requests-heading"
-        className="text-muted-foreground text-xs font-semibold tracking-wide uppercase"
+        className="text-muted-foreground px-4 py-2.5 text-xs font-semibold tracking-wide uppercase"
       >
         Open requests in myHelpdesk
       </h3>
-      <ul className="divide-apollo-border divide-y">
+      <ul className="divide-apollo-border-strong border-apollo-border-strong divide-y border-t">
         {requests.map((r) => (
           <ChecklistRow
             key={r.ritm}
