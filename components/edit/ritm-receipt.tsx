@@ -9,7 +9,7 @@ export function RitmReceipt({ ritm, ritmUrl }: { ritm: string; ritmUrl: string |
   });
   return (
     <>
-      <div className="border-apollo-border-strong bg-apollo-surface flex flex-wrap items-baseline gap-x-3 gap-y-1.5 rounded-lg border px-4 py-3.5">
+      <div className="border-apollo-border-strong bg-apollo-surface-2 flex flex-wrap items-baseline gap-x-3 gap-y-1.5 rounded-lg border px-4 py-3.5">
         {ritmUrl ? (
           <a
             href={ritmUrl}
