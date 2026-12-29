@@ -9,6 +9,8 @@
  * Hand-run for now, and every run that isn't a dry run spends money on Bedrock:
  *   npm run etl:grant-readings -- --dry-run        count what is due, no AI and no writes
  *   npm run etl:grant-readings -- --only=ID,ID     just these grants, if they are due
+ *   npm run etl:grant-readings -- --only=ID --reread   read these again though their text is the
+ *                                                  same, after a change to the prompt
  *   npm run etl:grant-readings -- --limit-usd=300  raise the monthly limit for this run
  *   npm run etl:grant-readings
  */
@@ -31,11 +33,16 @@ const TIMEOUT_MS = 120_000;
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const only = args.find((a) => a.startsWith("--only="))?.slice("--only=".length).split(",").filter(Boolean);
+const reread = args.includes("--reread");
 const limitUsd = parseLimit(args);
-const unknown = args.filter((a) => a !== "--dry-run" && !/^--(only|limit-usd)=/.test(a));
+const unknown = args.filter((a) => a !== "--dry-run" && a !== "--reread" && !/^--(only|limit-usd)=/.test(a));
 // A mistyped --only would otherwise read, and pay for, every grant.
 if (unknown.length > 0 || only?.length === 0) {
   console.error(`Unknown or empty option: ${unknown.join(" ") || "--only="}`);
+  process.exit(1);
+}
+if (reread && !only) {
+  console.error("--reread needs --only=ID,ID, because it pays for every grant named");
   process.exit(1);
 }
 
@@ -64,9 +71,12 @@ async function findDue() {
   });
   const due = grants
     .map((g) => ({ id: g.opportunityId, text: grantText(g), hash: textHash(g), had: g.reading?.textHash }))
-    .filter((g) => g.hash !== g.had);
-  const changed = due.filter((g) => g.had).length;
-  console.log(`${grants.length} live grants: ${due.length - changed} never read, ${changed} with new text.`);
+    .filter((g) => reread || g.hash !== g.had);
+  const never = due.filter((g) => !g.had).length;
+  const changed = due.filter((g) => g.had && g.had !== g.hash).length;
+  console.log(
+    `${grants.length} live grants: ${never} never read, ${changed} with new text, ${due.length - never - changed} read again on request.`,
+  );
   return due;
 }
 
@@ -105,11 +115,17 @@ async function main(): Promise<number> {
       for (let g = queue.shift(); g && !overLimit; g = queue.shift()) {
         try {
           const data = { ...(await read(g.text, budget)), textHash: g.hash, model: MODEL_ID, readAt: new Date() };
-          await db.write.opportunityReading.upsert({
-            where: { opportunityId: g.id },
-            create: { opportunityId: g.id, ...data },
-            update: data,
-          });
+          // The roster read skips a call open to any field, so matches from before it was
+          // seen as one would stay forever. Clearing rosterHash makes it due if that flips back.
+          const open = data.anyField;
+          await db.write.$transaction([
+            db.write.opportunityReading.upsert({
+              where: { opportunityId: g.id },
+              create: { opportunityId: g.id, ...data },
+              update: { ...data, ...(open ? { rosterHash: null, rosterReadAt: null } : {}) },
+            }),
+            ...(open ? [db.write.opportunityMatch.deleteMany({ where: { opportunityId: g.id } })] : []),
+          ]);
           saved++;
         } catch (err) {
           if (err instanceof OverLimitError) {
