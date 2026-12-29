@@ -183,7 +183,8 @@ describe("the rules", () => {
     );
     expect(r.attention.map((g) => g.title)).toEqual(["soon", "late"]);
     expect(r.forecasts.map((g) => g.title)).toEqual(["forecast"]);
-    expect(r.people).toHaveLength(6);
+    expect(r.people).toHaveLength(5);
+    expect(r.unread.map((g) => g.title)).toEqual(["soon"]);
   });
 
   it("counts a week from posting, and Mondays", () => {
@@ -210,6 +211,27 @@ describe("FundingInsights", () => {
       expect.stringContaining("One"),
       expect.stringContaining("Two"),
     ]);
+  });
+
+  it("leaves grants nobody has read out of what our faculty can apply for", () => {
+    show([
+      grant({ title: "Read" }),
+      grant({ title: "Unread", state: "unread" }),
+      grant({ title: "Unread too", state: "unread", due: null }),
+    ]);
+    expect(count("Live grants our faculty can apply for: 1, open list")).toBeTruthy();
+    expect(count("Not processed: 2, open list")).toBeTruthy();
+    expect(count("Due within 30 days, not matched: 2, open list")).toBeTruthy();
+    expect(count("Due within 30 days, not processed: 1, open list")).toBeTruthy();
+  });
+
+  it("says nothing about unread grants once all are read, and no share of none", () => {
+    const { unmount } = show([grant({ title: "Read" })]);
+    expect(screen.queryByText(/not processed yet/)).toBeNull();
+    unmount();
+    show([grant({ state: "unread" })]);
+    expect(screen.queryByText(/0% of/)).toBeNull();
+    expect(screen.getByText(/Most grants have not been compared/)).toBeTruthy();
   });
 
   it("changes the numbers with a filter, keeps it in the address, and clears it", () => {
