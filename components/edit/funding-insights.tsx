@@ -519,7 +519,7 @@ function Reach({
             );
           })}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 overflow-x-auto">
           <h2 className="mb-1.5 text-[17px] font-semibold">Coverage by deadline</h2>
           <table className={TABLE}>
             <thead>
