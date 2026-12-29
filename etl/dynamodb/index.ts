@@ -1053,6 +1053,11 @@ async function main() {
     });
     const opportunityRowsUpserted = grantResult.upserted;
 
+    // Named use of the funding list is kept 24 months.
+    const useCutoff = new Date();
+    useCutoff.setMonth(useCutoff.getMonth() - 24);
+    await db.write.fundingListEvent.deleteMany({ where: { createdAt: { lt: useCutoff } } });
+
     // Phase 0a — opportunity corpus freshness. A "successful" Block 7 says
     // nothing about the corpus being alive UPSTREAM: the projection happily
     // re-upserts whatever GRANT# holds, so a frozen upstream corpus kept

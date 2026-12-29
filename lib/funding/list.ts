@@ -9,6 +9,7 @@ import { decodeEntities, stripHtmlTags } from "@/components/search/highlight-sni
 import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { db } from "@/lib/db";
 import { careerStagesOf } from "@/lib/funding/screening";
+import type { Prisma } from "@/lib/generated/prisma/client";
 
 export type FundingListItem = {
   id: string;
@@ -81,10 +82,14 @@ function humanize(slug: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export async function loadFundingList(now: Date): Promise<FundingListItem[]> {
+/** `where` replaces the live rule, for the dashboard's closed grants. */
+export async function loadFundingList(
+  now: Date,
+  where: Prisma.OpportunityWhereInput = liveOpportunityWhere(now),
+): Promise<FundingListItem[]> {
   const [rows, topics] = await Promise.all([
     db.read.opportunity.findMany({
-      where: { isResearch: true, suppressedAt: null, ...liveOpportunityWhere(now) },
+      where: { isResearch: true, suppressedAt: null, ...where },
       select: {
         opportunityId: true,
         title: true,

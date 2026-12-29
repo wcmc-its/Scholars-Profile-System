@@ -1071,15 +1071,16 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       "admin-tab-usage",
       "admin-tab-etl-status",
       "admin-tab-orcid-coverage",
+      "admin-tab-funding",
       "admin-tab-matcha",
       "admin-tab-grant-matcha",
     ]);
   });
 
   // The Insights menu reads Activity, Usage, Data sync, ORCID, COI, Data
-  // sharing (2026-11-14). "Data sync" is the label only — the id and route
+  // sharing (2026-11-14), Funding Opportunities. "Data sync" is the label only — the id and route
   // stay `etl-status`.
-  it("orders the full Insights menu Activity · Usage · Data sync · ORCID · COI · Data sharing", async () => {
+  it("orders the full Insights menu Activity · Usage · Data sync · ORCID · COI · Data sharing · Funding", async () => {
     grouped();
     vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
     render(<AdminSubnav active="profiles" {...allOn} dataSharingTab={0} />);
@@ -1092,6 +1093,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       "admin-tab-orcid-coverage",
       "admin-tab-coi",
       "admin-tab-data-sharing",
+      "admin-tab-funding",
       "admin-tab-matcha",
       "admin-tab-grant-matcha",
     ]);
@@ -1112,7 +1114,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     expect(order(screen.getByTestId("admin-subnav-tier1"))).toEqual(
       [
         "profiles", "units", "honors-queue", "news-queue", "slugs",
-        "administrators", "methods", "reports", "activity", "usage", "etl-status", "orcid-coverage", "cores",
+        "administrators", "methods", "reports", "activity", "usage", "etl-status", "orcid-coverage", "funding", "cores",
       ].map((id) => `admin-tab-${id}`),
     );
     for (const g of ["queues", "registries", "insights"])

@@ -442,6 +442,7 @@ export default async function EditSelfPage({
             roleVocabularyTab={tabs.roleVocabulary ? 0 : null}
             dataSharingTab={tabs.dataSharing ? 0 : null}
             researchSecurityTab={tabs.researchSecurity}
+            fundingTab={tabs.funding}
             reportsTab={tabs.reports}
             newsTab={tabs.news}
             pendingNews={pendingNews}

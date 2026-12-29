@@ -51,6 +51,7 @@ export const ALL_TABS: ConsoleTabId[] = [
   "coi",
   "dataSharing",
   "researchSecurity",
+  "funding",
   "activity",
   "usage",
   "orcidCoverage",

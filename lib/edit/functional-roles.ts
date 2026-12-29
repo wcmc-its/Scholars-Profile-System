@@ -145,6 +145,7 @@ export const DASHBOARDS = [
   "coi",
   "data-sharing",
   "research-security",
+  "funding",
 ] as const;
 export type Dashboard = (typeof DASHBOARDS)[number];
 
@@ -164,6 +165,7 @@ export const DASHBOARD_LABEL: Record<Dashboard, string> = {
   coi: "COI",
   "data-sharing": "Data sharing",
   "research-security": "Research security",
+  funding: "Funding Opportunities",
 };
 
 /** The page each dashboard lives on. */
@@ -175,6 +177,8 @@ export const DASHBOARD_HREF: Record<Dashboard, string> = {
   activity: "/edit/activity",
   "data-sharing": "/edit/data-sharing",
   "research-security": "/edit/research-security",
+  // Not `/edit/funding`: that is Browse grants, open to anyone signed in.
+  funding: "/edit/funding-insights",
 };
 
 /** Dashboard scope keys carry this prefix, so they can never collide with a

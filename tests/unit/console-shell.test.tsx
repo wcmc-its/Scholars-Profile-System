@@ -70,6 +70,7 @@ const NO_TABS: ConsoleTabState = {
   coi: false,
   dataSharing: false,
   researchSecurity: false,
+  funding: false,
   activity: false,
   usage: false,
   orcidCoverage: false,
