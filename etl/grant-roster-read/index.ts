@@ -21,7 +21,7 @@ import { generateText } from "ai";
 import { db, disconnect } from "../../lib/db";
 import { withEtlRun } from "@/lib/etl-run";
 import { liveGrantWhere } from "@/lib/grant-match/live-grants";
-import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
 import { type Budget, openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_GENERATE_MODEL as MODEL_ID } from "@/lib/llm/models";
@@ -77,7 +77,7 @@ async function findDue(): Promise<DueGrant[]> {
     const hash = textHash(g);
     if (g.reading?.textHash !== hash) count.unread++;
     else if (g.reading.rosterHash === hash) count.done++;
-    else if (g.reading.anyField) count.anyField++;
+    else if (openToAnyField(g.reading.anyField, g.title)) count.anyField++;
     else if (closedToFaculty(withNihCodes(EligibilitySchema.parse(g.reading.eligibility), g.title, g.mechanism)))
       count.closed++;
     else due.push({ id: g.opportunityId, text: grantText(g), hash });
@@ -170,7 +170,9 @@ async function save(grant: DueGrant, marks: Mark[], attempt = 1): Promise<void> 
     }),
     db.write.opportunityReading.update({
       where: { opportunityId: grant.id },
-      data: { rosterHash: grant.hash, rosterReadAt: markedAt },
+      // Read against the roster, so not open to any field, whatever the AI first said. The person
+      // read and the topic search look at the stored answer.
+      data: { rosterHash: grant.hash, rosterReadAt: markedAt, anyField: false },
     }),
   ]);
   try {

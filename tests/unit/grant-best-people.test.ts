@@ -34,7 +34,7 @@ vi.mock("@/lib/db", () => ({
 
 import { GET } from "@/app/api/edit/grant-matcha/people/route";
 import { evidenceFor, shownMark } from "@/lib/grant-match/best-people";
-import { withNihCodes, closedToFaculty } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
 
 const eligibility = {
   school: "yes", trainee: "?", aimed: "no", staff: "?", early: "?", senior: "?",
@@ -96,6 +96,32 @@ describe("states", () => {
   ])("%s", async (_, reading, expected) => {
     opportunity.mockResolvedValue(grant(reading));
     expect(await (await get()).json()).toEqual(expected);
+  });
+  it.each([
+    "Broad Pragmatic Studies Funding",
+    "Improving Methods for Conducting Patient-Centered Comparative Clinical Effectiveness Research",
+    "International Research Scientist Development Award (IRSDA)",
+    "Multi-Site Investigator-Initiated Clinical Trials (Collaborative UG3/UH3)",
+    "R3PEATS Grassroots Rigor Projects: Individual Metascience",
+    "Bioengineering Partnerships with Industry (U01 Clinical Trial Optional)",
+    "Integrated Data Systems &amp; Services (IDSS)",
+    "Computational and Data-Enabled Science and Engineering",
+    "Research Software Catalyst Fund",
+  ])("%s is one kind of research, whatever the AI said", (title) => {
+    expect(openToAnyField(true, title)).toBe(false);
+  });
+  it.each([
+    "NIH Research Project Grant (Parent R01 Clinical Trial Not Allowed)",
+    "Independent Scientist Award (Parent K02)",
+    "Mentored Research Scientist Development Award (Parent K01)",
+    "Early to Definitive Clinical Trials (R61/R33 Clinical Trial Required)",
+  ])("%s stays open to any field, and the title never makes one so", (title) => {
+    expect(openToAnyField(true, title)).toBe(true);
+    expect(openToAnyField(false, title)).toBe(false);
+  });
+  it("shows Matcha for a wrongly marked grant until it is read against the faculty", async () => {
+    opportunity.mockResolvedValue({ ...grant({ anyField: true, rosterHash: null }), title: "Broad Pragmatic Studies Funding" });
+    expect(await (await get()).json()).toEqual({ state: "unread" });
   });
   it("keeps the F33 senior fellowship open to faculty", () => {
     const e = { ...eligibility, aimed: "yes" } as Parameters<typeof withNihCodes>[0];
@@ -166,6 +192,18 @@ describe("evidence", () => {
       { kind: "Led trial", title: "Ketamine for depressive episodes" },
       { kind: "Leads grant", title: "Depression now" },
     ]);
+  });
+  it("puts a matching grant ahead of papers that share more words", () => {
+    const paper = (title: string) => ({ title });
+    const found = evidenceFor(
+      "Depression ketamine suicide",
+      p({
+        grants: [{ title: "Depression in Teens", role: "PI", endDate: "2099-01-01" }],
+        publications: [paper("Ketamine, suicide and depression"), paper("Ketamine and suicide")],
+      }),
+    );
+    expect(found.map((e) => e.kind)).toEqual(["Leads grant", "Paper"]);
+    expect(found[1].title).toBe("Ketamine, suicide and depression");
   });
   it("is empty when no word matches", () => {
     expect(evidenceFor("Depression trials", p({ publications: [{ title: "Clinical trials of kidney disease" }] }))).toEqual([]);
