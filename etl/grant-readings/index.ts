@@ -17,8 +17,8 @@
 import { generateObject } from "ai";
 
 import { db, disconnect } from "../../lib/db";
-import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { withEtlRun } from "@/lib/etl-run";
+import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_EXTRACT_MODEL as MODEL_ID } from "@/lib/llm/models";
 import { openBudget, OverLimitError, parseLimit, type Budget } from "@/lib/grant-match/spend";
@@ -49,13 +49,7 @@ if (reread && !only) {
 async function findDue() {
   const grants = await db.read.opportunity.findMany({
     where: {
-      AND: [
-        liveOpportunityWhere(new Date()),
-        // Spelled as OR because SQL drops nulls from `not: true`.
-        { OR: [{ isHonorific: null }, { isHonorific: false }] },
-      ],
-      isResearch: true,
-      suppressedAt: null,
+      ...liveGrantWhere(),
       ...(only ? { opportunityId: { in: only } } : {}),
     },
     select: {

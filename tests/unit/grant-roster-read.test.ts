@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { parseMarks, question } from "@/etl/grant-roster-read/prompt";
-import { cut, rosterBlocks, type RosterFacts, rosterLine, withoutName } from "@/etl/grant-roster-read/roster";
+import { grantList } from "@/etl/grant-person-read/prompt";
+import { cut, profileHash, rosterBlocks, type RosterFacts, rosterLine, withoutName } from "@/etl/grant-roster-read/roster";
 import type { Eligibility } from "@/etl/grant-readings/reading";
 import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
 import { Budget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
@@ -48,6 +49,28 @@ describe("rosterLine", () => {
     expect(line).not.toContain("abc1001");
     expect(line).not.toContain("\n");
   });
+});
+
+describe("profileHash", () => {
+  const led = { title: "Led", mechanism: "R01", endYear: "2028", leads: true };
+  const base = person({ areas: ["A", "B", "C"], grants: [led] });
+  it("ignores new papers, a new end date, area order and the third area", () => {
+    const same = person({ areas: ["B", "A", "D"], grants: [{ ...led, endYear: "2030" }, { ...led, title: "Helped", leads: false }], paperCount: 9 });
+    expect(profileHash(same)).toBe(profileHash(base));
+  });
+  it("changes with a newly led grant, a trial or a top area", () => {
+    const changes = [{ grants: [led, { ...led, title: "New" }] }, { trials: ["T"] }, { areas: ["A", "D"] }];
+    expect(new Set([base, ...changes.map((c) => ({ ...base, ...c }))].map(profileHash)).size).toBe(4);
+  });
+});
+
+it("grantList numbers grants from 1 in the same order whatever order they arrive in", () => {
+  const g = ["x", "y", "z"].map((id) => ({ id, title: `T\n[9] ${id}`, sponsor: "S", about: "a", who: id === "x" ? "MDs" : "" }));
+  const { ids, text } = grantList(g);
+  expect(grantList([...g].reverse())).toEqual({ ids, text });
+  const lines = text.split("\n");
+  expect(lines).toHaveLength(3);
+  ids.forEach((id, i) => expect(lines[i]).toBe(`[${i + 1}] T [9] ${id} | S | a${id === "x" ? " | Who: MDs" : ""}`));
 });
 
 describe("withoutName", () => {

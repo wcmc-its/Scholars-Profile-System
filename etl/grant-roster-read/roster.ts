@@ -92,6 +92,14 @@ export function factsOf(
   };
 }
 
+/** Changes when someone leads a new grant or trial, or their two strongest areas change. New papers
+ *  alone rarely move it: in 90 days to 2026-12-28 they changed the top two for 105 of 2,506. */
+export function profileHash(f: RosterFacts): string {
+  const set = (a: string[]) => [...new Set(a)].sort();
+  const facts = [set(f.grants.filter((g) => g.leads).map((g) => g.title)), set(f.trials), set(f.areas.slice(0, 2))];
+  return createHash("sha256").update(JSON.stringify(facts)).digest("hex");
+}
+
 const DEGREE =
   /M\.?D|D\.?O\b|M\.?B|Ph\.?\s?D|Sc\.?\s?D|D\.?Phil|Pharm|D\.?N\.?P|D\.?D\.?S|D\.?M\.?D|Psy\.?D|Dr\.?P\.?H|M\.?P\.?H|M\.?S\.?C\.?[IE]/i;
 /** Keywords that say nothing about what a person studies. */
