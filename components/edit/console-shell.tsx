@@ -126,6 +126,7 @@ export async function ConsoleShell({
             roleVocabularyTab={tabs.roleVocabulary ? 0 : null}
             dataSharingTab={tabs.dataSharing ? 0 : null}
             researchSecurityTab={tabs.researchSecurity}
+            fundingTab={tabs.funding}
             reportsTab={tabs.reports || reportsTab}
             newsTab={tabs.news}
             pendingNews={newsPill}

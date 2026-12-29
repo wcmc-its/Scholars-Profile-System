@@ -50,6 +50,7 @@ export type AdminSubnavActive =
   | "coi"
   | "data-sharing"
   | "research-security"
+  | "funding"
   | "activity"
   | "usage"
   | "orcid-coverage"
@@ -115,6 +116,7 @@ const TAB_GROUP: Record<AdminSubnavActive, GroupId | null> = {
   coi: "insights",
   "data-sharing": "insights",
   "research-security": "insights",
+  funding: "insights",
   activity: "insights",
   usage: "insights",
   "orcid-coverage": "insights",
@@ -160,6 +162,7 @@ export function AdminSubnav({
   roleVocabularyTab,
   dataSharingTab,
   researchSecurityTab = false,
+  fundingTab = false,
   superuserSurfaces = true,
   profilesTab = false,
   unitsTab = false,
@@ -231,6 +234,8 @@ export function AdminSubnav({
   /** Shows the "Research security" tab: flag- and role-gated by the
    *  `researchSecurity` predicate (superuser or research_security_viewer). */
   researchSecurityTab?: boolean;
+  /** Show the Funding Opportunities tab: the `funding` predicate. */
+  fundingTab?: boolean;
   /** Whether to show the superuser list surfaces (Profile URLs /
    *  Administrators — and Profiles, unless `profilesTab` separately enables it).
    *  Default `true`. A comms_steward who is NOT a superuser passes `false` so
@@ -481,6 +486,12 @@ export function AdminSubnav({
         id: "research-security",
         href: "/edit/research-security",
         label: "Research security",
+      },
+      {
+        show: superuserSurfaces || fundingTab,
+        id: "funding",
+        href: "/edit/funding-insights",
+        label: "Funding Opportunities",
       },
       // Gated on the same `CORE_PAGES` flag as the public core surfaces, so it stays
       // dark in any env where cores aren't live yet (staging-on / prod-off).

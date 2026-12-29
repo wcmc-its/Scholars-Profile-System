@@ -129,6 +129,8 @@ export function dashboardBirthright(
         viewerAdminsInstitution
       );
     case "etl-status":
+    // The Research Dean's office gets it by an ad hoc grant.
+    case "funding":
       return s.isSuperuser;
     case "activity":
       return s.isSuperuser || viewerAdminsScopedUnit;
