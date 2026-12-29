@@ -33,8 +33,8 @@ export function withNihCodes(e: Eligibility, title: string, mechanism: string | 
         if (how === "set" || out[k] === "?") Object.assign(out, { [k]: v });
     }
   }
-  // Only for people already on NIH's own staff.
-  if (/\bIntramural\b/.test(title)) out.school = "no";
+  // Only for people already on NIH's own staff, unlike work "with the NIH Intramural Research Program".
+  if (/\bIntramural\b(?! Research Program)/.test(title)) out.school = "no";
   return out;
 }
 
