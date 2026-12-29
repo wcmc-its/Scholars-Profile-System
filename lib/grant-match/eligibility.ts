@@ -40,6 +40,16 @@ export function withNihCodes(e: Eligibility, title: string, mechanism: string | 
   return out;
 }
 
+/** Titles that limit a call to one kind of research, which only some researchers do. */
+const ONE_KIND =
+  /\b(pragmatic|comparative (clinical )?effectiveness|bioengineering|rigor projects|research software|data systems|data-enabled|multi-?site\b.*\btrials|international research scientist)\b/i;
+
+/** Open to nearly any field, so never matched to people by topic. The AI takes some calls for one
+ *  kind of research as having no subject, and may do so again on a reread, so the title decides. */
+export function openToAnyField(aiAnswer: boolean, title: string): boolean {
+  return aiAnswer && !ONE_KIND.test(title);
+}
+
 /** Why no faculty member here could lead it, or null. Pass answers from `withNihCodes`. */
 export function closedToFaculty(e: Eligibility): string | null {
   if (e.school === "no") return "our school can't apply";

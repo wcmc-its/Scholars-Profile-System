@@ -18,6 +18,7 @@ import { generateObject } from "ai";
 
 import { db, disconnect } from "../../lib/db";
 import { withEtlRun } from "@/lib/etl-run";
+import { openToAnyField } from "@/lib/grant-match/eligibility";
 import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_EXTRACT_MODEL as MODEL_ID } from "@/lib/llm/models";
@@ -64,7 +65,7 @@ async function findDue() {
     orderBy: { opportunityId: "asc" },
   });
   const due = grants
-    .map((g) => ({ id: g.opportunityId, text: grantText(g), hash: textHash(g), had: g.reading?.textHash }))
+    .map((g) => ({ id: g.opportunityId, title: g.title, text: grantText(g), hash: textHash(g), had: g.reading?.textHash }))
     .filter((g) => reread || g.hash !== g.had);
   const never = due.filter((g) => !g.had).length;
   const changed = due.filter((g) => g.had && g.had !== g.hash).length;
@@ -108,7 +109,9 @@ async function main(): Promise<number> {
     Array.from({ length: CONCURRENCY }, async () => {
       for (let g = queue.shift(); g && !overLimit; g = queue.shift()) {
         try {
-          const data = { ...(await read(g.text, budget)), textHash: g.hash, model: MODEL_ID, readAt: new Date() };
+          const reading = await read(g.text, budget);
+          const anyField = openToAnyField(reading.anyField, g.title);
+          const data = { ...reading, anyField, textHash: g.hash, model: MODEL_ID, readAt: new Date() };
           // The roster read skips a call open to any field, so matches from before it was
           // seen as one would stay forever. Clearing rosterHash makes it due if that flips back.
           const open = data.anyField;
