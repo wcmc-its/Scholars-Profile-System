@@ -251,3 +251,52 @@ export async function loadScholarAuditHistory(
 
   return shapeScholarAuditRows(rows);
 }
+
+/** One myHelpdesk ticket filed from "Request a change" (#520). */
+export type ScholarTicket = {
+  /** The id ServiceNow knows the request by (`app/api/edit/request-change`). */
+  externalId: string;
+  ritm: string;
+  ritmUrl: string | null;
+  attribute: string | null;
+  issueId: string | null;
+  ts: string;
+};
+
+/**
+ * The newest 50 tickets filed about one scholar. No date window: an old request
+ * that is still open is the one most worth showing. The caller MUST have already
+ * authorized the actor on this scholar.
+ */
+export async function loadScholarTickets(
+  cwid: string,
+  client: ScholarAuditClient,
+): Promise<ScholarTicket[]> {
+  if (!cwid) return [];
+  const rows = await client.$queryRaw<
+    Array<{ ts: Date | string; request_id: string | null; after_values: unknown }>
+  >`
+    SELECT ts, request_id, after_values
+      FROM scholars_audit.manual_edit_audit
+     WHERE target_entity_type = 'scholar'
+       AND target_entity_id   = ${cwid}
+       AND action = 'request_change'
+       AND JSON_EXTRACT(after_values, '$.servicenow_ritm') IS NOT NULL
+     ORDER BY ts DESC, id DESC
+     LIMIT 50`;
+  return rows.flatMap((r) => {
+    const after = asJson(r.after_values);
+    const ritm = readStr(after, "servicenow_ritm");
+    if (!ritm || !r.request_id) return [];
+    return [
+      {
+        externalId: `sps-${r.request_id}`,
+        ritm,
+        ritmUrl: readStr(after, "servicenow_ritm_url"),
+        attribute: readStr(after, "attribute"),
+        issueId: readStr(after, "issue_id"),
+        ts: tsIso(r.ts),
+      },
+    ];
+  });
+}

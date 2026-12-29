@@ -43,6 +43,7 @@ import { isOrcidSuggestionEnabled } from "@/lib/edit/orcid-suggestion-flag";
 import { isProfileLinksEnabled } from "@/lib/edit/profile-links";
 import { isReporterMatchV2Enabled } from "@/lib/edit/reporter-match";
 import { isReciterPendingHintEnabled } from "@/lib/edit/reciter-pending-hint";
+import { serviceNowConfig } from "@/lib/edit/servicenow";
 import { loadConsoleTabs } from "@/lib/edit/console-tabs.server";
 import { institutionName } from "@/lib/institutions";
 
@@ -332,6 +333,7 @@ export default async function EditScholarPage({
       }
       profilesNavVisible={consoleTabs?.profiles ?? false}
       reciterPendingEnabled={reciterPendingEnabled}
+      openRequestsEnabled={serviceNowConfig() !== null}
       orcidTabEnabled={isOrcidSuggestionEnabled()}
       orcidEvidenceHref={orcidEvidenceHref}
       profileLinksEnabled={isProfileLinksEnabled()}

@@ -45,6 +45,7 @@ import { isProfileLinksEnabled } from "@/lib/edit/profile-links";
 import { isReporterMatchV2Enabled } from "@/lib/edit/reporter-match";
 import { isManualHighlightsEnabled } from "@/lib/edit/manual-highlights";
 import { isReciterPendingHintEnabled } from "@/lib/edit/reciter-pending-hint";
+import { serviceNowConfig } from "@/lib/edit/servicenow";
 import {
   countPendingSlugRequests,
   isSlugRequestEnabled,
@@ -462,6 +463,7 @@ export default async function EditSelfPage({
       proxyEditors={proxyEditors}
       unitAdminEditors={unitAdminEditors}
       reciterPendingEnabled={reciterPendingEnabled}
+      openRequestsEnabled={serviceNowConfig() !== null}
       orcidTabEnabled={isOrcidSuggestionEnabled()}
       profileLinksEnabled={isProfileLinksEnabled()}
       orcidConnectEnabled={isOrcidConnectEnabled()}

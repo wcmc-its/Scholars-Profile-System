@@ -636,6 +636,9 @@ export type EditPageProps = {
    *  self viewer with the flag on; when true the Publications card + Home teaser
    *  lazily client-fetch `/api/edit/reciter-pending`. Off (default) ⇒ no fetch. */
   reciterPendingEnabled?: boolean;
+  /** Whether Home lists this scholar's open myHelpdesk tickets (#520): on exactly
+   *  when `REQUEST_CHANGE_SERVICENOW` files them. Off (default) ⇒ no fetch. */
+  openRequestsEnabled?: boolean;
   /** `SELF_EDIT_ORCID_SUGGESTION`: the Identifiers & Profiles tab is in the rail and
    *  the home row / Name & Title point into it; off → both hand off to ReCiter
    *  Manage Profile as before and the tab is absent. */
@@ -786,6 +789,7 @@ export function EditPage({
   actorLabel,
   actorNote,
   reciterPendingEnabled = false,
+  openRequestsEnabled = false,
   orcidTabEnabled = false,
   profileLinksEnabled = false,
   orcidConnectEnabled = false,
@@ -1066,6 +1070,7 @@ export function EditPage({
         grantRecsFeedbackEnabled,
         orcidConnectEnabled,
         orcidEvidenceHref,
+        openRequestsEnabled,
       )}
     </EditShell>
   );
@@ -1198,6 +1203,7 @@ function renderPanel(
   grantRecsFeedbackEnabled: boolean,
   orcidConnectEnabled = false,
   orcidEvidenceHref: string | null = null,
+  openRequestsEnabled = false,
 ) {
   const cwid = ctx.scholar.cwid;
   // Child cards model only self vs superuser. A proxy reuses the SELF cards
@@ -1304,6 +1310,7 @@ function renderPanel(
           reciterPendingEnabled={
             mode === "self" || mode === "superuser" ? reciterPendingEnabled : false
           }
+          openRequestsEnabled={openRequestsEnabled}
         />
       );
     }

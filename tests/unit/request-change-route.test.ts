@@ -389,6 +389,7 @@ describe("POST /api/edit/request-change", () => {
         to: "servicenow",
         servicenow_request: "REQ0000001",
         servicenow_ritm: "RITM0000002",
+        servicenow_ritm_url: "https://x.service-now.com/r",
       });
     });
 

@@ -195,7 +195,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           source_system: resolved.sourceSystem ?? null,
           item_id: typeof itemId === "string" ? itemId : null,
           message_id: messageId,
-          ...(ticket ? { servicenow_request: ticket.request, servicenow_ritm: ticket.ritm } : {}),
+          ...(ticket
+            ? {
+                servicenow_request: ticket.request,
+                servicenow_ritm: ticket.ritm,
+                servicenow_ritm_url: ticket.ritmUrl,
+              }
+            : {}),
         },
         ts: new Date(),
         requestId,
