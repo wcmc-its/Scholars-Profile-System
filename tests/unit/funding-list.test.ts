@@ -106,11 +106,12 @@ describe("loadFundingList", () => {
       openDate: new Date("2026-06-02"),
     };
     expect(await one(fed)).toMatchObject({
-      dueKind: "application",
+      dueKind: "closing",
       confirmed: "2026-12-01",
       added: "2026-06-02",
     });
     expect((await one({ ...fed, status: "forecasted" })).dueKind).toBeNull();
+    expect((await one({ ...fed, dueDateKind: "application" })).dueKind).toBe("application");
     expect((await one({ lastConfirmed: null })).confirmed).toBeNull();
   });
 
