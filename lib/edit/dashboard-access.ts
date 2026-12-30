@@ -42,6 +42,7 @@ export type DashboardViewer = Pick<EditSession, "cwid" | "isSuperuser" | "isComm
       EditSession,
       | "isObserver"
       | "isContentEditor"
+      | "isDeveloper"
       | "isDataSharingViewer"
       | "isResearchSecurityViewer"
       | "isCoiOffice"
@@ -129,9 +130,10 @@ export function dashboardBirthright(
         viewerAdminsInstitution
       );
     case "etl-status":
-    // The Research Dean's office gets it by an ad hoc grant.
-    case "funding":
       return s.isSuperuser;
+    // The Development role includes the Research Dean's office (decision 2026-12-30).
+    case "funding":
+      return s.isSuperuser || s.isDeveloper === true;
     case "activity":
       return s.isSuperuser || viewerAdminsScopedUnit;
     case "data-sharing":

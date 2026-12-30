@@ -327,7 +327,7 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // Superuser or research_security_viewer only (plus an explicit ad hoc grant).
   researchSecurity: (s, g) => dashboardVisible(s, "research-security", g),
 
-  // Superuser, or an ad hoc grant.
+  // Superuser, the Development role, or an ad hoc grant.
   funding: (s, g) => dashboardVisible(s, "funding", g),
 
   // Gap 4 (usage half): any org-unit UnitAdmin grant (never `institution` —
