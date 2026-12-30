@@ -31,7 +31,8 @@
  * Idempotent by construction, so it can run forever: a night the IC wipes the
  * value is a night this pushes it again, and once the IC preserves it every
  * row reads `equal`. The POST sends the GET result back with only `orcid`
- * changed — nothing else on the record is modelled or touched.
+ * changed, plus a blank alternate-name `firstInitial` filled from its
+ * `firstName` (the engine refuses the whole record otherwise).
  *
  * Fails LOUD on a dead API. Any GET/POST failure is counted and the loop
  * continues, but at the end the run throws (a failed EtlRun, non-zero exit,
@@ -76,9 +77,26 @@ export type PushOutcome = "equal" | "pushed" | "cleared" | "skip" | "no_identity
 export type PushCounts = Record<PushOutcome | "failed" | "checked", number>;
 
 /**
+ * Pure: fill a blank `firstInitial` on an alternate name from its `firstName`. The engine
+ * serves such a record but answers 500 when it is posted back, so the iD never arrived.
+ * A name with no `firstName` either is left alone and still fails loudly.
+ */
+function withFirstInitials(identity: ReciterIdentity): ReciterIdentity {
+  if (!Array.isArray(identity.alternateNames)) return identity;
+  return {
+    ...identity,
+    alternateNames: identity.alternateNames.map((name) => {
+      const first = typeof name?.firstName === "string" ? name.firstName.trim() : "";
+      const blank = !(typeof name?.firstInitial === "string" && name.firstInitial.trim());
+      return blank && first ? { ...name, firstInitial: first[0].toUpperCase() } : name;
+    }),
+  };
+}
+
+/**
  * Pure: what to do with one action given the Identity record ReCiter returned
  * (`null` = 404, no record). `save`, when present, is the exact object to POST
- * back — the fetched record with only `orcid` changed.
+ * back — the fetched record with `orcid` changed (and blank first initials filled).
  */
 export function decide(
   action: PushAction,
@@ -88,11 +106,11 @@ export function decide(
   if (action.kind === "target") {
     if (!identity) return { outcome: "no_identity" };
     if (held === action.orcid) return { outcome: "equal" };
-    return { outcome: "pushed", save: { ...identity, orcid: action.orcid } };
+    return { outcome: "pushed", save: { ...withFirstInitials(identity), orcid: action.orcid } };
   }
   // dismissal: only undo OUR iD; a different value there is someone else's write.
   if (!identity || held !== action.orcid) return { outcome: "skip" };
-  return { outcome: "cleared", save: { ...identity, orcid: null } };
+  return { outcome: "cleared", save: { ...withFirstInitials(identity), orcid: null } };
 }
 
 /**
