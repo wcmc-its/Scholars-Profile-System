@@ -49,7 +49,10 @@ const grant = (reading: object | null) => ({
 });
 const match = (cwid: string, over: object = {}) => ({
   cwid, mark: 3, place: 1, closeMark: null, closeWhy: null, closeNote: null,
-  scholar: { slug: cwid, preferredName: `Name ${cwid}`, primaryTitle: "Professor", primaryDepartment: "Psychiatry" },
+  opportunity: { title: "Trials", mechanism: null, reading: { eligibility } },
+  scholar: {
+    slug: cwid, preferredName: `Name ${cwid}`, primaryTitle: "Professor", primaryDepartment: "Psychiatry", appointments: [],
+  },
   ...over,
 });
 const get = (qs = "opp=g1") => GET(new Request(`https://a.example/x?${qs}`) as never);
@@ -155,6 +158,12 @@ describe("people", () => {
     expect(matches.mock.calls[0][0].where.scholar).toEqual({
       deletedAt: null, status: "active", roleCategory: "full_time_faculty",
     });
+  });
+
+  it("leaves out people past the call's career stage", async () => {
+    const early = { title: "Trials", mechanism: null, reading: { eligibility: { ...eligibility, senior: "no" } } };
+    matches.mockResolvedValue([match("prof", { opportunity: early })]);
+    expect((await (await get()).json()).people).toEqual([]);
   });
 
   it("takes research areas only from papers that show on the profile", async () => {
