@@ -390,3 +390,48 @@ describe("GrantRecsCard — feedback loop + beacons (#1609)", () => {
     expect(sent.find((b) => b.event === "grant_rec_sort")).toMatchObject({ mode: "deadline" });
   });
 });
+
+describe("GrantRecsCard — AI matches", () => {
+  const ai = (id: string, over: object = {}) => ({
+    opportunityId: id, title: `${id} award`, sponsor: "Funder", mechanism: null, status: "open", dueDate: null,
+    awardCeiling: null, about: `About ${id}`, who: "", broad: false, evidence: [], ...over,
+  });
+  const wire = (grants: unknown[], partial = false) =>
+    vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        String(url).includes("/grant-recs/matches")
+          ? okJson({ state: "read", partial, grants })
+          : okJson({ feedback: [{ opportunityId: "Hidden", status: "not_relevant", reason: null, updatedAt: "x" }] }),
+      ),
+    );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows all of them with their reasons, broad calls apart, and never asks the older matcher", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ai(`N${i}`));
+    const f = wire([
+      ai("First", { who: "Assistant professors", evidence: [{ kind: "Leads grant", title: "Melanoma study" }] }),
+      ai("Wide", { broad: true }),
+      ai("Hidden"),
+      ...many,
+    ]);
+    vi.stubGlobal("fetch", f);
+    render(<GrantRecsCard cwid="abc1001" feedbackEnabled />);
+    await screen.findByText("First award");
+    expect(screen.getByText("Who can apply: Assistant professors")).toBeTruthy();
+    expect(screen.getByLabelText("Your related work").textContent).toBe("You lead: Melanoma study");
+    expect(screen.getByText("N29 award")).toBeTruthy(); // No cap at 25.
+    expect(screen.queryByText("Hidden award")).toBeNull();
+    expect(screen.getByRole("region", { name: "Broad calls and programs" }).textContent).toContain("Wide award");
+    expect(screen.queryByRole("button", { name: "Prestige" })).toBeNull();
+    expect(screen.queryByText(/match$/)).toBeNull();
+    expect(screen.queryByText(/Not every open grant/)).toBeNull();
+    expect(f.mock.calls.some(([u]) => String(u).includes("/api/scholars/"))).toBe(false);
+  });
+
+  it("says when none is strong and when grants are still unread", async () => {
+    vi.stubGlobal("fetch", wire([], true));
+    render(<GrantRecsCard cwid="abc1001" />);
+    expect(await screen.findByText(/No strong matches among the grants checked so far/)).toBeTruthy();
+    expect(screen.getByText(/Not every open grant has been checked yet/)).toBeTruthy();
+  });
+});

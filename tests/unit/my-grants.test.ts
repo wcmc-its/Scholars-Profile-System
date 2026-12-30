@@ -1,0 +1,183 @@
+/** "Grants for me" from the AI matches: who may ask, and which grants are listed. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { identity, superuser, flag, scholar, grants, counts, profile } = vi.hoisted(() => ({
+  identity: vi.fn(),
+  superuser: vi.fn(),
+  flag: vi.fn(),
+  scholar: vi.fn(),
+  grants: vi.fn(),
+  counts: vi.fn(),
+  profile: vi.fn(),
+}));
+vi.mock("@/lib/edit/request", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    resolveEditIdentity: identity,
+    editError: (status: number, error: string) => NextResponse.json({ ok: false, error }, { status }),
+  };
+});
+vi.mock("@/lib/auth/superuser", () => ({ isSuperuser: superuser }));
+vi.mock("@/lib/edit/grant-recs", () => ({ isGrantRecsEnabled: flag }));
+vi.mock("@/lib/api/profile", () => ({ getScholarFullProfileBySlug: profile }));
+vi.mock("@/lib/db", () => ({
+  db: {
+    read: {
+      scholar: { findFirst: scholar },
+      opportunity: { findMany: grants },
+      opportunityMatch: { groupBy: counts },
+    },
+  },
+}));
+
+import { GET } from "@/app/api/edit/grant-recs/matches/route";
+import { closedToFaculty, tooSenior, withNihCodes, yearsAllowed } from "@/lib/grant-match/eligibility";
+
+const eligibility = {
+  school: "yes", trainee: "?", aimed: "no", staff: "?", early: "?", senior: "?",
+  phd: "?", md: "?", part: "?", member: "", window: "", quote: "",
+} as const;
+const grant = (id: string, over: object = {}, reading: object | null = {}) => ({
+  opportunityId: id, title: `Grant ${id}`, sponsor: "Funder", mechanism: null, status: "open",
+  dueDate: null, awardCeiling: null, matches: [{ mark: 3, closeMark: null }],
+  reading: reading && { about: "Melanoma", who: "", terms: [], anyField: false, eligibility, rosterHash: "h", ...reading },
+  ...over,
+});
+const appointment = (title: string, start: string, end: string | null = null) => ({
+  title, startDate: new Date(start), endDate: end ? new Date(end) : null,
+});
+const get = async (cwid = "abc1001") =>
+  GET(new Request(`https://a.example/x?cwid=${cwid}`) as never);
+const ids = async () => (await (await get()).json()).grants.map((g: { opportunityId: string }) => g.opportunityId);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  identity.mockResolvedValue({ session: {}, realCwid: "abc1001", impersonatedCwid: null });
+  superuser.mockResolvedValue(false);
+  flag.mockReturnValue(true);
+  scholar.mockResolvedValue({ slug: "a", primaryTitle: "Assistant Professor", appointments: [] });
+  grants.mockResolvedValue([]);
+  counts.mockResolvedValue([]);
+  profile.mockResolvedValue({ grants: [], clinicalTrials: [], publications: [] });
+});
+
+describe("access", () => {
+  it("lets in the person, or a real superuser, and nobody else", async () => {
+    grants.mockResolvedValue([grant("a")]);
+    expect((await get()).status).toBe(200);
+    identity.mockResolvedValue(null);
+    expect((await get()).status).toBe(401);
+    identity.mockResolvedValue({ session: {}, realCwid: "xyz1001", impersonatedCwid: null });
+    expect((await get()).status).toBe(404);
+    // An observer using "View as" is not the person.
+    identity.mockResolvedValue({ session: {}, realCwid: "xyz1001", impersonatedCwid: "abc1001" });
+    expect((await get()).status).toBe(404);
+    superuser.mockResolvedValue(true);
+    const ok = await get();
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    expect(superuser).toHaveBeenCalledWith("xyz1001");
+  });
+
+  it("reads nothing for the person while the flag is off", async () => {
+    flag.mockReturnValue(false);
+    expect((await get()).status).toBe(404);
+    expect(grants).not.toHaveBeenCalled();
+  });
+});
+
+describe("which grants", () => {
+  it("lists every strong fit, soonest deadline first, and no other mark", async () => {
+    grants.mockResolvedValue([
+      grant("rolling"),
+      grant("late", { dueDate: new Date("2027-09-01") }),
+      grant("soon", { dueDate: new Date("2027-02-01") }),
+      grant("worth", { matches: [{ mark: 2, closeMark: null }] }),
+      grant("downgraded", { matches: [{ mark: 3, closeMark: 2 }] }),
+      grant("rejected", { matches: [{ mark: 3, closeMark: 0 }] }),
+      grant("upgraded", { matches: [{ mark: null, closeMark: 3 }], dueDate: new Date("2027-03-01") }),
+      grant("other", { matches: [] }),
+    ]);
+    expect(await ids()).toEqual(["soon", "upgraded", "late", "rolling"]);
+  });
+
+  it("leaves out calls we can't lead, any-field calls, and calls that are past this person's stage", async () => {
+    grants.mockResolvedValue([
+      grant("ok"),
+      grant("closed", {}, { eligibility: { ...eligibility, school: "no" } }),
+      grant("any", {}, { anyField: true }),
+      grant("early", {}, { eligibility: { ...eligibility, window: "within 5 years of first faculty appointment" } }),
+    ]);
+    scholar.mockResolvedValue({
+      slug: "a", primaryTitle: "Associate Professor", appointments: [appointment("Assistant Professor of Medicine", "2010-07-01")],
+    });
+    expect(await ids()).toEqual(["ok"]);
+  });
+
+  it("puts calls that 60 or more people fit, and center programs, in the broad section", async () => {
+    grants.mockResolvedValue([grant("narrow"), grant("wide"), grant("center", { mechanism: "P30" })]);
+    counts.mockResolvedValue([
+      { opportunityId: "narrow", _count: { _all: 59 } },
+      { opportunityId: "wide", _count: { _all: 60 } },
+    ]);
+    const { grants: g } = await (await get()).json();
+    expect(Object.fromEntries(g.map((x: { opportunityId: string; broad: boolean }) => [x.opportunityId, x.broad]))).toEqual({
+      narrow: false, wide: true, center: true,
+    });
+  });
+
+  it("says when some grants haven't been read, and falls back when none has or the person isn't covered", async () => {
+    grants.mockResolvedValue([grant("a"), grant("b", {}, { rosterHash: null })]);
+    expect((await (await get()).json()).partial).toBe(true);
+    // Never read against the faculty on purpose, so nothing is missing.
+    grants.mockResolvedValue([grant("a"), grant("b", {}, { rosterHash: null, anyField: true })]);
+    expect((await (await get()).json()).partial).toBe(false);
+    grants.mockResolvedValue([grant("b", {}, { rosterHash: null })]);
+    expect(await (await get()).json()).toEqual({ state: "unread" });
+    grants.mockResolvedValue([grant("a")]);
+    scholar.mockResolvedValue(null);
+    expect(await (await get()).json()).toEqual({ state: "unread" });
+  });
+});
+
+describe("career-stage rule", () => {
+  const now = new Date("2026-12-30");
+  const out = (e: object, title: string, appts: ReturnType<typeof appointment>[] = []) =>
+    tooSenior({ ...eligibility, ...e }, title, appts, now);
+
+  it("reads the time limit, in figures or words, and ignores minimums", () => {
+    expect(yearsAllowed("within first 5 years of initial tenure-track Assistant Professor position")).toBe(5);
+    expect(yearsAllowed("Within seven years of completing residency")).toBe(7);
+    expect(yearsAllowed("within the first five (5) years of")).toBe(5);
+    expect(yearsAllowed("Must be an early-stage investigator as defined by NIH ESI policy")).toBe(10);
+    expect(yearsAllowed("Independent position for at least five years")).toBeNull();
+    expect(yearsAllowed("moving from training to an academic faculty position")).toBeNull();
+    expect(yearsAllowed("")).toBeNull();
+  });
+
+  it("counts from the first faculty job here, not from instructor or adjunct ones", () => {
+    const e = { window: "within 5 years of first appointment" };
+    expect(out(e, "Assistant Professor", [appointment("Assistant Professor of Medicine", "2021-11-01")])).toBe(true);
+    expect(
+      out(e, "Assistant Professor", [
+        appointment("Instructor in Medicine", "2018-01-01", "2023-05-31"),
+        appointment("Adjunct Assistant Professor", "2015-01-01", "2018-01-01"),
+        appointment("Assistant Professor of Medicine", "2023-06-01"),
+      ]),
+    ).toBe(false);
+    expect(out(e, "Assistant Professor")).toBe(false); // No date, so they stay in.
+  });
+
+  it("keeps full professors out of calls that bar them, but not associate professors", () => {
+    expect(out({ senior: "no" }, "Professor of Medicine")).toBe(true);
+    expect(out({ senior: "no" }, "Smith Family Scholar", [appointment("Professor of Medicine", "2020-01-01")])).toBe(true);
+    expect(out({ senior: "no" }, "Associate Professor of Medicine")).toBe(false);
+    expect(out({ senior: "?" }, "Professor of Medicine")).toBe(false);
+  });
+
+  it("closes calls that need a nomination from an NCCN member", () => {
+    const e = { ...eligibility, school: "?" as const, member: "NCCN Member Institution (nominating)" };
+    expect(closedToFaculty(withNihCodes(e, "Young Investigator Awards", null))).toBe("our school can't apply");
+  });
+});

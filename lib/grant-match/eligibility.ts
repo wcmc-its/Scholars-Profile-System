@@ -37,6 +37,8 @@ export function withNihCodes(e: Eligibility, title: string, mechanism: string | 
   }
   // Only for people already on NIH's own staff, unlike work "with the NIH Intramural Research Program".
   if (/\bIntramural\b(?! Research Program)/.test(title)) out.school = "no";
+  // Weill Cornell isn't on the lists of NCCN members (checked 2026-12-30).
+  if (/\bNCCN Member Institution/i.test(out.member)) out.school = "no";
   return out;
 }
 
@@ -55,4 +57,38 @@ export function closedToFaculty(e: Eligibility): string | null {
   if (e.school === "no") return "our school can't apply";
   if (e.aimed === "yes" && e.early !== "yes" && e.senior !== "yes") return "trainees only";
   return null;
+}
+
+const FACULTY = /\bProfessor\b/;
+const NOT_FACULTY = /\b(Adjunct|Visiting|Voluntary|Courtesy)\b|\(Interim\)/i;
+const JUNIOR = /\b(Assistant|Associate)\b/;
+const NUMBERS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split(" ");
+const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+
+export type AppointmentFacts = { title: string; startDate: Date | null; endDate: Date | null };
+
+/** Years a call allows since training or a first appointment, or null. "At least 5 years" is the
+ *  opposite kind of limit, and isn't one of these. */
+export function yearsAllowed(window: string): number | null {
+  if (/\bat least\b/i.test(window)) return null;
+  const m = window.match(/\bwithin\s+(?:the\s+|their\s+)?(?:first\s+)?(\d+|[a-z]+)(?:\s*\(\d+\))?\s+years?\b/i);
+  if (m) {
+    const n = /^\d/.test(m[1]) ? Number(m[1]) : NUMBERS.indexOf(m[1].toLowerCase()) + 1;
+    return n || null;
+  }
+  // NIH: ten years from the terminal degree or the end of training.
+  return /\bearly[- ]stage investigator/i.test(window) ? 10 : null;
+}
+
+/** True when a call's career-stage rule clearly shuts this person out, from their appointments
+ *  here. Work elsewhere isn't in our data, so a doubtful case stays in: the page shows the limit.
+ *  Training ends before a first faculty job, so that job's date also settles "since training". */
+export function tooSenior(e: Eligibility, title: string | null, appointments: AppointmentFacts[], now = new Date()): boolean {
+  const faculty = appointments.filter((a) => FACULTY.test(a.title) && !NOT_FACULTY.test(a.title));
+  const current = [title ?? "", ...faculty.filter((a) => !a.endDate || a.endDate >= now).map((a) => a.title)];
+  if (e.senior === "no" && current.some((t) => FACULTY.test(t) && !NOT_FACULTY.test(t) && !JUNIOR.test(t))) return true;
+  const allowed = yearsAllowed(e.window);
+  if (allowed === null) return false;
+  const starts = faculty.flatMap((a) => (a.startDate ? [a.startDate.getTime()] : []));
+  return starts.length > 0 && now.getTime() - Math.min(...starts) > allowed * MS_PER_YEAR;
 }

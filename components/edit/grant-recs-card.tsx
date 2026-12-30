@@ -31,6 +31,11 @@
  * an optional "why"), and a save just badges. Every write is optimistic and
  * rolls back with an inline error on failure.
  *
+ * AI matches. When grants have been read against the faculty, the list comes from
+ * `GET /api/edit/grant-recs/matches` instead: every strong fit, soonest deadline
+ * first, with very broad calls in their own section. No limit, fit tier, meters or
+ * sort chips. Until then (`state: "unread"`, or a 404) the older matcher shows.
+ *
  * Telemetry (#1609) rides the shared `/api/analytics` beacon (the
  * funding-result-row pattern): one `grant_rec_impression` per list load,
  * `grant_rec_details_open`, `grant_rec_outbound_click` and `grant_rec_sort`,
@@ -41,6 +46,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { PrestigeBadge } from "@/components/edit/prestige-badge";
 import type { Prestige } from "@/lib/funding/prestige";
+import type { MyGrant, MyGrants } from "@/lib/grant-match/my-grants";
 import {
   applyGrantRecFeedback,
   NOT_RELEVANT_REASON_LABELS,
@@ -76,8 +82,11 @@ type Opportunity = {
   sponsor: string;
   dueDate: string | null;
   status: string;
-  axes: Axes;
-  defaultScore: number;
+  /** The older matcher only. */
+  axes?: Axes;
+  defaultScore?: number;
+  /** AI matches only. */
+  ai?: Pick<MyGrant, "about" | "who" | "broad" | "evidence">;
   mechanism: string | null;
   awardCeiling: number | null;
   prestige?: Prestige | null;
@@ -111,6 +120,27 @@ const AXES: ReadonlyArray<{ key: keyof Axes; label: string }> = [
 ];
 
 const LIMIT = 25;
+
+const EVIDENCE_LABEL: Record<string, string> = {
+  "Leads grant": "You lead",
+  "Led grant": "You led",
+  "Leads trial": "Your trial",
+  "Led trial": "Your past trial",
+  Paper: "Your paper",
+};
+
+/** The AI matches, or null when there are none to show and the older matcher should. */
+async function fetchAiMatches(cwid: string): Promise<{ partial: boolean; items: Opportunity[] } | null> {
+  const r = await fetch(`/api/edit/grant-recs/matches?cwid=${encodeURIComponent(cwid)}`, { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(String(r.status));
+  const d = (await r.json()) as MyGrants;
+  if (d.state !== "read") return null;
+  return {
+    partial: d.partial,
+    items: d.grants.map(({ about, who, broad, evidence, ...g }) => ({ ...g, ai: { about, who, broad, evidence } })),
+  };
+}
 
 const FEEDBACK_ERROR = "We couldn’t save that just now. Please try again.";
 
@@ -156,6 +186,8 @@ export function GrantRecsCard({
   const [sort, setSort] = useState<Sort>("fit");
   const [items, setItems] = useState<Opportunity[] | null>(null);
   const [errored, setErrored] = useState(false);
+  // Which list is showing; `partial` = some grants haven't been read yet. Null until known.
+  const [ai, setAi] = useState<{ partial: boolean } | false | null>(null);
   // Live feedback (opportunityId → status/reason). `null` until the read lands;
   // the list waits for it so a dismissed item never flashes in.
   const [feedback, setFeedback] = useState<ReadonlyMap<string, Live> | null>(
@@ -172,7 +204,7 @@ export function GrantRecsCard({
   const feedbackReady = feedback !== null;
   // Strongest default blend in the returned set — the fit tiers are RELATIVE
   // to it (the raw score is internal and never renders, #1608).
-  const maxScore = items?.length ? Math.max(...items.map((i) => i.defaultScore)) : 0;
+  const maxScore = items?.length ? Math.max(...items.map((i) => i.defaultScore ?? 0)) : 0;
 
   useEffect(() => {
     if (!feedbackEnabled) return;
@@ -207,25 +239,31 @@ export function GrantRecsCard({
     const snapshot = new Map<string, GrantRecFeedbackStatus>();
     for (const [id, f] of feedbackRef.current) snapshot.set(id, f.status);
     const limit = overfetchLimit(LIMIT, snapshot);
+    const show = (list: Opportunity[], mode: string) => {
+      setItems(list);
+      setErrored(false);
+      grantRecBeacon("grant_rec_impression", {
+        cwid,
+        surface,
+        mode,
+        resultCount: list.length,
+        opportunityIds: list.map((o) => o.opportunityId),
+      });
+    };
     // No `cache: "no-store"` here (deliberate, #1608): the route serves
     // `Cache-Control: private, max-age=300`, so flipping sort chips back and
     // forth re-reads the browser cache instead of re-running the full match.
-    fetch(
-      `/api/scholars/${encodeURIComponent(cwid)}/opportunities?sort=${sort}&limit=${limit}`,
-    )
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data: { results?: Opportunity[] } | null) => {
+    fetchAiMatches(cwid)
+      .then(async (matches) => {
         if (!active) return;
-        const list = applyGrantRecFeedback(data?.results ?? [], snapshot, LIMIT);
-        setItems(list);
-        setErrored(false);
-        grantRecBeacon("grant_rec_impression", {
-          cwid,
-          surface,
-          mode: sort,
-          resultCount: list.length,
-          opportunityIds: list.map((o) => o.opportunityId),
-        });
+        setAi(matches ? { partial: matches.partial } : false);
+        if (matches) return show(applyGrantRecFeedback(matches.items, snapshot), "ai");
+        const r = await fetch(
+          `/api/scholars/${encodeURIComponent(cwid)}/opportunities?sort=${sort}&limit=${limit}`,
+        );
+        if (!r.ok) throw new Error(String(r.status));
+        const data = (await r.json()) as { results?: Opportunity[] } | null;
+        if (active) show(applyGrantRecFeedback(data?.results ?? [], snapshot, LIMIT), sort);
       })
       .catch(() => {
         if (active) {
@@ -287,6 +325,37 @@ export function GrantRecsCard({
     }
   }
 
+  const row = (o: Opportunity, position: number) => {
+    const id = o.opportunityId;
+    const live = feedback?.get(id) ?? null;
+    const track = (event: string) =>
+      grantRecBeacon(event, { cwid, surface, mode: ai ? "ai" : sort, opportunityId: id, position });
+    const fb: RowFeedback | null = feedbackEnabled
+      ? {
+          live,
+          error: rowError.get(id) ?? null,
+          set: (status, reason) => void setStatus(id, status, reason ?? null),
+        }
+      : null;
+    return (
+      <li key={id}>
+        {fb && live?.status === "not_relevant" ? (
+          <DismissedRow o={o} fb={fb} />
+        ) : (
+          <OpportunityRow
+            o={o}
+            tier={o.defaultScore === undefined ? null : fitTier(o.defaultScore, maxScore)}
+            fb={fb}
+            onDetailsOpen={() => track("grant_rec_details_open")}
+            onOutboundClick={() => track("grant_rec_outbound_click")}
+          />
+        )}
+      </li>
+    );
+  };
+  const close = items?.filter((o) => !o.ai?.broad) ?? [];
+  const broad = items?.filter((o) => o.ai?.broad) ?? [];
+
   return (
     <div>
       <div className="mb-5">
@@ -297,11 +366,11 @@ export function GrantRecsCard({
               <span className="text-muted-foreground text-sm font-normal tracking-normal">
                 {/* A full page = more may exist beyond the requested limit, so
                     "Top N" is honest where "N recommended" would overclaim. */}
-                {items.length === LIMIT ? `Top ${LIMIT}` : `${items.length} recommended`}
+                {!ai && items.length === LIMIT ? `Top ${LIMIT}` : `${items.length} recommended`}
               </span>
             ) : null}
           </h2>
-          {items && items.length > 0 ? (
+          {!ai && items && items.length > 0 ? (
             <div className="flex items-center gap-2">
               {SORT_TABS.map(({ key, label }) => {
                 const active = sort === key;
@@ -325,9 +394,15 @@ export function GrantRecsCard({
           ) : null}
         </div>
         <div className="text-muted-foreground mt-1 text-sm">
-          Open funding opportunities matched to your publication topics and career
-          stage — recommendations, not awarded grants.
+          {ai
+            ? "Open grants that AI matched to your papers, grants and trials, soonest deadline first. Check each call’s own rules before you apply."
+            : "Open funding opportunities matched to your publication topics and career stage — recommendations, not awarded grants."}
         </div>
+        {ai && ai.partial ? (
+          <div className="text-muted-foreground mt-1 text-sm">
+            Not every open grant has been checked yet, so more may appear here.
+          </div>
+        ) : null}
       </div>
 
       {items === null ? (
@@ -340,40 +415,23 @@ export function GrantRecsCard({
         </div>
       ) : items.length === 0 ? (
         <div className="text-muted-foreground py-8 text-sm">
-          No matching opportunities yet. As your publication record grows, relevant
-          open funding will appear here.
+          {ai
+            ? "No strong matches among the grants checked so far."
+            : "No matching opportunities yet. As your publication record grows, relevant open funding will appear here."}
         </div>
       ) : (
-        <ul>
-          {items.map((o, position) => {
-            const id = o.opportunityId;
-            const live = feedback?.get(id) ?? null;
-            const track = (event: string) =>
-              grantRecBeacon(event, { cwid, surface, mode: sort, opportunityId: id, position });
-            const fb: RowFeedback | null = feedbackEnabled
-              ? {
-                  live,
-                  error: rowError.get(id) ?? null,
-                  set: (status, reason) => void setStatus(id, status, reason ?? null),
-                }
-              : null;
-            return (
-              <li key={id}>
-                {fb && live?.status === "not_relevant" ? (
-                  <DismissedRow o={o} fb={fb} />
-                ) : (
-                  <OpportunityRow
-                    o={o}
-                    tier={fitTier(o.defaultScore, maxScore)}
-                    fb={fb}
-                    onDetailsOpen={() => track("grant_rec_details_open")}
-                    onOutboundClick={() => track("grant_rec_outbound_click")}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {close.length > 0 ? <ul>{close.map(row)}</ul> : null}
+          {broad.length > 0 ? (
+            <section className={close.length > 0 ? "mt-8" : undefined} aria-label="Broad calls and programs">
+              <h3 className="text-[15px] font-semibold">Broad calls and programs</h3>
+              <p className="text-muted-foreground mt-0.5 text-sm">
+                These fit many of our faculty, or are led by a center or training program.
+              </p>
+              <ul className="mt-2">{broad.map((o, i) => row(o, close.length + i))}</ul>
+            </section>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -455,7 +513,7 @@ function OpportunityRow({
   onOutboundClick,
 }: {
   o: Opportunity;
-  tier: FitTierLabel;
+  tier: FitTierLabel | null;
   fb: RowFeedback | null;
   onDetailsOpen: () => void;
   onOutboundClick: () => void;
@@ -505,12 +563,14 @@ function OpportunityRow({
           ) : null}
           <PrestigeBadge prestige={o.prestige} />
         </div>
-        <span
-          className="text-muted-foreground whitespace-nowrap text-xs"
-          title="Fit relative to your strongest recommendation in this list"
-        >
-          {tier}
-        </span>
+        {tier ? (
+          <span
+            className="text-muted-foreground whitespace-nowrap text-xs"
+            title="Fit relative to your strongest recommendation in this list"
+          >
+            {tier}
+          </span>
+        ) : null}
       </div>
       <div className="text-muted-foreground mt-0.5 text-sm">
         {`${lead.join(" · ")} · `}
@@ -523,6 +583,19 @@ function OpportunityRow({
         </span>
         {o.awardCeiling ? ` · up to ${formatUsd(o.awardCeiling)}` : null}
       </div>
+      {o.ai?.about ? <p className="mt-1 text-sm">{o.ai.about}</p> : null}
+      {o.ai?.who ? (
+        <p className="text-muted-foreground mt-1 text-sm">Who can apply: {o.ai.who}</p>
+      ) : null}
+      {o.ai?.evidence.length ? (
+        <ul aria-label="Your related work" className="mt-1 text-sm">
+          {o.ai.evidence.map((e) => (
+            <li key={`${e.kind} ${e.title}`}>
+              <span className="text-muted-foreground">{EVIDENCE_LABEL[e.kind] ?? e.kind}:</span> {e.title}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {chips.length > 0 ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {chips.map((t) => (
@@ -579,11 +652,13 @@ function OpportunityRow({
         <div className="mt-2 ml-4 border-l border-border pl-4 text-sm">
           {/* The per-axis meters live here, demoted from the row body — the
               matchedTopics chips are the primary explanation (#1610). */}
-          <div className="mb-2 flex flex-wrap gap-x-5 gap-y-1.5">
-            {AXES.map(({ key, label }) => (
-              <AxisMeter key={key} label={label} value={o.axes[key]} />
-            ))}
-          </div>
+          {o.axes ? (
+            <div className="mb-2 flex flex-wrap gap-x-5 gap-y-1.5">
+              {AXES.map(({ key, label }) => (
+                <AxisMeter key={key} label={label} value={o.axes![key]} />
+              ))}
+            </div>
+          ) : null}
           {loadingDetail ? (
             <div role="status" className="text-muted-foreground py-1">
               Loading details…

@@ -8,7 +8,7 @@ import { AREAS_SINCE, LEAD_ROLE, rankAreas } from "@/etl/grant-roster-read/roste
 import { loadPublicationSuppressions } from "@/lib/api/manual-layer";
 import { getScholarFullProfileBySlug, type ProfilePayload } from "@/lib/api/profile";
 import { db } from "@/lib/db";
-import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, tooSenior, withNihCodes } from "@/lib/grant-match/eligibility";
 import { NEVER_DISPLAY_TYPES } from "@/lib/publication-types";
 import { htmlToPlainText } from "@/lib/utils";
 
@@ -63,7 +63,8 @@ function byReadThenPlace(
   );
 }
 
-/** Matches to show, for people who are still active full-time faculty. */
+/** Matches to show, for people who are still active full-time faculty and whom the call's
+ *  career-stage rule doesn't shut out. */
 async function shownMatches(opportunityId: string, cwids?: string[]) {
   const rows = await db.read.opportunityMatch.findMany({
     where: {
@@ -78,12 +79,25 @@ async function shownMatches(opportunityId: string, cwids?: string[]) {
       closeMark: true,
       closeWhy: true,
       closeNote: true,
-      scholar: { select: { slug: true, preferredName: true, primaryTitle: true, primaryDepartment: true } },
+      opportunity: { select: { title: true, mechanism: true, reading: { select: { eligibility: true } } } },
+      scholar: {
+        select: {
+          slug: true,
+          preferredName: true,
+          primaryTitle: true,
+          primaryDepartment: true,
+          appointments: { select: { title: true, startDate: true, endDate: true } },
+        },
+      },
     },
   });
   return rows.flatMap((r) => {
     const shown = shownMark(r);
-    return shown ? [{ ...r, shown }] : [];
+    const { title, mechanism, reading } = r.opportunity;
+    if (!shown || !reading) return [];
+    const eligibility = withNihCodes(EligibilitySchema.parse(reading.eligibility), title, mechanism);
+    if (tooSenior(eligibility, r.scholar.primaryTitle, r.scholar.appointments)) return [];
+    return [{ ...r, shown }];
   });
 }
 
