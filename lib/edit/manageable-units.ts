@@ -27,6 +27,7 @@ import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { countActiveCenterMembersByCode } from "@/lib/api/center-member-count";
 import { EXTERNAL_LEADERS } from "@/lib/external-leaders";
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 // Type-and-const only, and `lib/center-roles.ts` is import-free — this module
 // reaches the client bundle, so nothing here may pull in `@/lib/db`.
 import {
@@ -483,6 +484,7 @@ export type AllUnitsDirectoryClient = Pick<
   | "core"
   | "suppression"
   | "scholar"
+  | "externalMember"
   | "centerMembership"
   | "orgUnitRoleAssignment"
 >;
@@ -671,6 +673,17 @@ export async function loadAllUnitsDirectory(
       select: { cwid: true, preferredName: true },
     });
     for (const row of rows) nameMap.set(row.cwid, row.preferredName);
+  }
+  // A Cornell leader is stored under a NetID and may have no scholar row.
+  // Queried through `db`: importing `lib/api/external-members.ts` here would
+  // pull prisma into the client bundle.
+  const unnamed = uniqueLeaders.filter((c) => !nameMap.has(c));
+  if (unnamed.length > 0 && isCornellDirectoryMembersEnabled()) {
+    const rows = await db.externalMember.findMany({
+      where: { cuid: { in: unnamed } },
+      select: { cuid: true, displayName: true },
+    });
+    for (const row of rows) nameMap.set(row.cuid, row.displayName);
   }
 
   // Resolve a leader's display name: external overlay (by unit code) → scholar

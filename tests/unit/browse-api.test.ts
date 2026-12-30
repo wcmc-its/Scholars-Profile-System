@@ -18,6 +18,7 @@ const {
   mockQueryRawUnsafe,
   mockOrgUnitRoleFindMany,
   mockOrgUnitRoleAssignmentFindMany,
+  mockExternalMemberFindMany,
 } = vi.hoisted(() => ({
   mockDepartmentFindMany: vi.fn(),
   mockScholarFindMany: vi.fn(),
@@ -28,6 +29,7 @@ const {
   mockQueryRawUnsafe: vi.fn(),
   mockOrgUnitRoleFindMany: vi.fn(),
   mockOrgUnitRoleAssignmentFindMany: vi.fn(),
+  mockExternalMemberFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -40,6 +42,8 @@ vi.mock("@/lib/db", () => ({
     topic: { findMany: mockTopicFindMany },
     orgUnitRole: { findMany: mockOrgUnitRoleFindMany },
     orgUnitRoleAssignment: { findMany: mockOrgUnitRoleAssignmentFindMany },
+    externalMember: { findMany: mockExternalMemberFindMany },
+    centerMembership: { findMany: vi.fn(async () => []) },
     $queryRawUnsafe: mockQueryRawUnsafe,
   },
 }));
@@ -48,6 +52,7 @@ import {
   getDepartmentsList,
   getAZBuckets,
   getBrowseData,
+  getCentersList,
   getCoresList,
 } from "@/lib/api/browse";
 
@@ -350,5 +355,28 @@ describe("getBrowseData", () => {
     expect(data.cores).toEqual([
       { id: "2", name: "Biomedical Imaging", facility: null, description: null },
     ]);
+  });
+});
+
+describe("getCentersList — Cornell director", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is named from ExternalMember with no profile slug", async () => {
+    vi.stubEnv("CORNELL_DIRECTORY_MEMBERS", "on");
+    mockCenterFindMany.mockReset().mockResolvedValue([
+      { code: "C1", name: "Policy Center", slug: "policy", description: null, sortOrder: 0 },
+    ]);
+    mockOrgUnitRoleAssignmentFindMany
+      .mockReset()
+      .mockResolvedValue([{ entityId: "C1", cwid: "ab123" }]);
+    mockScholarFindMany.mockReset().mockResolvedValue([]);
+    mockExternalMemberFindMany.mockResolvedValue([{ cuid: "ab123", displayName: "Ada Byron" }]);
+
+    const [center] = await getCentersList();
+    expect(center).toMatchObject({ directorName: "Ada Byron", directorSlug: null });
+    // An Ithaca scholar row has a slug but no public page: only WCM rows count.
+    expect(mockScholarFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { cwid: { in: ["ab123"] }, campus: "wcm" } }),
+    );
   });
 });

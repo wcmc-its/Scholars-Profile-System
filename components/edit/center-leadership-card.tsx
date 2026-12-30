@@ -56,6 +56,9 @@ export type CenterLeadershipCardProps = {
     sortOrder: number;
     holders: ReadonlyArray<Holder>;
   }>;
+  /** Render the WCM / Cornell switch beside the people search
+   *  (`CORNELL_DIRECTORY_MEMBERS`, resolved server-side), as the roster does. */
+  cornellDirectoryEnabled?: boolean;
   /** Heading id — the single-scroll editor renders several sections. */
   headingId?: string;
 };
@@ -63,12 +66,14 @@ export type CenterLeadershipCardProps = {
 export function CenterLeadershipCard({
   centerCode,
   roles,
+  cornellDirectoryEnabled = false,
   headingId = "center-leadership-heading",
 }: CenterLeadershipCardProps) {
   const [holders, setHolders] = React.useState<Record<string, Holder[]>>(() =>
     Object.fromEntries(roles.map((r) => [r.key, [...r.holders]])),
   );
   const [adding, setAdding] = React.useState<DirectoryValue | null>(null);
+  const [addSource, setAddSource] = React.useState<"wcm" | "cornell">("wcm");
   const [addRole, setAddRole] = React.useState<string>(() => defaultAddRole(roles));
   const [addInterim, setAddInterim] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -113,20 +118,24 @@ export function CenterLeadershipCard({
   async function addOrReplace() {
     if (!adding || !selectedRole || busy) return;
     const roleKey = selectedRole.key;
-    if ((holders[roleKey] ?? []).some((h) => h.cwid === adding.cwid)) {
+    // A Cornell pick with a WCM record (`wcmMatch`) is an ordinary WCM add; one
+    // without is sent by NetID and resolved server-side. Same as the roster.
+    const cornellNetid = addSource === "cornell" && !adding.wcmMatch ? adding.netid : undefined;
+    const pickedId = adding.wcmMatch ?? adding.netid ?? adding.cwid;
+    if ((holders[roleKey] ?? []).some((h) => h.cwid === pickedId)) {
       setError("That person already holds this role.");
       return;
     }
     setBusy(true);
     const result = await post(roleKey, "add", {
-      cwid: adding.cwid,
+      ...(cornellNetid ? { source: "cornell", netid: cornellNetid } : { cwid: pickedId }),
       ...(replacing ? { replace: true } : {}),
       ...(addInterim ? { interim: true } : {}),
     });
     if (result.ok) {
       // Render exactly what the route wrote back — never assume `interim`.
       const holder: Holder = result.holder ?? {
-        cwid: adding.cwid,
+        cwid: pickedId,
         name: adding.name,
         title: adding.title,
         interim: false,
@@ -166,11 +175,13 @@ export function CenterLeadershipCard({
     setBusy(true);
     const result = await post(roleKey, "set_interim", { cwid, interim });
     if (result.ok) {
-      const holder = result.holder;
+      // Only the flag changed: keep the row's name, which the route cannot
+      // resolve for a holder with no WCM scholar row (staff, Cornell).
+      const written = result.holder?.interim ?? interim;
       setHolders((prev) => ({
         ...prev,
         [roleKey]: (prev[roleKey] ?? []).map((h) =>
-          h.cwid === cwid ? (holder ?? { ...h, interim }) : h,
+          h.cwid === cwid ? { ...h, interim: written } : h,
         ),
       }));
     }
@@ -267,8 +278,43 @@ export function CenterLeadershipCard({
             data-testid="center-leadership-add"
           >
             <span className="text-[13px] font-medium">Add</span>
+            {cornellDirectoryEnabled && (
+              <div
+                className="border-apollo-border flex w-fit overflow-hidden rounded-md border bg-white"
+                role="group"
+                aria-label="Directory source"
+              >
+                {(
+                  [
+                    ["wcm", "WCM"],
+                    ["cornell", "Cornell"],
+                  ] as const
+                ).map(([value, label], i) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setAddSource(value);
+                      setAdding(null);
+                      if (error) setError(null);
+                    }}
+                    aria-pressed={addSource === value}
+                    className={`px-3 py-1 text-[13px] font-medium transition-colors ${i > 0 ? "border-apollo-border border-l" : ""} ${
+                      addSource === value
+                        ? "bg-apollo-maroon text-white"
+                        : "text-muted-foreground hover:bg-accent"
+                    }`}
+                    data-testid={`leadership-add-source-${value}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="min-w-[180px] flex-1">
               <DirectoryPeopleTypeahead
+                source={cornellDirectoryEnabled ? addSource : "wcm"}
                 idPrefix="leadership-add"
                 value={adding}
                 placeholder="Search people…"
@@ -370,7 +416,11 @@ function mapErrorToMessage(code: string): string {
     case "not_unit_owner":
       return "You no longer have access to this center. Refresh the page and try again.";
     case "invalid_cwid":
+    case "invalid_netid":
+    case "cuid_disjointness_violation":
       return "That person couldn't be saved. Please try a different selection.";
+    case "cornell_person_not_found":
+      return "That person isn't in the Cornell directory. Please try a different selection.";
     case "holder_not_found":
       return "That person no longer holds this role. Refresh the page and try again.";
     case "role_single_holder_conflict":

@@ -325,6 +325,7 @@ function makeDirectoryClient(opts: {
   /** #2542 contract A — chair/chief/director assignments, fetched as three
    *  sibling queries (one per `entityType`). */
   leaderAssignments?: LeaderAssignment[];
+  externalMembers?: Array<{ cuid: string; displayName: string }>;
 }) {
   const dept = vi.fn(async () => opts.departments ?? []);
   const div = vi.fn(async () => opts.divisions ?? []);
@@ -364,12 +365,27 @@ function makeDirectoryClient(opts: {
       centerMembership: { findMany: centerMembership },
       // #2542 — the director is an assignment row, fetched as a sibling query.
       orgUnitRoleAssignment: { findMany: orgUnitRoleAssignment },
+      externalMember: { findMany: vi.fn(async () => opts.externalMembers ?? []) },
     } as never,
     spies: { dept, div, ctr, core, suppression, scholar, centerMembership, orgUnitRoleAssignment },
   };
 }
 
 describe("loadAllUnitsDirectory", () => {
+  it("names a Cornell center director from ExternalMember", async () => {
+    vi.stubEnv("CORNELL_DIRECTORY_MEMBERS", "on");
+    const { client } = makeDirectoryClient({
+      centers: [{ code: "C1", name: "Policy Center", slug: "policy" } as CtrRow],
+      leaderAssignments: [
+        { entityType: "center", entityId: "C1", cwid: "ab123", interim: false },
+      ],
+      externalMembers: [{ cuid: "ab123", displayName: "Ada Byron" }],
+    });
+    const [entry] = await loadAllUnitsDirectory(client);
+    vi.unstubAllEnvs();
+    expect(entry).toMatchObject({ leaderCwid: "ab123", leaderName: "Ada Byron" });
+  });
+
   it("maps a curated department: official override heading, compact short label", async () => {
     const { client } = makeDirectoryClient({
       departments: [

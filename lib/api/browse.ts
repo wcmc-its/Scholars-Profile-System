@@ -33,6 +33,8 @@ import { isPubliclyDisplayed } from "@/lib/eligibility";
 import { visibleInstitutionName } from "@/lib/institutions";
 import { isCorePagesEnabled } from "@/lib/profile/cores-flags";
 import { EXTERNAL_LEADERS } from "@/lib/external-leaders";
+import { loadExternalMembersByCuid } from "@/lib/api/external-members";
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 import type {
   DepartmentCategory,
 } from "@/lib/department-categories";
@@ -351,10 +353,15 @@ export async function getCentersList(): Promise<BrowseCenter[]> {
     directorCwids.length === 0
       ? ([] as ChairRow[])
       : ((await prisma.scholar.findMany({
-          where: { cwid: { in: directorCwids } },
+          where: { cwid: { in: directorCwids }, campus: "wcm" },
           select: { cwid: true, preferredName: true, slug: true },
         })) as ChairRow[]);
   const directorMap = new Map(directors.map((d) => [d.cwid, d]));
+  // A Cornell director is stored under a NetID: named from `ExternalMember`,
+  // with no slug because there is no public profile to link.
+  const cornellDirectors = isCornellDirectoryMembersEnabled()
+    ? await loadExternalMembersByCuid(directorCwids.filter((c) => !directorMap.has(c)))
+    : null;
 
   return centers.map((c) => ({
     code: c.code,
@@ -362,7 +369,9 @@ export async function getCentersList(): Promise<BrowseCenter[]> {
     slug: c.slug,
     description: c.description,
     directorName: directorCwidOf(c)
-      ? (directorMap.get(directorCwidOf(c)!)?.preferredName ?? null)
+      ? (directorMap.get(directorCwidOf(c)!)?.preferredName ??
+        cornellDirectors?.get(directorCwidOf(c)!)?.displayName ??
+        null)
       : null,
     directorSlug: directorCwidOf(c)
       ? (directorMap.get(directorCwidOf(c)!)?.slug ?? null)

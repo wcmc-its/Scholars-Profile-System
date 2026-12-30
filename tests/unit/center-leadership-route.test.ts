@@ -39,6 +39,10 @@ const {
   mockTxAssignmentUpdate,
   mockTxAssignmentFindMany,
   mockReflectUnitChange,
+  mockScholarFindFirst,
+  mockTxExternalUpsert,
+  mockFetchCornell,
+  mockCornellFlag,
 } = vi.hoisted(() => ({
   mockGetEditSession: vi.fn(),
   mockTransaction: vi.fn(),
@@ -55,6 +59,10 @@ const {
   mockTxAssignmentUpdate: vi.fn(),
   mockTxAssignmentFindMany: vi.fn(),
   mockReflectUnitChange: vi.fn(),
+  mockScholarFindFirst: vi.fn(),
+  mockTxExternalUpsert: vi.fn(),
+  mockFetchCornell: vi.fn(),
+  mockCornellFlag: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/superuser", () => ({ getEditSession: mockGetEditSession }));
@@ -74,10 +82,14 @@ vi.mock("@/lib/db", () => ({
       center: { findUnique: mockCenterFindUnique },
       unitAdmin: { findMany: mockUnitAdminFindMany },
       orgUnitRoleAssignment: { findUnique: mockAssignmentFindUnique },
-      scholar: { findMany: mockScholarFindMany },
+      scholar: { findMany: mockScholarFindMany, findFirst: mockScholarFindFirst },
     },
     write: { $transaction: mockTransaction },
   },
+}));
+vi.mock("@/lib/sources/cornell-ldap", () => ({ fetchCornellPersonByNetid: mockFetchCornell }));
+vi.mock("@/lib/edit/cornell-directory-flag", () => ({
+  isCornellDirectoryMembersEnabled: mockCornellFlag,
 }));
 vi.mock("@/lib/edit/revalidation", () => ({ reflectUnitChange: mockReflectUnitChange }));
 
@@ -95,6 +107,7 @@ const fakeTx = {
     update: mockTxAssignmentUpdate,
     findMany: mockTxAssignmentFindMany,
   },
+  externalMember: { upsert: mockTxExternalUpsert },
   $executeRaw: mockExecuteRaw,
 };
 
@@ -105,6 +118,18 @@ function post(body: unknown): NextRequest {
     body: JSON.stringify(body),
   });
 }
+
+const CORNELL_PERSON = {
+  netid: "ab123",
+  name: "Ada Byron",
+  givenName: "Ada",
+  familyName: "Byron",
+  title: "Professor",
+  dept: "Public Policy",
+  email: "ab123@cornell.edu",
+  affiliation: "faculty",
+  cornellEduCWID: null,
+};
 
 const BASE = { centerCode: "meyer_cancer_center", roleKey: "director" };
 
@@ -133,6 +158,9 @@ beforeEach(() => {
   );
   mockTxAssignmentUpdate.mockResolvedValue({ cwid: "dir001", interim: true });
   mockTxAssignmentDelete.mockResolvedValue({ cwid: "dir001" });
+  mockCornellFlag.mockReturnValue(true);
+  mockScholarFindFirst.mockResolvedValue(null);
+  mockFetchCornell.mockResolvedValue(CORNELL_PERSON);
 });
 
 describe("/api/edit/center-leadership — add", () => {
@@ -447,5 +475,111 @@ describe("/api/edit/center-leadership — validation + authz", () => {
     const res = await POST(post({ ...BASE, roleKey: "", action: "add", cwid: "dir001" }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ ok: false, error: "invalid_role" });
+  });
+});
+
+describe("/api/edit/center-leadership — Cornell add", () => {
+  const ADD = { ...BASE, action: "add", source: "cornell", netid: "ab123" };
+
+  it("no WCM record → stores the NetID and an ExternalMember row, returns the Cornell name", async () => {
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      changed: true,
+      cwid: "ab123",
+      holder: { cwid: "ab123", name: "Ada Byron", title: "Professor", interim: false },
+    });
+    expect(mockTxExternalUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { cuid: "ab123" },
+        create: expect.objectContaining({ cuid: "ab123", displayName: "Ada Byron" }),
+      }),
+    );
+    expect(mockTxAssignmentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ cwid: "ab123" }) }),
+    );
+    expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks for ACTIVE scholars only, so an Ithaca `external` row does not block the add", async () => {
+    await POST(post(ADD));
+    expect(mockScholarFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ cwid: "ab123", status: "active" }),
+      }),
+    );
+  });
+
+  it("active WCM record → stores the CWID, no ExternalMember row", async () => {
+    mockFetchCornell.mockResolvedValue({ ...CORNELL_PERSON, cornellEduCWID: "wcm001" });
+    mockScholarFindFirst.mockImplementation(async (a: { where: { cwid: string } }) =>
+      a.where.cwid === "wcm001" ? { cwid: "wcm001" } : null,
+    );
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(200);
+    expect(mockTxExternalUpsert).not.toHaveBeenCalled();
+    expect(mockTxAssignmentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ cwid: "wcm001" }) }),
+    );
+  });
+
+  it("runs the already-holds-it check on the resolved CWID, not the NetID", async () => {
+    mockFetchCornell.mockResolvedValue({ ...CORNELL_PERSON, cornellEduCWID: "wcm001" });
+    mockScholarFindFirst.mockImplementation(async (a: { where: { cwid: string } }) =>
+      a.where.cwid === "wcm001" ? { cwid: "wcm001" } : null,
+    );
+    mockAssignmentFindUnique.mockImplementation(
+      async (a: { where: { entityType_entityId_cwid_roleKey: { cwid: string } } }) =>
+        a.where.entityType_entityId_cwid_roleKey.cwid === "wcm001"
+          ? { cwid: "wcm001", interim: false }
+          : null,
+    );
+    const res = await POST(post(ADD));
+    expect(await res.json()).toMatchObject({ changed: false, cwid: "wcm001" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("singleHolder role held by someone else → 409, nothing granted", async () => {
+    mockTxAssignmentFindMany.mockResolvedValue([{ cwid: "dir001", interim: false }]);
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ incumbentCwid: "dir001" });
+    expect(mockTxAssignmentCreate).not.toHaveBeenCalled();
+  });
+
+  it("unknown NetID → 404 cornell_person_not_found", async () => {
+    mockFetchCornell.mockResolvedValue(null);
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: "cornell_person_not_found" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("NetID that is an active CWID → 409, nothing written", async () => {
+    mockScholarFindFirst.mockResolvedValue({ cwid: "ab123" });
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(409);
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("flag off → 404 and no directory lookup", async () => {
+    mockCornellFlag.mockReturnValue(false);
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(404);
+    expect(mockFetchCornell).not.toHaveBeenCalled();
+  });
+
+  it("non-admin → 403 before any directory lookup", async () => {
+    mockGetEditSession.mockResolvedValue(NONADMIN);
+    mockUnitAdminFindMany.mockResolvedValue([]);
+    const res = await POST(post(ADD));
+    expect(res.status).toBe(403);
+    expect(mockFetchCornell).not.toHaveBeenCalled();
+  });
+
+  it("invalid NetID → 400 invalid_netid", async () => {
+    const res = await POST(post({ ...ADD, netid: "bad id!" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_netid" });
   });
 });

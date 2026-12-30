@@ -14,7 +14,13 @@
  * `OrgUnitRole.singleHolder` for the first time (previously declared, never
  * checked — that model's own docblock says so).
  *
- * Body: `{ centerCode, roleKey, action, cwid, interim?, replace? }`.
+ * Body: `{ centerCode, roleKey, action, cwid, interim?, replace? }`. An `add`
+ * may instead name a Cornell (Ithaca) person: `{ source: "cornell", netid }` in
+ * place of `cwid`, behind the roster's `CORNELL_DIRECTORY_MEMBERS` flag and
+ * resolved the same way (`resolveCornellRosterAdd`): an active WCM record is
+ * stored under its CWID, anyone else under the NetID with an `ExternalMember`
+ * row. Every check below runs on the RESOLVED id. `remove` / `set_interim`
+ * always take the stored id as `cwid`.
  *
  * Actions:
  *   - `add`         — insert a `(roleKey, cwid)` holder. `interim` is
@@ -66,6 +72,8 @@ import { isRoleAllowedAtUnit } from "@/lib/api/org-unit-role-scope";
 import { resolveScholarNames } from "@/lib/api/unit-edit-context";
 import { db } from "@/lib/db";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
+import { resolveCornellRosterAdd, type CornellAddResolution } from "@/lib/edit/cornell-roster";
 import {
   canEditUnit,
   getEffectiveUnitRole,
@@ -76,6 +84,7 @@ import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/r
 import { reflectUnitChange } from "@/lib/edit/revalidation";
 import { CWID_PATTERN } from "@/lib/edit/validators";
 import { CENTER_ENTITY_TYPE, orgUnitRoleSeedRows } from "@/lib/org-unit-roles";
+import { fetchCornellPersonByNetid } from "@/lib/sources/cornell-ldap";
 
 const PATH = "/api/edit/center-leadership";
 
@@ -111,7 +120,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
-  const { centerCode, roleKey, action, cwid } = body;
+  const { centerCode, roleKey, action } = body;
   if (typeof centerCode !== "string" || centerCode.length === 0) {
     return editError(400, "invalid_unit_code", "centerCode");
   }
@@ -121,8 +130,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (typeof action !== "string" || !isCenterLeadershipAction(action)) {
     return editError(400, "invalid_action", "action");
   }
-  if (typeof cwid !== "string" || !CWID_PATTERN.test(cwid)) {
-    return editError(400, "invalid_cwid", "cwid");
+  const isCornellAdd = action === "add" && body.source === "cornell";
+  if (isCornellAdd && !isCornellDirectoryMembersEnabled()) {
+    return new NextResponse(null, { status: 404 });
+  }
+  const submittedId = isCornellAdd ? body.netid : body.cwid;
+  if (typeof submittedId !== "string" || !CWID_PATTERN.test(submittedId)) {
+    return isCornellAdd
+      ? editError(400, "invalid_netid", "netid")
+      : editError(400, "invalid_cwid", "cwid");
   }
 
   // `set_interim` REQUIRES `interim`. `add` accepts it as an OPTIONAL flag
@@ -159,13 +175,39 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!authz.ok) {
     logEditDenial({
       actorCwid: session.cwid,
-      targetCwid: cwid,
+      targetCwid: submittedId,
       path: PATH,
       reason: authz.reason,
       targetEntityType: "center",
       targetEntityId: centerCode,
     });
     return editError(403, authz.reason);
+  }
+
+  // --- a Cornell pick resolves to the id it is stored under ---
+  let cwid = submittedId;
+  let external: Extract<CornellAddResolution, { kind: "external" }> | null = null;
+  if (isCornellAdd) {
+    const resolution = await resolveCornellRosterAdd(submittedId, {
+      fetchByNetid: fetchCornellPersonByNetid,
+      findActiveScholarByCwid: (activeCwid) =>
+        db.read.scholar.findFirst({
+          where: { cwid: activeCwid, deletedAt: null, status: "active" },
+          select: { cwid: true },
+        }),
+    });
+    if (resolution.kind === "not_found") {
+      return editError(404, "cornell_person_not_found", "netid");
+    }
+    if (resolution.kind === "disjoint_violation") {
+      return editError(409, "cuid_disjointness_violation", "netid");
+    }
+    if (resolution.kind === "external") {
+      external = resolution;
+      cwid = resolution.cuid;
+    } else {
+      cwid = resolution.cwid;
+    }
   }
 
   // --- this exact (roleKey, cwid) holder, read before the transaction so a
@@ -262,6 +304,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         resultInterim = row.interim;
       } else {
         // add
+        if (external) {
+          await tx.externalMember.upsert({
+            where: { cuid: external.cuid },
+            create: { cuid: external.cuid, ...external.snapshot },
+            update: { ...external.snapshot },
+          });
+        }
         if (role.singleHolder) {
           const holders = await tx.orgUnitRoleAssignment.findMany({
             where: { entityType: CENTER_ENTITY_TYPE, entityId: centerCode, roleKey },
@@ -362,8 +411,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const resolved = nameMap.get(cwid);
   const holder = {
     cwid,
-    name: resolved?.name ?? null,
-    title: resolved?.title ?? null,
+    name: resolved?.name ?? external?.snapshot.displayName ?? null,
+    title: resolved?.title ?? external?.snapshot.title ?? null,
     interim: resultInterim ?? false,
   };
   return editOk({ centerCode, roleKey, cwid, action, changed: true, replacedCwid, holder });

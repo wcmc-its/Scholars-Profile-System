@@ -9,7 +9,8 @@
  */
 import { cache } from "react";
 import { prisma } from "@/lib/db";
-import { Prisma } from "@/lib/generated/prisma/client";
+import { Prisma, type ExternalMember } from "@/lib/generated/prisma/client";
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 import {
   countActiveCenterMembersByCode,
   isCenterMembershipActive,
@@ -247,6 +248,8 @@ export type CenterLeader = {
    *  staff): named from ED, rendered without a profile link. */
   slug: string | null;
   identityImageEndpoint: string;
+  /** Set for a Cornell (Ithaca) leader; absent for WCM. */
+  institution?: string;
   /** The vocabulary entry's display label — `OrgUnitRole.label` — e.g.
    *  "Director", "Co-Director", "Associate Director". The noun `center-page.tsx`
    *  renders via `formatLeadershipTitle`; never hardcoded. */
@@ -476,8 +479,22 @@ async function getCenterUncached(slug: string): Promise<CenterDetail | null> {
         deletedAt: true,
         status: true,
         hasHeadshot: true,
+        campus: true,
       },
     });
+    // A Cornell leader is stored under a NetID and named from `ExternalMember`.
+    // Read it BEFORE the hidden-leader check: an Ithaca person can also have a
+    // Scholar row (`campus: "ithaca"`, `status: "external"`), which that check
+    // would drop. A WCM row always wins, so a hidden WCM leader stays hidden.
+    const wcmCwids = new Set(scholars.filter((s) => s.campus !== "ithaca").map((s) => s.cwid));
+    const cornell = isCornellDirectoryMembersEnabled()
+      ? await loadExternalMembersByCuid(
+          sources.map((s) => s.cwid).filter((c) => !wcmCwids.has(c)),
+        )
+      : new Map<string, ExternalMember>();
+    for (const [cuid, m] of cornell) {
+      if (m.source !== CORNELL_EXTERNAL_SOURCE) cornell.delete(cuid);
+    }
     // #2260 — a hidden identity class (#536), soft-deleted or inactive leader
     // never gets a leader card. Keep it
     // out of BOTH `byCwid` and the ED fallback below, or the directory lookup
@@ -492,9 +509,27 @@ async function getCenterUncached(slug: string): Promise<CenterDetail | null> {
     // Executive Director) is named from ED and rendered unlinked. Fail-soft: an
     // ED miss or outage drops just that card, as before this fallback existed.
     const directory = await directoryPeopleSafe(
-      sources.map((s) => s.cwid).filter((c) => !byCwid.has(c) && !hiddenCwids.has(c)),
+      sources
+        .map((s) => s.cwid)
+        .filter((c) => !byCwid.has(c) && !hiddenCwids.has(c) && !cornell.has(c)),
     );
     leadership = sources.flatMap((s): CenterLeader[] => {
+      const c = cornell.get(s.cwid);
+      if (c) {
+        return [
+          {
+            cwid: c.cuid,
+            preferredName: c.displayName,
+            primaryTitle: c.title,
+            slug: null,
+            // "" forces the initials avatar: WCM has no photo for a NetID.
+            identityImageEndpoint: "",
+            institution: "Cornell University",
+            roleLabel: s.roleLabel,
+            isInterim: s.interim,
+          },
+        ];
+      }
       if (hiddenCwids.has(s.cwid)) return [];
       const d = byCwid.get(s.cwid);
       if (d) {
