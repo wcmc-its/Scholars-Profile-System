@@ -402,7 +402,8 @@ function Reach({
   open: Open;
 }) {
   const r = reachOf(grants, today);
-  const read = r.people.length - r.waiting.length;
+  const compared = r.people.length - r.ready.length;
+  const unreadSoon = r.attention.filter((g) => g.state === "unread");
   const soonest = r.attention.filter((g) => g.due !== null && daysBetween(today, g.due) <= 14);
   const share = r.people.length ? (r.matched.length / r.people.length) * 100 : 0;
   const states = (Object.keys(GRANT_STATES) as GrantState[]).filter((s) => s !== "prize" || prizes);
@@ -421,13 +422,20 @@ function Reach({
             Another <Count open={open} list={{ title: "Open to any field", grants: r.anyField }} />{" "}
             are open to any field, so we don&rsquo;t match them to people.
           </p>
+          {r.unread.length > 0 ? (
+            <p className={small}>
+              Not counted: <Count open={open} list={{ title: "Not processed", grants: r.unread }} />{" "}
+              not processed yet, so we can&rsquo;t say who can apply.
+            </p>
+          ) : null}
         </Lead>
         <Lead title="Matched to faculty">
           <Count big open={open} list={{ title: "Matched to faculty", grants: r.matched }} />
           <p className={small}>
-            {share > 0 && share < 10 ? share.toFixed(1) : Math.round(share)}% of{" "}
-            {fmt(r.people.length)}.
-            {read < r.people.length / 2
+            {r.people.length > 0
+              ? `${share > 0 && share < 10 ? share.toFixed(1) : Math.round(share)}% of ${fmt(r.people.length)}.`
+              : ""}
+            {compared < (r.people.length + r.unread.length) / 2
               ? " Most grants have not been compared with our faculty yet."
               : ""}
           </p>
@@ -445,6 +453,16 @@ function Reach({
             />{" "}
             of them are due within 14 days.
           </p>
+          {unreadSoon.length > 0 ? (
+            <p className={small}>
+              <Count
+                open={open}
+                list={{ title: "Due within 30 days, not processed", grants: unreadSoon }}
+              />{" "}
+              {unreadSoon.length === 1 ? "is" : "are"} not processed yet, so some may be closed to
+              us.
+            </p>
+          ) : null}
         </Lead>
         <Lead title="Closed before we matched them">
           <span className={`${MUTED} block py-1.5 text-xl font-semibold`}>Not counted yet</span>
@@ -501,12 +519,19 @@ function Reach({
             );
           })}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 overflow-x-auto">
           <h2 className="mb-1.5 text-[17px] font-semibold">Coverage by deadline</h2>
           <table className={TABLE}>
             <thead>
               <tr>
-                {["Deadline", "Can apply", "Matched", "No fit found", "Not matched"].map((h, i) => (
+                {[
+                  "Deadline",
+                  "Can apply",
+                  "Matched",
+                  "No fit found",
+                  "Ready to match",
+                  "Not processed",
+                ].map((h, i) => (
                   <th key={h} className={`${TH} ${i ? "text-right" : ""}`}>
                     {h}
                   </th>
@@ -524,7 +549,8 @@ function Reach({
                         ["can apply", r.people],
                         ["matched", r.matched],
                         ["no fit found", r.people.filter((g) => g.state === "none")],
-                        ["not matched", r.waiting],
+                        ["ready to match", r.ready],
+                        ["not processed", r.unread],
                       ] as const
                     ).map(([what, rows]) => (
                       <td key={what} className={`${TD} ${NUM}`}>

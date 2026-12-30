@@ -164,16 +164,20 @@ export const byDeadline = (a: InsightGrant, b: InsightGrant): number =>
 /** The first tab's groups, from live grants that already passed the filters. */
 export function reachOf(live: InsightGrant[], today: string) {
   const rows = [...live].sort(byDeadline);
-  const people = rows.filter((g) => !["closed", "any", "prize"].includes(g.state));
-  const waiting = people.filter((g) => g.state === "ready" || g.state === "unread");
-  const soon = waiting.filter((g) => dueWithin(30)(g, today));
+  const people = rows.filter((g) => !["closed", "any", "prize", "unread"].includes(g.state));
+  const soon = rows.filter(
+    (g) => (g.state === "ready" || g.state === "unread") && dueWithin(30)(g, today),
+  );
   return {
-    canApply: rows.filter((g) => g.state !== "closed" && g.state !== "any"),
+    canApply: rows.filter((g) => !["closed", "any", "unread"].includes(g.state)),
     anyField: rows.filter((g) => g.state === "any"),
     /** Can apply, and matched by topic: no prizes. */
     people,
+    /** Not read yet, so nobody knows whether our faculty can apply. Never in `people`. */
+    unread: rows.filter((g) => g.state === "unread"),
     matched: people.filter((g) => g.state === "matched"),
-    waiting,
+    ready: people.filter((g) => g.state === "ready"),
+    // Unread ones stay: a near deadline matters more than being sure we can apply.
     // Nobody can apply to a forecast yet, so those are counted apart.
     attention: soon.filter((g) => !g.forecast),
     forecasts: soon.filter((g) => g.forecast),
