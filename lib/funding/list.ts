@@ -130,8 +130,8 @@ export async function loadFundingList(
       url: /^https?:\/\//i.test(r.sourceUrl) ? r.sourceUrl : null,
       status: r.status,
       due: r.status === "continuous" ? null : day(r.dueDate),
-      // A posted federal notice gives the application date.
-      dueKind: r.dueDateKind ?? (federal && r.status !== "forecasted" ? "application" : null),
+      // Grants.gov gives the day a listing closes, often long after the next application date.
+      dueKind: r.dueDateKind ?? (federal && r.status !== "forecasted" ? "closing" : null),
       federal,
       // Unlabelled rows are nearly all prizes (see `app/api/opportunities/route.ts`).
       prize: r.isHonorific !== false,

@@ -2,10 +2,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ session: vi.fn(), can: vi.fn(), grants: vi.fn(), use: vi.fn() }));
+const h = vi.hoisted(() => ({ session: vi.fn(), can: vi.fn(), grants: vi.fn(), use: vi.fn(), granted: vi.fn() }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: () => h.session() }));
 vi.mock("@/lib/edit/dashboard-access", () => ({
   canViewDashboard: (...a: unknown[]) => h.can(...a),
+}));
+vi.mock("@/lib/auth/functional-role-authz", () => ({
+  registryAdmitsDashboard: (...a: unknown[]) => h.granted(...a),
 }));
 vi.mock("@/lib/db", () => ({ db: { read: {} } }));
 vi.mock("@/lib/edit/honor-queue", () => ({
@@ -87,6 +90,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.grants.mockResolvedValue([]);
   h.use.mockResolvedValue(null);
+  h.granted.mockResolvedValue(false);
 });
 
 describe("the gate", () => {
@@ -114,6 +118,24 @@ describe("the gate", () => {
     render(await page({ tab: "pipeline" }));
     expect(h.grants).toHaveBeenLastCalledWith(expect.any(Date), true);
     expect(screen.getByText("New each week")).toBeTruthy();
+  });
+});
+
+describe("use by name", () => {
+  it("is read for a superuser or a dash:funding grant, not for the Development role alone", async () => {
+    h.can.mockResolvedValue(true);
+    const dev = { cwid: "abc1234", isSuperuser: false, isDeveloper: true };
+    h.session.mockResolvedValue(dev);
+    await page();
+    expect(h.use).not.toHaveBeenCalled();
+    h.granted.mockResolvedValue(true);
+    await page();
+    expect(h.granted).toHaveBeenLastCalledWith("abc1234", "funding");
+    expect(h.use).toHaveBeenCalledTimes(1);
+    h.granted.mockResolvedValue(false);
+    h.session.mockResolvedValue({ ...dev, isSuperuser: true });
+    await page();
+    expect(h.use).toHaveBeenCalledTimes(2);
   });
 });
 

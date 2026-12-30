@@ -65,6 +65,27 @@ describe("orcid-push decide (pure)", () => {
     }
   });
 
+  it("fills a blank alternate-name firstInitial from firstName; every other name is untouched", () => {
+    const good = { firstName: "Ann", firstInitial: "A", lastName: "Example" };
+    const noFirst = { firstName: "", firstInitial: "", lastName: "Example" };
+    const alternateNames = [
+      good,
+      { firstName: "Ann", firstInitial: "", lastName: "Example", middleName: null },
+      { firstName: "bea", firstInitial: null, lastName: "Example" },
+      noFirst,
+    ];
+    const want = [
+      good,
+      { firstName: "Ann", firstInitial: "A", lastName: "Example", middleName: null },
+      { firstName: "bea", firstInitial: "B", lastName: "Example" },
+      noFirst,
+    ];
+    const rec = identity(ID, { alternateNames });
+    expect(decide(target(OTHER), rec).save).toEqual({ ...rec, orcid: OTHER, alternateNames: want });
+    expect(decide(dismissal(), rec).save).toEqual({ ...rec, orcid: null, alternateNames: want });
+    expect(alternateNames[1].firstInitial).toBe("");
+  });
+
   it("target: no Identity record (404) → no_identity, never a create", () => {
     expect(decide(target(), null)).toEqual({ outcome: "no_identity" });
   });
