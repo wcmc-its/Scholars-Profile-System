@@ -24,6 +24,7 @@ const DUE_LABEL: Record<string, string> = {
   "letter of intent": "Letter of intent due",
   application: "Application due",
   nomination: "Nomination due",
+  closing: "Listing closes",
 };
 
 const daysUntil = (due: string, today: string) =>
