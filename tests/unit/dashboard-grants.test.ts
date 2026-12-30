@@ -22,7 +22,7 @@ vi.mock("@/lib/db", () => ({
 
 import { registryDashboards, registryHasAnyReporting } from "@/lib/auth/functional-role-authz";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
-import { dashboardsFromScopes, normalizeScopes } from "@/lib/edit/functional-roles";
+import { DASHBOARDS, dashboardsFromScopes, normalizeScopes } from "@/lib/edit/functional-roles";
 import { validScopes } from "@/lib/edit/functional-roles.server";
 import { toggleScope } from "@/components/edit/functional-roles-panel";
 
@@ -121,6 +121,15 @@ describe("canViewDashboard", () => {
       await canViewDashboard({ ...plain, isCommsSteward: true, isContentEditor: true }, "coi"),
     ).toBe(true);
     expect(await canViewDashboard({ ...plain, isCommsSteward: true }, "coi")).toBe(false);
+  });
+
+  it("the Development role opens Funding Opportunities and no other dashboard", async () => {
+    const dev = { ...plain, isDeveloper: true };
+    expect(await canViewDashboard(dev, "funding")).toBe(true);
+    expect(await canViewDashboard(plain, "funding")).toBe(false);
+    for (const d of DASHBOARDS.filter((x) => x !== "funding")) {
+      expect(await canViewDashboard(dev, d)).toBe(false);
+    }
   });
 
   it("Usage birthright is unchanged: any org-unit admin", async () => {

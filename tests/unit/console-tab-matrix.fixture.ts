@@ -266,10 +266,11 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     name: "pure developer",
     session: sess({ isDeveloper: true }),
     grants: grants(),
-    expect: ["matcha", "grantMatcha", "fundableWork", "reports"],
+    expect: ["matcha", "grantMatcha", "fundableWork", "reports", "funding"],
     pins:
       "Gap 1b — reachable from the /edit landing page, not only once already there; " +
-      "2026-12-01 — the Development role runs reports 24-27, so it gets the Reports tab",
+      "2026-12-01 — the Development role runs reports 24-27, so it gets the Reports tab; " +
+      "2026-12-30 — and Funding Opportunities, for the Research Dean's office",
   },
   {
     name: "pure data_sharing_viewer",

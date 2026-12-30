@@ -1,14 +1,16 @@
 /**
  * `/edit/funding-insights` — "Funding Opportunities": are open grants reaching the right faculty
- * while there is still time to apply? Superusers, and anyone given it on the Administrators page
- * (the Research Dean's office). "Pipeline health" is for superusers, and its grants are not sent
- * to anyone else. The list of grants itself is Browse grants, `/edit/funding`.
+ * while there is still time to apply? Superusers, the Development role, and anyone given it on the
+ * Administrators page. "Pipeline health" is for superusers, and its grants are not sent to anyone
+ * else. Use by name is not sent to someone here only through the Development role. The list of
+ * grants itself is Browse grants, `/edit/funding`.
  */
 import { notFound, redirect } from "next/navigation";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { FundingInsights } from "@/components/edit/funding-insights";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
+import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
@@ -31,11 +33,12 @@ export default async function FundingInsightsPage({
   if (!session) redirect("/api/auth/saml/login?return=/edit/funding-insights");
   if (!(await canViewDashboard(session, "funding"))) notFound();
 
+  const seesUse = session.isSuperuser || (await registryAdmitsDashboard(session.cwid, "funding"));
   const now = new Date();
   const [params, grants, use, pendingSlugRequests, pendingHonors] = await Promise.all([
     searchParams,
     loadInsightGrants(now, session.isSuperuser),
-    loadFundingUse(now),
+    seesUse ? loadFundingUse(now) : null,
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : null,
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : null,
   ]);
