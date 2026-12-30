@@ -394,38 +394,101 @@ describe("GrantRecsCard — feedback loop + beacons (#1609)", () => {
 describe("GrantRecsCard — AI matches", () => {
   const ai = (id: string, over: object = {}) => ({
     opportunityId: id, title: `${id} award`, sponsor: "Funder", mechanism: null, status: "open", dueDate: null,
-    awardCeiling: null, about: `About ${id}`, who: "", broad: false, evidence: [], ...over,
+    dueDateKind: null, sourceUrl: `https://f.example/${id}`, awardCeiling: null, about: `About ${id}`, who: "",
+    checkWho: false, why: null, stretch: false, broad: false, evidence: [], ...over,
   });
   const wire = (grants: unknown[], partial = false) =>
     vi.fn().mockImplementation((url: string) =>
       Promise.resolve(
         String(url).includes("/grant-recs/matches")
           ? okJson({ state: "read", partial, grants })
-          : okJson({ feedback: [{ opportunityId: "Hidden", status: "not_relevant", reason: null, updatedAt: "x" }] }),
+          : String(url).includes("/api/opportunities/")
+            ? okJson({ synopsis: "The long summary." })
+            : okJson({ ok: true, feedback: [{ opportunityId: "Hidden", status: "not_relevant", reason: null, updatedAt: "x" }] }),
       ),
     );
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 9 PM on Dec 30 in New York, already Dec 31 in UTC.
+    vi.setSystemTime(new Date("2026-12-31T02:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
-  it("shows all of them with their reasons, broad calls apart, and never asks the older matcher", async () => {
+  it("shows one list with the reason, the limits and the related work, and never asks the older matcher", async () => {
     const many = Array.from({ length: 30 }, (_, i) => ai(`N${i}`));
     const f = wire([
-      ai("First", { who: "Assistant professors", evidence: [{ kind: "Leads grant", title: "Melanoma study" }] }),
-      ai("Wide", { broad: true }),
-      ai("Hidden"),
+      ai("First", {
+        why: "Melanoma trials", who: "Under 35", checkWho: true,
+        evidence: [{ kind: "Leads grant", title: "Melanoma study" }, { kind: "Paper", title: "Melanoma paper" }],
+      }),
+      ai("Reach", { why: "Skin imaging", stretch: true, who: "MD or PhD" }),
       ...many,
     ]);
     vi.stubGlobal("fetch", f);
     render(<GrantRecsCard cwid="abc1001" feedbackEnabled />);
-    await screen.findByText("First award");
-    expect(screen.getByText("Who can apply: Assistant professors")).toBeTruthy();
-    expect(screen.getByLabelText("Your related work").textContent).toBe("You lead: Melanoma study");
+    const title = await screen.findByRole("link", { name: "First award" });
+    expect(title.getAttribute("href")).toBe("https://f.example/First");
+    expect(screen.getByText("Melanoma trials").textContent).toBe("Why: Melanoma trials");
+    expect(screen.getByText("Skin imaging").textContent).toBe("Why, as a stretch: Skin imaging");
+    expect(screen.getByText("Check eligibility: Under 35")).toBeTruthy();
+    expect(screen.getByText("Who can apply: MD or PhD")).toBeTruthy();
     expect(screen.getByText("N29 award")).toBeTruthy(); // No cap at 25.
-    expect(screen.queryByText("Hidden award")).toBeNull();
-    expect(screen.getByRole("region", { name: "Broad calls and programs" }).textContent).toContain("Wide award");
-    expect(screen.queryByRole("button", { name: "Prestige" })).toBeNull();
-    expect(screen.queryByText(/match$/)).toBeNull();
-    expect(screen.queryByText(/Not every open grant/)).toBeNull();
+    expect(screen.queryByText("Melanoma study")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Based on 1 paper, 1 grant" }));
+    expect(screen.getByLabelText("Related work").textContent).toBe("You lead: Melanoma studyYour paper: Melanoma paper");
+    expect(await screen.findByText("The long summary.")).toBeTruthy();
     expect(f.mock.calls.some(([u]) => String(u).includes("/api/scholars/"))).toBe(false);
+  });
+
+  it("counts days from the date in New York and says what is due", async () => {
+    vi.stubGlobal("fetch", wire([
+      ai("Soon", { dueDate: "2027-01-05", dueDateKind: "letter of intent" }),
+      ai("Far", { dueDate: "2027-12-01" }),
+      ai("Planned", { status: "forecasted" }),
+      ai("Rolling"),
+    ]));
+    render(<GrantRecsCard cwid="abc1001" />);
+    expect((await screen.findByText("Jan 5")).className).toContain("text-apollo-amber");
+    expect(screen.getByText("6 days")).toBeTruthy();
+    expect(screen.getByText("Letter of intent")).toBeTruthy();
+    expect(screen.getByText("Dec 1, 2027").className).not.toContain("text-apollo-amber");
+    expect(screen.getByText("Date not set yet")).toBeTruthy();
+    expect(screen.getByText("Any time")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Saved/ })).toBeNull(); // This viewer can't save.
+  });
+
+  it("each count opens its list, and a dismissed grant can come back after a reload", async () => {
+    vi.stubGlobal("fetch", wire([ai("First"), ai("Hidden")]));
+    render(<GrantRecsCard cwid="abc1001" feedbackEnabled />);
+    await screen.findByText("First award");
+    expect(screen.queryByText("Hidden award")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save: First award" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Saved 1" }));
+    expect(screen.getByText("First award")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismissed 1" }));
+    expect(screen.queryByText("First award")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo not relevant: Hidden award" }));
+    expect(await screen.findByText("Nothing dismissed.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Recommended 2" }));
+    expect(screen.getByRole("link", { name: "Hidden award" })).toBeTruthy();
+    // Dismissed just now: it stays in place with Undo, and the count drops.
+    fireEvent.click(screen.getByRole("button", { name: "Not relevant: First award" }));
+    expect(screen.getByRole("button", { name: "Undo not relevant: First award" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recommended 1" })).toBeTruthy();
+  });
+
+  it("folds broad calls away, with their number and the next date", async () => {
+    vi.stubGlobal("fetch", wire([ai("First"), ai("Wide", { broad: true, dueDate: "2027-03-07" }), ai("Wider", { broad: true })]));
+    render(<GrantRecsCard cwid="abc1001" surface="superuser" name="Ana Example" />);
+    expect(await screen.findByRole("heading", { name: "Grants for Ana Example" })).toBeTruthy();
+    const fold = screen.getByRole("button", { name: /Broad calls and programs/ });
+    expect(fold.textContent).toContain("2, next due Mar 7");
+    expect(screen.queryByText("Wide award")).toBeNull();
+    fireEvent.click(fold);
+    expect(screen.getByText("Wide award")).toBeTruthy();
   });
 
   it("says when none is strong and when grants are still unread", async () => {

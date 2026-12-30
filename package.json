@@ -99,6 +99,7 @@
     "etl:grant-roster-read": "tsx etl/grant-roster-read/index.ts",
     "etl:grant-person-read": "tsx etl/grant-person-read/index.ts",
     "etl:grant-topic-search": "tsx etl/grant-topic-search/index.ts",
+    "etl:grant-why": "tsx etl/grant-why/index.ts",
     "etl:center-pub-relevance": "tsx etl/center-pub-relevance/index.ts",
     "etl:nci2a-grant-disease": "tsx etl/nci2a-grant-disease/index.ts",
     "etl:translational-portfolio": "tsx etl/translational-portfolio/index.ts",

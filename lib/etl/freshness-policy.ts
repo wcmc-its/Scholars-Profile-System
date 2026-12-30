@@ -642,6 +642,7 @@ export const UNSCHEDULED: Readonly<Record<string, string>> = {
   GrantRosterRead: "hand-run until the first full read is checked (etl:grant-roster-read)",
   GrantPersonRead: "hand-run until the first full read is checked (etl:grant-person-read)",
   GrantTopicSearch: "hand-run until the first full read is checked (etl:grant-topic-search)",
+  GrantWhy: "hand-run until the first full read is checked (etl:grant-why)",
 };
 
 /**

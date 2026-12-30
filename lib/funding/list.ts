@@ -64,7 +64,7 @@ const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? 
 
 // A "<" that starts no tag ("<45 years and >2 years") is escaped first, so it is not stripped as
 // one. Decoded twice: some titles arrive escaped two times ("&amp;ndash;").
-const clean = (s: string): string =>
+export const clean = (s: string): string =>
   decodeEntities(decodeEntities(stripHtmlTags(s.replace(/<(?![/!a-z])/gi, "&lt;"))))
     .replace(/&ndash;/g, "–")
     .replace(/&mdash;/g, "—")
