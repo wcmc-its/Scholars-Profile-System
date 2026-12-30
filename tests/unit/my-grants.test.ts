@@ -110,10 +110,12 @@ describe("which grants", () => {
         who: "Within 5 years of residency", eligibility: { ...eligibility, window: "within 5 years of residency" },
       }),
       grant("b", {}, { who: "MD or PhD" }),
+      grant("fed", { source: "grants_gov", dueDate: new Date("2027-05-01"), sourceUrl: "javascript:x", awardCeiling: 1n }),
     ]);
     const { grants: g } = await (await get()).json();
     const by = Object.fromEntries(g.map((x: { opportunityId: string }) => [x.opportunityId, x]));
     expect(by.a).toMatchObject({ title: "O’Brien Award", why: "Kidney trials", stretch: true, checkWho: true });
+    expect(by.fed).toMatchObject({ dueDateKind: "closing", sourceUrl: null, awardCeiling: null });
     expect(by.b).toMatchObject({ why: null, stretch: false, checkWho: false });
   });
 

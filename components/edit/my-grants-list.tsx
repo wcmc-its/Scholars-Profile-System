@@ -44,6 +44,7 @@ const DUE_KIND: Record<string, string> = {
   "letter of intent": "Letter of intent",
   application: "Application",
   nomination: "Nomination",
+  closing: "Listing closes",
 };
 
 function DueDate({ grant }: { grant: MyGrant }) {
@@ -121,19 +122,25 @@ function GrantRow({
     grant.awardCeiling ? `up to ${formatUsd(grant.awardCeiling)}` : null,
   ].filter(Boolean);
 
+  const titleClass = "text-[15px] leading-snug font-medium";
+
   return (
     <div className="border-border grid gap-x-4 gap-y-1 border-t py-3.5 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
       <DueDate grant={grant} />
       <div className="min-w-0">
-        <a
-          href={grant.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={onOutboundClick}
-          className="text-[15px] leading-snug font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-        >
-          {grant.title}
-        </a>
+        {grant.sourceUrl ? (
+          <a
+            href={grant.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onOutboundClick}
+            className={`${titleClass} text-[var(--color-accent-slate)] underline-offset-4 hover:underline`}
+          >
+            {grant.title}
+          </a>
+        ) : (
+          <span className={titleClass}>{grant.title}</span>
+        )}
         <div className="text-muted-foreground mt-0.5 text-xs">{facts.join(" · ")}</div>
         <p className="mt-1.5 text-sm">{grant.about}</p>
         {grant.why ? (

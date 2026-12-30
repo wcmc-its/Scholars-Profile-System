@@ -8,7 +8,7 @@
 import { EligibilitySchema } from "@/etl/grant-readings/reading";
 import { getScholarFullProfileBySlug } from "@/lib/api/profile";
 import { db } from "@/lib/db";
-import { clean } from "@/lib/funding/list";
+import { clean, dueKindOf, webUrl } from "@/lib/funding/list";
 import { type Evidence, evidenceFor } from "@/lib/grant-match/best-people";
 import { closedToFaculty, openToAnyField, tooSenior, withNihCodes } from "@/lib/grant-match/eligibility";
 import { liveGrantWhere } from "@/lib/grant-match/live-grants";
@@ -33,9 +33,10 @@ export type MyGrant = {
   status: string;
   /** YYYY-MM-DD, or null when it has none. */
   dueDate: string | null;
-  /** What is due then: "letter of intent", "application" or "nomination". Null when not known. */
+  /** What is due then: "letter of intent", "application" or "nomination", or "closing" for the day a
+   *  federal listing closes. Null when not known. */
   dueDateKind: string | null;
-  sourceUrl: string;
+  sourceUrl: string | null;
   awardCeiling: number | null;
   /** What it pays for, in a sentence. */
   about: string;
@@ -73,6 +74,7 @@ export async function loadMyGrants(cwid: string, now = new Date()): Promise<MyGr
         opportunityId: true,
         title: true,
         sponsor: true,
+        source: true,
         mechanism: true,
         status: true,
         dueDate: true,
@@ -125,11 +127,16 @@ export async function loadMyGrants(cwid: string, now = new Date()): Promise<MyGr
   const grants = mine.map(({ g, reading, eligibility, match }): MyGrant => {
     const text = [g.title, reading.about, ...(reading.terms as string[])].join(" ");
     return {
-      ...g,
+      opportunityId: g.opportunityId,
       title: clean(g.title),
       sponsor: clean(g.sponsor),
-      dueDate: g.dueDate?.toISOString().slice(0, 10) ?? null,
-      awardCeiling: g.awardCeiling === null ? null : Number(g.awardCeiling),
+      mechanism: g.mechanism,
+      status: g.status,
+      dueDate: g.status === "continuous" ? null : (g.dueDate?.toISOString().slice(0, 10) ?? null),
+      dueDateKind: dueKindOf(g),
+      sourceUrl: webUrl(g.sourceUrl),
+      // Below $1,000 it is a placeholder, not an award size.
+      awardCeiling: g.awardCeiling !== null && g.awardCeiling >= 1000n ? Number(g.awardCeiling) : null,
       about: reading.about,
       who: reading.who,
       checkWho: Boolean(reading.who) && (Boolean(eligibility.window || eligibility.member) || eligibility.senior === "no"),
