@@ -43,6 +43,18 @@ describe("LeaderCard (display)", () => {
     expect(link.getAttribute("href")).toContain("test-leader");
   });
 
+  it("shows the institution only when one is set", () => {
+    const { rerender } = render(<LeaderCard leader={base} role="Director" />);
+    expect(screen.queryByText("Cornell University")).toBeNull();
+    rerender(
+      <LeaderCard
+        leader={{ ...base, slug: null, institution: "Cornell University" }}
+        role="Director"
+      />,
+    );
+    expect(screen.getByText("Cornell University")).toBeTruthy();
+  });
+
   it("renders the name as plain text (no link) for an external leader (slug null)", () => {
     render(<LeaderCard leader={{ ...base, slug: null }} role="Chair" />);
     expect(screen.queryByRole("link")).toBeNull();

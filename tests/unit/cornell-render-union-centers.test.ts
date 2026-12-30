@@ -15,12 +15,16 @@ const {
   membershipFindMany,
   externalMemberFindMany,
   isCornellDirectoryMembersEnabledMock,
+  assignmentFindMany,
+  fetchDirectoryPeople,
 } = vi.hoisted(() => ({
   centerFindUnique: vi.fn(),
   scholarFindMany: vi.fn(),
   membershipFindMany: vi.fn(),
   externalMemberFindMany: vi.fn(),
   isCornellDirectoryMembersEnabledMock: vi.fn(() => false),
+  assignmentFindMany: vi.fn(async (): Promise<unknown[]> => []),
+  fetchDirectoryPeople: vi.fn(async (_cwids: string[]): Promise<unknown[]> => []),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -30,7 +34,7 @@ vi.mock("@/lib/db", () => ({
     // query; it used to be a nested `leaders` relation on `center`.
     orgUnitRoleAssignment: {
       findFirst: vi.fn(async () => null),
-      findMany: vi.fn(async () => []),
+      findMany: assignmentFindMany,
       create: vi.fn(async () => ({})),
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
@@ -49,6 +53,8 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/edit/cornell-directory-flag", () => ({
   isCornellDirectoryMembersEnabled: isCornellDirectoryMembersEnabledMock,
 }));
+
+vi.mock("@/lib/sources/ldap", () => ({ fetchDirectoryPeopleByCwid: fetchDirectoryPeople }));
 
 import { getCenter, getCenterMembers, getCenterMembersByType } from "@/lib/api/centers";
 
@@ -100,6 +106,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   isCornellDirectoryMembersEnabledMock.mockReturnValue(false);
   externalMemberFindMany.mockResolvedValue([EXTERNAL_MEMBER]);
+  assignmentFindMany.mockResolvedValue([]);
+  fetchDirectoryPeople.mockResolvedValue([]);
 
   // ONE membership fixture used by every query site: the roster query reads
   // ALL rows (no `where.source`); the headline-count query filters by
@@ -493,5 +501,82 @@ describe("center render union — getCenterMembersByType — pagination across a
     );
     expect(result.total).toBe(0);
     expect(result.hits).toEqual([]);
+  });
+});
+
+describe("center leadership — Cornell leaders", () => {
+  const leaderRow = (cwid: string) => ({
+    cwid,
+    roleKey: "associate_director",
+    interim: false,
+    role: { label: "Associate Director" },
+  });
+  const scholarRow = (over: Record<string, unknown>) => ({
+    ...WCM_SCHOLAR,
+    deletedAt: null,
+    status: "active",
+    hasHeadshot: false,
+    campus: "wcm",
+    ...over,
+  });
+  // `getCenter` is cached by slug, so each case needs its own.
+  async function leadershipOf(slug: string) {
+    centerFindUnique.mockResolvedValue({
+      code: `CODE_${slug}`,
+      name: "Test Center",
+      slug,
+      description: null,
+      url: null,
+    });
+    return (await getCenter(slug))!.leadership;
+  }
+
+  beforeEach(() => {
+    isCornellDirectoryMembersEnabledMock.mockReturnValue(true);
+    assignmentFindMany.mockResolvedValue([leaderRow("ab123")]);
+    scholarFindMany.mockResolvedValue([]);
+  });
+
+  const ADA = {
+    cwid: "ab123",
+    preferredName: "Ada Byron",
+    primaryTitle: "Research Associate",
+    slug: null,
+    identityImageEndpoint: "",
+    institution: "Cornell University",
+    roleLabel: "Associate Director",
+    isInterim: false,
+  };
+
+  it("names a leader with no Scholar row, unlinked, without asking the WCM directory", async () => {
+    expect(await leadershipOf("cornell-no-row")).toEqual([ADA]);
+    expect(fetchDirectoryPeople).not.toHaveBeenCalled();
+  });
+
+  it("still shows a leader who has an Ithaca `external` Scholar row", async () => {
+    scholarFindMany.mockResolvedValue([
+      scholarRow({ cwid: "ab123", campus: "ithaca", status: "external" }),
+    ]);
+    expect(await leadershipOf("cornell-ithaca-row")).toEqual([ADA]);
+  });
+
+  it("keeps a hidden WCM leader hidden, even with an ExternalMember row", async () => {
+    scholarFindMany.mockResolvedValue([scholarRow({ cwid: "ab123", status: "inactive" })]);
+    // The real query filters by cuid; make the fake do it too.
+    externalMemberFindMany.mockImplementation(async (a: { where: { cuid: { in: string[] } } }) =>
+      a.where.cuid.in.includes("ab123") ? [EXTERNAL_MEMBER] : [],
+    );
+    expect(await leadershipOf("cornell-hidden-wcm")).toEqual([]);
+  });
+
+  it("ignores an ExternalMember row from another source", async () => {
+    externalMemberFindMany.mockResolvedValue([{ ...EXTERNAL_MEMBER, source: "ctsc-feed" }]);
+    expect(await leadershipOf("cornell-other-source")).toEqual([]);
+  });
+
+  it("flag off → no ExternalMember read and no card", async () => {
+    isCornellDirectoryMembersEnabledMock.mockReturnValue(false);
+    expect(await leadershipOf("cornell-flag-off")).toEqual([]);
+    expect(externalMemberFindMany).not.toHaveBeenCalled();
   });
 });

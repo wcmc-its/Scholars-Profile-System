@@ -454,6 +454,7 @@ function unitSections(
         <CenterLeadershipCard
           centerCode={ctx.unit.code}
           roles={leadership}
+          cornellDirectoryEnabled={isCornellDirectoryMembersEnabled()}
           headingId="leadership-heading"
         />
       ),

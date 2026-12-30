@@ -20,18 +20,36 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
+const wcmMatch = vi.hoisted(() => ({ value: null as string | null }));
+
 vi.mock("@/components/edit/directory-people-typeahead", () => ({
   DirectoryPeopleTypeahead: ({
     onChange,
     idPrefix,
+    source,
   }: {
-    onChange: (v: { cwid: string; name: string; title: string | null } | null) => void;
+    onChange: (
+      v: {
+        cwid: string;
+        name: string;
+        title: string | null;
+        netid?: string;
+        wcmMatch?: string | null;
+      } | null,
+    ) => void;
     idPrefix?: string;
+    source?: "wcm" | "cornell";
   }) => (
     <button
       type="button"
       data-testid={`pick-${idPrefix}`}
-      onClick={() => onChange({ cwid: "new001", name: "New Person", title: "Professor" })}
+      onClick={() =>
+        onChange(
+          source === "cornell"
+            ? { cwid: "", name: "Ada Byron", title: "Professor", netid: "ab123", wcmMatch: wcmMatch.value }
+            : { cwid: "new001", name: "New Person", title: "Professor" },
+        )
+      }
     >
       pick
     </button>
@@ -59,6 +77,7 @@ function pickRole(key: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  wcmMatch.value = null;
 });
 
 const ROLES = [
@@ -283,5 +302,65 @@ describe("CenterLeadershipCard (#2542 Phase C, Edit Center mockup layout)", () =
     fireEvent.click(screen.getByTestId("leadership-add"));
     expect(global.fetch).not.toHaveBeenCalled();
     expect(screen.getByText(/already holds this role/i)).toBeTruthy();
+  });
+});
+
+describe("CenterLeadershipCard — Cornell directory", () => {
+  function addCornell() {
+    fireEvent.click(screen.getByTestId("leadership-add-source-cornell"));
+    fireEvent.click(screen.getByTestId("pick-leadership-add"));
+    fireEvent.click(screen.getByTestId("leadership-add"));
+  }
+
+  it("shows no WCM / Cornell switch unless enabled", () => {
+    render(<CenterLeadershipCard centerCode="meyer" roles={ROLES} />);
+    expect(screen.queryByTestId("leadership-add-source-cornell")).toBeNull();
+  });
+
+  it("sends the NetID for a Cornell pick and lists the returned holder", async () => {
+    const fetchMock = okFetch({
+      holder: { cwid: "ab123", name: "Ada Byron", title: "Professor", interim: false },
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(<CenterLeadershipCard centerCode="meyer" roles={ROLES} cornellDirectoryEnabled />);
+    addCornell();
+    await waitFor(() =>
+      expect(screen.getByTestId("role-holder-associate_director-ab123")).toBeTruthy(),
+    );
+    const body = bodyOf(fetchMock.mock.calls[0]);
+    expect(body).toMatchObject({ action: "add", source: "cornell", netid: "ab123" });
+    expect(body).not.toHaveProperty("cwid");
+  });
+
+  it("sends the CWID when the Cornell pick has a WCM record", async () => {
+    wcmMatch.value = "wcm001";
+    const fetchMock = okFetch();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(<CenterLeadershipCard centerCode="meyer" roles={ROLES} cornellDirectoryEnabled />);
+    addCornell();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = bodyOf(fetchMock.mock.calls[0]);
+    expect(body).toMatchObject({ cwid: "wcm001" });
+    expect(body).not.toHaveProperty("source");
+  });
+
+  it("keeps the row's name when an interim change returns a nameless holder", async () => {
+    global.fetch = okFetch({
+      holder: { cwid: "ab123", name: null, title: null, interim: true },
+    }) as unknown as typeof fetch;
+    const roles = [
+      {
+        ...ROLES[2],
+        holders: [{ cwid: "ab123", name: "Ada Byron", title: "Professor", interim: false }],
+      },
+    ];
+    render(<CenterLeadershipCard centerCode="meyer" roles={roles} />);
+    fireEvent.click(screen.getByTestId("role-interim-associate_director-ab123"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("role-holder-label-associate_director-ab123").textContent,
+      ).toContain("interim"),
+    );
+    expect(screen.getByText("Ada Byron")).toBeTruthy();
   });
 });

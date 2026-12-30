@@ -36,6 +36,8 @@ export type Leader = {
   slug: string | null;
   primaryTitle: string | null;
   identityImageEndpoint: string;
+  /** Shown under the title for a leader from another institution. */
+  institution?: string;
 };
 
 export function LeaderCard({
@@ -118,6 +120,11 @@ export function LeaderCard({
         {leader.primaryTitle && (
           <span className="text-[13px] leading-[1.4] text-muted-foreground">
             {leader.primaryTitle}
+          </span>
+        )}
+        {leader.institution && (
+          <span className="text-[13px] leading-[1.4] text-muted-foreground">
+            {leader.institution}
           </span>
         )}
       </span>

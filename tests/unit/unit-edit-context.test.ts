@@ -942,6 +942,43 @@ describe("loadUnitEditContext — center", () => {
   });
 });
 
+describe("loadUnitEditContext — Cornell center leader", () => {
+  it("is named from ExternalMember, not looked up in the WCM directory", async () => {
+    isCornellDirectoryMembersEnabledMock.mockReturnValue(true);
+    externalMemberFindMany.mockResolvedValueOnce([
+      { cuid: "ab123", displayName: "Ada Byron", title: "Professor" },
+    ]);
+    fetchDirectoryPeopleByCwidMock.mockClear();
+    const ctx = await loadUnitEditContext(
+      "center",
+      "policy",
+      SUPERUSER,
+      asClient(
+        fakeClient({
+          center: {
+            code: "policy",
+            name: "Policy Center",
+            description: null,
+            url: null,
+            slug: "policy",
+            centerType: "center",
+          },
+          leadershipRoles: [
+            { key: "associate_director", label: "Associate Director", singleHolder: false, sortOrder: 30 },
+          ],
+          leadershipAssignments: [{ cwid: "ab123", interim: false, roleKey: "associate_director" }],
+          scholars: [],
+        }),
+      ),
+    );
+    isCornellDirectoryMembersEnabledMock.mockReturnValue(false);
+    expect(ctx!.centerLeadership![0].holders).toEqual([
+      { cwid: "ab123", name: "Ada Byron", title: "Professor", interim: false },
+    ]);
+    expect(fetchDirectoryPeopleByCwidMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("loadUnitEditContext — center disease assignments (plan §5/§6)", () => {
   const center = {
     code: "meyer",

@@ -89,6 +89,7 @@ import {
 import type { EditSession } from "@/lib/auth/superuser";
 import { enabledExternalMemberSources } from "@/lib/edit/external-member-sources";
 import { loadExternalMembersByCuid } from "@/lib/api/external-members";
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 import type { ExternalMember, PrismaClient } from "@/lib/generated/prisma/client";
 import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
 import { resolveDirectoryPeople } from "@/lib/edit/directory-names";
@@ -1116,9 +1117,16 @@ export async function loadUnitEditContext(
     ...new Set([...programAssignments, ...centerLeadershipAssignments].map((a) => a.cwid)),
   ].filter((c) => !nameMap.get(c));
   const leaderDirectory = new Map<string, { name: string; title: string | null }>();
-  if (unnamedLeaders.length > 0) {
+  // A Cornell leader is stored under a NetID, which ED does not know.
+  if (unnamedLeaders.length > 0 && isCornellDirectoryMembersEnabled()) {
+    for (const m of (await loadExternalMembersByCuid(unnamedLeaders)).values()) {
+      leaderDirectory.set(m.cuid.toLowerCase(), { name: m.displayName, title: m.title });
+    }
+  }
+  const edLeaders = unnamedLeaders.filter((c) => !leaderDirectory.has(c.toLowerCase()));
+  if (edLeaders.length > 0) {
     try {
-      for (const p of await fetchDirectoryPeopleByCwid(unnamedLeaders)) {
+      for (const p of await fetchDirectoryPeopleByCwid(edLeaders)) {
         leaderDirectory.set(p.cwid.toLowerCase(), { name: p.name, title: p.title });
       }
     } catch (err) {

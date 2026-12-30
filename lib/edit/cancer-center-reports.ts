@@ -307,6 +307,7 @@ export type ReportsDirectoryClient = Pick<
   | "center"
   | "core"
   | "suppression"
+  | "externalMember"
   | "scholar"
   | "centerMembership"
   | "unitAdmin"
