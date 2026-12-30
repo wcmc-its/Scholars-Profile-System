@@ -172,15 +172,22 @@ export async function loadGrantPeople(opportunityId: string): Promise<GrantPeopl
   };
 }
 
-/** Words too common in grants to show that two titles share a subject. */
-const COMMON = new Set(
-  "with from that this into their research study studies trial trials clinical health program award grant treatment disease diseases disorders interventions intervention using among between patients adults effects outcomes role effectiveness implementation system systems services access care test testing risk factors related prevention".split(
-    " ",
-  ),
-);
 /** Seven letters, so that "depression" and "depressive" match. */
+const stem = (word: string) => word.slice(0, 7);
+/** Words too common in grants to show that two titles share a subject. Compared as stems, so a word
+ *  of seven letters or more covers its other forms; a shorter one needs its plural listed too.
+ *  Cancer words are here because every cancer grant has them: they put one old trial under them all. */
+const COMMON = new Set(
+  (
+    "with from that this into their research study studies trial trials clinical health program award grant grants treatment disease disorders interventions using among between patients adults effects outcomes role effectiveness implementation system systems services access care test tests testing risk risks factors related prevention " +
+    "cancer cancers tumor tumors tumour tumours oncology malignant neoplasm " +
+    "phase phases investigate approach across based year years early develop identify improve experience foundation novel data analysis level levels"
+  )
+    .split(" ")
+    .map(stem),
+);
 const words = (text: string) =>
-  new Set((text.toLowerCase().match(/[a-z]{4,}|hiv/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 7)));
+  new Set((text.toLowerCase().match(/[a-z]{4,}|hiv/g) ?? []).map(stem).filter((w) => !COMMON.has(w)));
 
 /** Up to two of a person's own grants, trials and papers that share words with the grant: the
  *  best grant or trial they lead, then whatever shares the most. Paper titles are longer and share
