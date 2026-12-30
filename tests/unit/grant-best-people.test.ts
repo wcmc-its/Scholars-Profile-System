@@ -214,6 +214,14 @@ describe("evidence", () => {
     expect(found.map((e) => e.kind)).toEqual(["Leads grant", "Paper"]);
     expect(found[1].title).toBe("Ketamine, suicide and depression");
   });
+  it("ignores words nearly every grant has, in any form", () => {
+    const old = { title: "Long Study of Cancer Patients in Trials Investigating Examplimab", role: "Principal Investigator", isActive: false };
+    const mine = p({ clinicalTrials: [old], publications: [{ title: "Prostate cancer imaging" }] });
+    const found = (grant: string) => evidenceFor(grant, mine).map((e) => e.title);
+    expect(found("Young Investigator Award: prostate cancers and other tumors")).toEqual(["Prostate cancer imaging"]);
+    expect(found("Examplimab for solid tumors")).toEqual([old.title]);
+    expect(found("Oncology identification and developmental approaches")).toEqual([]);
+  });
   it("is empty when no word matches", () => {
     expect(evidenceFor("Depression trials", p({ publications: [{ title: "Clinical trials of kidney disease" }] }))).toEqual([]);
   });
