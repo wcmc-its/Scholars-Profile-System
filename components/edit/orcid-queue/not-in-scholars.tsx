@@ -185,7 +185,9 @@ function Evidence({ r, grouped }: { r: OrcidNotInScholarsRow; grouped: boolean }
         <span className="text-apollo-amber text-[12px]">
           {rating.rival === "person"
             ? "This iD fits another former person just as well."
-            : "Another iD fits this person just as well."}
+            : rating.rival === "namesake"
+              ? "Someone else at Weill Cornell has this name, and only the dates match."
+              : "Another iD fits this person just as well."}
         </span>
       ) : null}
       {r.alsoFor.map((a, i) => (

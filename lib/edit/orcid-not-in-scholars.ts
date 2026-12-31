@@ -100,8 +100,9 @@ export type OrcidPersonRating = {
   /** The record's WCM line that agrees best with ours; null when it lists none. */
   line: PersonEvidenceDetail["line"];
   /** What else the same evidence fits, when that kept the pair from Strong:
-   *  `person` another person for this iD, `id` another iD for this person. */
-  rival: "person" | "id" | null;
+   *  `person` another person for this iD, `id` another iD for this person,
+   *  `namesake` someone else at WCM with this name who is not on the list. */
+  rival: "person" | "id" | "namesake" | null;
 };
 
 export type OrcidNotInScholarsRow = {

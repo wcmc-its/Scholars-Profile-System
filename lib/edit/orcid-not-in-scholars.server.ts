@@ -239,7 +239,13 @@ export async function loadOrcidNotInScholars(
         papers: e.detail.papers ?? [],
         line: e.detail.line ?? null,
         rival:
-          e.detail.heldBack !== "rival" ? null : rivalsOf.get(e.orcid)! > 1 ? "person" : "id",
+          e.detail.heldBack === "namesake"
+            ? "namesake"
+            : e.detail.heldBack !== "rival"
+              ? null
+              : rivalsOf.get(e.orcid)! > 1
+                ? "person"
+                : "id",
       },
     ]),
   );

@@ -11,6 +11,7 @@ vi.mock("@/lib/sources/reciterdb", () => ({ withReciterConnection: vi.fn() }));
 import {
   bandPeople,
   bestWcmLine,
+  namesakesOf,
   settledTies,
   type PersonPaper,
   type Stint,
@@ -144,6 +145,37 @@ describe("bandPeople", () => {
         ["moderate", "rival"],
       ]);
     }
+  });
+});
+
+describe("namesakes", () => {
+  const people = [
+    { cwid: "gon1003", givenName: "Mira", surname: "Solberg" },
+    { cwid: "gon2002", givenName: "Mira Jo", surname: "Sólberg" },
+    { cwid: "gon9999", givenName: "Mina", surname: "Solberg" },
+    { cwid: "gon9998", givenName: null, surname: "Solberg" },
+  ];
+  const names = namesakesOf(people, ["GON1003", "gon9999", "gon9998"]);
+  const dates = { ...line, unitMatches: false, weill: true };
+  const held = (p: ReturnType<typeof pair>) => {
+    const r = bandPeople([p], names)[0]!;
+    return [r.band, r.detail.heldBack];
+  };
+
+  it("finds others with the same surname and first given name", () => {
+    expect([...names].map(([c, o]) => [c, [...o]])).toEqual([["gon1003", ["gon2002"]]]);
+  });
+
+  it("holds back a pair that rests on dates alone, and no other", () => {
+    expect(held(pair({ line: dates }))).toEqual(["moderate", "namesake"]);
+    expect(held(pair({ cwid: "gon9999", line: dates }))).toEqual(["strong", null]);
+    expect(held(pair({ line }))).toEqual(["strong", null]);
+    expect(held(pair({ line: dates, shared: papers(1) }))).toEqual(["strong", null]);
+  });
+
+  it("still settles a tie with a namesake already rated for the same iD", () => {
+    const tie = [pair({ tie: true, line: dates }), pair({ tie: true, cwid: "gon2002" })];
+    expect(settledTies(tie, bandPeople(tie, names)).map((p) => p.cwid)).toEqual(["gon1003"]);
   });
 });
 
