@@ -100,8 +100,8 @@ export async function adminsScopedUnit(
  * `viewerAdminsInstitution`: holds an institution grant, which opens ORCID
  * coverage (scoped to that institution) and nothing else here. A core grant alone
  * does not open ORCID coverage: a core has no people (decision 2026-12-15).
- * `viewerRunsFundingUnit`: administers or leads a unit (`loadFundingUnits`), which opens Funding
- * Opportunities limited to that unit's people, and nothing else here (decision 2026-12-30).
+ * `viewerRunsFundingUnit`: holds any role on a unit with people (`loadFundingUnits`), which opens
+ * Funding Opportunities limited to that unit's people, and nothing else here (decision 2026-12-31).
  *
  * COI is public data (decision 2026-10-01), so observers and content editors
  * see it like every other dashboard; its page is read-only. The `coi_office`
