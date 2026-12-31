@@ -134,7 +134,7 @@ export interface ConsoleGrants {
   /** Holds an institution or college grant, either role. Feeds `orcidCoverage`
    *  (scoped to that institution or college). */
   viewerAdminsInstitution?: boolean;
-  /** Administers or leads a department, division or center (`loadFundingUnits`; the page gate reads
+  /** Administers or leads a unit that has people (`loadFundingUnits`; the page gate reads
    *  the same). Feeds `funding` (the unit view), never a console role. */
   viewerRunsFundingUnit?: boolean;
   /** Cornell college grants (`ManageableUnits.colleges`), either role. Opens

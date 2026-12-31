@@ -34,6 +34,7 @@ beforeEach(() => {
     unitAdmin: [
       { cwid: "divadmin", entityType: "division", entityId: "D1" },
       { cwid: "coreadmin", entityType: "core", entityId: "C9" },
+      { cwid: "qataradmin", entityType: "institution", entityId: "WCMC-Q" },
     ],
     orgUnitRoleAssignment: [
       lead("department", "MED", "chair", "chair"),
@@ -51,17 +52,17 @@ beforeEach(() => {
     ],
     center: [{ code: "CTR", name: "A Center" }],
   };
-  h.members.mockImplementation(async (s: { unitCodes: string[]; centerCodes: string[] }) =>
-    [...s.unitCodes, ...s.centerCodes].map((c) => `in ${c}`),
+  h.members.mockImplementation(async (s: { unitCodes: string[]; centerCodes: string[]; institutionCodes: string[] }) =>
+    [...s.unitCodes, ...s.centerCodes, ...s.institutionCodes].map((c) => `in ${c}`),
   );
 });
 const scope = (cwid: string) => loadFundingScope(cwid, db.read);
 
 describe("who gets in", () => {
-  it.each(["divadmin", "chair", "chief", "director", "codirector"])("%s", async (cwid) => {
+  it.each(["divadmin", "chair", "chief", "director", "codirector", "associate", "program", "qataradmin"])("%s", async (cwid) => {
     expect(await canViewDashboard(who(cwid), "funding")).toBe(true);
   });
-  it.each(["coreadmin", "associate", "program", "nobody"])("not %s", async (cwid) => {
+  it.each(["coreadmin", "nobody"])("not %s", async (cwid) => {
     expect(await canViewDashboard(who(cwid), "funding")).toBe(false);
   });
   it("leading a unit opens nothing else", async () => {
@@ -82,6 +83,13 @@ describe("whose people", () => {
   it("a division or a center is only itself", async () => {
     expect(await scope("divadmin")).toEqual([{ name: "Cardiology", cwids: ["in D1"] }]);
     expect(await scope("director")).toEqual([{ name: "A Center", cwids: ["in CTR"] }]);
+  });
+  it("a center's associate directors and program leaders see the whole center, once", async () => {
+    for (const cwid of ["associate", "program"])
+      expect(await scope(cwid)).toEqual([{ name: "A Center", cwids: ["in CTR"] }]);
+  });
+  it("an institution is the people whose primary organization it is", async () => {
+    expect((await scope("qataradmin")).map((s) => s.cwids)).toEqual([["in WCMC-Q"]]);
   });
   it("someone who runs no unit gets nobody, and members are not looked up", async () => {
     expect(await scope("nobody")).toEqual([]);
