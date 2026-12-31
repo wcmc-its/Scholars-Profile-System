@@ -9,10 +9,12 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { MessagePreview, copyMessage, downloadEml } from "@/components/edit/matcha-targeted-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { buildMailto, MAILTO_SOFT_LIMIT } from "@/lib/edit/matcha-email";
+import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/lib/edit/matcha-email";
 import { daysBetween } from "@/lib/funding/insights";
+import { dateLine, grantEmail, type EmailSender } from "@/lib/funding/unit-email";
 import {
   forPeople,
   groupsOf,
@@ -75,23 +77,12 @@ const MENUS: { key: string; label: string; options: [string, Test][] }[] = [
 
 type Draft = {
   title: string;
-  subject: string;
-  body: string;
   grants: UnitGrant[];
   /** Due too soon to be in a person's list. */
   leftOut?: number;
-  to: { cwid: string; on: boolean; label: string }[];
+  /** `opp` = the grant to look up related work for. A list has none: it gives no reasons. */
+  to: { cwid: string; opp?: string; on: boolean; label: string }[];
 };
-
-function dateLine(g: UnitGrant): string {
-  if (g.allYear) return "Open all year";
-  if (!g.due) return "Deadline: see the call";
-  if (g.dueKind === "closing") return `The listing closes ${formatDue(g.due)}. Confirm the deadline in the call.`;
-  return `${g.dueKind === "letter of intent" ? "Letter of intent due" : g.forecast ? "Expected" : "Due"}: ${formatDue(g.due)}`;
-}
-const entry = (g: UnitGrant) =>
-  [g.title, g.sponsor, dateLine(g), g.who && `Who can apply: ${g.who}`, g.url].filter(Boolean).join("\n");
-const CLOSING = "Please check the call for eligibility and dates before you start.";
 
 export function FundingUnitView({ view, today, viewer }: { view: UnitView; today: string; viewer: string }) {
   const { units, people } = view;
@@ -128,23 +119,14 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
   const sendGrant = (g: UnitGrant) =>
     setDraft({
       title: "Send this grant",
-      subject: `Funding opportunity: ${g.title}`,
-      body: `I came across this grant and thought it might suit your work.\n\n${entry(g)}\n\n${CLOSING}`,
       grants: [g],
       to: [
-        ...g.strong.map((m) => ({ cwid: m.cwid, on: g.strong.length <= NAMES, label: "strong fit" })),
-        ...g.look.map((m) => ({ cwid: m.cwid, on: false, label: "worth a look" })),
+        ...g.strong.map((m) => ({ cwid: m.cwid, opp: m.opp, on: g.strong.length <= NAMES, label: "strong fit" })),
+        ...g.look.map((m) => ({ cwid: m.cwid, opp: m.opp, on: false, label: "worth a look" })),
       ],
     });
   const sendList = (cwid: string, grants: UnitGrant[], leftOut: number) =>
-    setDraft({
-      title: "Send a list",
-      subject: "Funding opportunities that may suit your work",
-      body: `These open grants may suit your work.\n\n${grants.map(entry).join("\n\n")}\n\nPlease check each call for eligibility and dates before you start.`,
-      grants,
-      leftOut,
-      to: [{ cwid, on: true, label: "" }],
-    });
+    setDraft({ title: "Send a list", grants, leftOut, to: [{ cwid, on: true, label: "" }] });
 
   const list = (grants: UnitGrant[], key: string) => (
     <>
@@ -676,7 +658,7 @@ function Sent({
   return (
     <section aria-label="Sent">
       <p className={`${MUTED} my-3`}>
-        Listed once the email is opened. Remove any you didn&rsquo;t send.
+        Listed once a message is opened, downloaded or copied. Remove any you didn&rsquo;t send.
       </p>
       {failed ? (
         <p role="alert" className={AMBER}>
@@ -721,6 +703,149 @@ type SendReply = {
   sent: Omit<SentRow, "title">[];
 };
 
+/** One message: to one person, or to a group who don't see each other's names. */
+function Message({
+  name,
+  cwids,
+  grants,
+  email,
+  ready,
+  onSent,
+  onOpened,
+}: {
+  /** The reader, or null for a group. */
+  name: string | null;
+  cwids: string[];
+  grants: UnitGrant[];
+  email: { subject: string; body: string };
+  ready: boolean;
+  onSent: (rows: SentRow[]) => void;
+  onOpened: () => void;
+}) {
+  const [edited, setEdited] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [state, setState] = useState<"idle" | "busy" | "opened" | "downloaded" | "copied" | "failed">("idle");
+  const [recorded, setRecorded] = useState<{ key: string; reply: SendReply } | null>(null);
+  const body = edited ?? email.body;
+  const key = [...cwids].sort().join();
+  const reply = recorded?.key === key ? recorded.reply : null;
+  // Mail apps cut long links short, so a long message is copied instead. A group's addresses
+  // aren't known yet: about 30 characters each.
+  const bcc = name ? [] : cwids.map(() => "x".repeat(30));
+  const tooLong = buildMailto({ bcc, subject: email.subject, body }).length > MAILTO_SOFT_LIMIT;
+
+  /** Records who it is for and gets the addresses, once for the same people. */
+  async function record(): Promise<SendReply> {
+    if (reply) return reply;
+    const r = await fetch(SEND, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ opportunityIds: grants.map((g) => g.id), cwids }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const got = (await r.json()) as SendReply;
+    const titles = new Map(grants.map((g) => [g.id, g.title]));
+    onSent(got.sent.map((s) => ({ ...s, title: titles.get(s.opportunityId) ?? "" })));
+    setRecorded({ key, reply: got });
+    return got;
+  }
+
+  async function act(done: "opened" | "downloaded" | "copied") {
+    setState("busy");
+    try {
+      // Before the request: the browser allows a copy only right after the click.
+      if (done === "copied" || (done === "opened" && tooLong)) await copyMessage(body);
+      const { contacts, missing, sender } = await record();
+      const emails = contacts.map((c) => c.email);
+      if (emails.length > 0 && done === "opened")
+        window.location.href = buildMailto({
+          to: emails.length === 1 ? emails[0] : sender.email,
+          bcc: emails.length === 1 ? [] : emails,
+          subject: email.subject,
+          body: tooLong ? "" : body,
+        });
+      if (emails.length > 0 && done === "downloaded")
+        downloadEml(
+          `Draft to ${salutationSurname(name ?? "") || "colleague"}.eml`,
+          buildEml({ to: emails[0], subject: email.subject, body }),
+        );
+      setState(done);
+      if (done === "opened" && missing.length === 0) onOpened();
+    } catch (err) {
+      console.warn("Send didn't work", err);
+      setState("failed");
+    }
+  }
+
+  const off = !ready || state === "busy";
+  const nobody = reply !== null && reply.contacts.length === 0;
+  return (
+    <section
+      aria-label={name ? `Message to ${name}` : "Group message"}
+      className="border-apollo-border flex flex-col gap-2.5 rounded-md border p-3 [overflow-wrap:anywhere]"
+    >
+      {name ? (
+        <p className="text-sm font-semibold">
+          {name} {reply?.contacts[0] ? <span className={`${MUTED} font-normal`}>{reply.contacts[0].email}</span> : null}
+        </p>
+      ) : null}
+      {editing ? (
+        <textarea
+          aria-label="Message"
+          value={body}
+          onChange={(e) => setEdited(e.target.value)}
+          className="border-apollo-border-strong text-foreground block h-72 w-full rounded-md border p-2.5 text-sm"
+        />
+      ) : ready ? (
+        <MessagePreview body={body} />
+      ) : (
+        <p role="status" className={MUTED}>
+          Writing the message…
+        </p>
+      )}
+      {reply && reply.missing.length > 0 ? (
+        <p role="status" className={AMBER}>
+          We have no email address for {reply.missing.map((m) => m.name).join(", ")}, so nothing was recorded for them.
+        </p>
+      ) : null}
+      {tooLong && !nobody ? (
+        <p className={MUTED}>Too long to open directly, so it is copied: paste it into the email.</p>
+      ) : null}
+      {nobody ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="apollo" size="sm" disabled={off} onClick={() => act("opened")}>
+            {tooLong ? "Copy message and open my email" : "Open in my email"}
+          </Button>
+          {name ? (
+            <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => act("downloaded")}>
+              Download draft
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => act("copied")}>
+            Copy
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={off} onClick={() => setEditing(!editing)}>
+            {editing ? "Preview" : "Edit"}
+          </Button>
+          {state === "failed" ? (
+            <span role="alert" className={AMBER}>
+              That didn&rsquo;t work. Please try again.
+            </span>
+          ) : state === "copied" ? (
+            <span role="status" className={MUTED}>
+              Copied. Pasting into Outlook keeps the bullets and bold.
+            </span>
+          ) : state === "opened" || state === "downloaded" ? (
+            <span role="status" className={MUTED}>
+              ✓ {state === "opened" ? "Opened" : "Downloaded"}
+            </span>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SendDialog({
   draft,
   people,
@@ -732,126 +857,111 @@ function SendDialog({
   onClose: () => void;
   onSent: (rows: SentRow[]) => void;
 }) {
+  const { grants } = draft;
   const [to, setTo] = useState(() => new Set(draft.to.filter((t) => t.on).map((t) => t.cwid)));
-  const [body, setBody] = useState(draft.body);
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const [missing, setMissing] = useState<string[] | null>(null);
-  // Mail apps cut long links short, so a long message is copied instead.
-  const tooLong = buildMailto({ subject: draft.subject, body }).length > MAILTO_SOFT_LIMIT;
-
-  async function send() {
-    setState("busy");
-    try {
-      // Before the request: the browser allows a copy only right after the click.
-      if (tooLong) await navigator.clipboard.writeText(body);
-      const r = await fetch(SEND, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ opportunityIds: draft.grants.map((g) => g.id), cwids: [...to] }),
+  const [group, setGroup] = useState(false);
+  /** Undefined while loading. Null leaves the sign-off for them to fill in. */
+  const [sender, setSender] = useState<EmailSender | null>();
+  useEffect(() => {
+    fetch(SEND, { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        setSender(((await r.json()) as { sender: EmailSender }).sender);
+      })
+      .catch((err) => {
+        console.warn("Your name didn't load", err);
+        setSender(null);
       });
-      if (!r.ok) throw new Error(String(r.status));
-      const reply = (await r.json()) as SendReply;
-      const titles = new Map(draft.grants.map((g) => [g.id, g.title]));
-      onSent(reply.sent.map((s) => ({ ...s, title: titles.get(s.opportunityId) ?? "" })));
-      const emails = reply.contacts.map((c) => c.email);
-      if (emails.length > 0) {
-        window.location.href = buildMailto({
-          // Several people don't see each other's names.
-          to: emails.length === 1 ? emails[0] : reply.sender.email,
-          bcc: emails.length === 1 ? [] : emails,
-          subject: draft.subject,
-          body: tooLong ? "" : body,
-        });
-      }
-      if (reply.missing.length === 0) return onClose();
-      setMissing(reply.missing.map((m) => m.name));
-      setState("idle");
-    } catch (err) {
-      console.warn("Send didn't work", err);
-      setState("failed");
-    }
-  }
+  }, []);
+
+  const tooMany = to.size > 50;
+  const asGroup = group && to.size > 1;
+  // Our written reason is about them, not to them, so the message names their work instead.
+  const evidence = useEvidence(
+    draft.to.flatMap((t) => (t.opp && to.has(t.cwid) ? [{ cwid: t.cwid, opp: t.opp, why: null, flag: null }] : [])),
+    !asGroup && !tooMany,
+  );
+  const shared = { grants, onSent };
 
   return (
     <Dialog open onOpenChange={(o) => (o ? null : onClose())}>
-      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{draft.title}</DialogTitle>
         <DialogDescription>
-          {draft.to.length === 1
-            ? `To ${people[draft.to[0].cwid].name}`
-            : "Choose who gets it. They won't see each other's names."}
+          Scholars sends nothing: messages open in your own email. It records who each one was for.
         </DialogDescription>
-        {missing ? (
-          <>
-            <p role="status" className="text-sm">
-              We have no email address for {missing.join(", ")}, so nothing was recorded for them.
-            </p>
-            <Button type="button" variant="outline" onClick={onClose} className="justify-self-start">
-              Close
-            </Button>
-          </>
-        ) : (
-          <>
-            {draft.to.length > 1 ? (
-              <ul className="text-sm">
-                {draft.to.map((t) => (
-                  <li key={t.cwid}>
-                    <label className="flex items-center gap-2 py-0.5">
-                      <input
-                        type="checkbox"
-                        checked={to.has(t.cwid)}
-                        onChange={(e) => {
-                          const next = new Set(to);
-                          if (e.target.checked) next.add(t.cwid);
-                          else next.delete(t.cwid);
-                          setTo(next);
-                        }}
-                        className="size-4 accent-[var(--color-accent-slate)]"
-                      />
-                      {people[t.cwid].name} <span className={MUTED}>{t.label}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <label className={MUTED}>
-              Message, which you can edit
-              <textarea
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                className="border-apollo-border-strong text-foreground mt-1 block h-48 w-full rounded-md border p-2.5 text-[13px]"
-              />
-            </label>
-            {draft.leftOut ? (
-              <p className={MUTED}>
-                {plural(draft.leftOut, "grant")} due within two weeks {draft.leftOut === 1 ? "is" : "are"} left out.
-              </p>
-            ) : null}
-            <p className={MUTED}>
-              Opens in your own email, from you. Scholars records who it was for.
-              {tooLong ? " This message is too long to open directly, so it is copied: paste it into the email." : ""}
-            </p>
-            {to.size > 50 ? <p className={AMBER}>Choose at most 50 people.</p> : null}
-            {state === "failed" ? (
-              <p role="alert" className={AMBER}>
-                That didn&rsquo;t work. Please try again.
-              </p>
-            ) : null}
-            <div className="flex gap-2.5">
-              <Button
-                type="button"
-                variant="apollo"
-                disabled={state === "busy" || to.size === 0 || to.size > 50}
-                onClick={send}
-              >
-                {tooLong ? "Copy message and open my email" : "Open in my email"}
-              </Button>
-              <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-            </div>
-          </>
-        )}
+        {draft.to.length > 1 ? (
+          <ul aria-label="Who gets it" className="text-sm">
+            {draft.to.map((t) => (
+              <li key={t.cwid}>
+                <label className="flex items-center gap-2 py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={to.has(t.cwid)}
+                    onChange={(e) => {
+                      const next = new Set(to);
+                      if (e.target.checked) next.add(t.cwid);
+                      else next.delete(t.cwid);
+                      setTo(next);
+                    }}
+                    className="size-4 accent-[var(--color-accent-slate)]"
+                  />
+                  {people[t.cwid].name} <span className={MUTED}>{t.label}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {to.size > 1 ? (
+          <fieldset className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            <legend className="sr-only">How to send it</legend>
+            {[false, true].map((g) => (
+              <label key={String(g)} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="funding-send-as"
+                  checked={group === g}
+                  onChange={() => setGroup(g)}
+                  className="size-4 accent-[var(--color-accent-slate)]"
+                />
+                {g ? "One group message; they won’t see each other’s names" : "A message to each person"}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {draft.leftOut ? (
+          <p className={MUTED}>
+            {plural(draft.leftOut, "grant")} due within two weeks {draft.leftOut === 1 ? "is" : "are"} left out.
+          </p>
+        ) : null}
+        {to.size === 0 ? <p className={MUTED}>Choose who gets it.</p> : null}
+        {tooMany ? <p className={AMBER}>Choose at most 50 people.</p> : null}
+        {/* Hidden, not removed: unticking someone or switching keeps an edit and what was recorded. */}
+        {draft.to.map((t) => (
+          <div key={t.cwid} hidden={asGroup || tooMany || !to.has(t.cwid)}>
+            <Message
+              {...shared}
+              name={people[t.cwid].name}
+              cwids={[t.cwid]}
+              email={grantEmail({ grants, person: people[t.cwid].name, work: evidence[t.cwid], sender: sender ?? null })}
+              ready={sender !== undefined && (!t.opp || evidence[t.cwid] !== undefined)}
+              onOpened={() => to.size === 1 && onClose()}
+            />
+          </div>
+        ))}
+        <div hidden={!asGroup || tooMany}>
+          <Message
+            {...shared}
+            name={null}
+            cwids={[...to]}
+            email={grantEmail({ grants, person: null, sender: sender ?? null })}
+            ready={sender !== undefined}
+            onOpened={onClose}
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onClose} className="justify-self-start">
+          Close
+        </Button>
       </DialogContent>
     </Dialog>
   );

@@ -34,7 +34,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { GET } from "@/app/api/edit/funding-insights/evidence/route";
-import { DELETE, POST } from "@/app/api/edit/funding-insights/send/route";
+import { DELETE, GET as SENDER, POST } from "@/app/api/edit/funding-insights/send/route";
 
 const URL_ = "http://localhost/api/edit/funding-insights";
 const call = (fn: typeof POST, method: string, body: unknown) =>
@@ -60,6 +60,14 @@ beforeEach(() => {
     { cwid: "bob", preferredName: "Bob Ray", email: null, roleCategory: "full_time_faculty" },
   ]);
   m.deleteMany.mockResolvedValue({ count: 1 });
+});
+
+describe("sender", () => {
+  it("gives the caller's own name for the sign-off, and nothing without a session", async () => {
+    expect(await (await SENDER()).json()).toMatchObject({ sender: { name: "Ada Admin", dept: null } });
+    m.session.mockResolvedValue(null);
+    expect((await SENDER()).status).toBe(401);
+  });
 });
 
 describe("evidence", () => {

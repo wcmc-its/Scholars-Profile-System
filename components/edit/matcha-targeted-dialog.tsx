@@ -109,7 +109,7 @@ function readCachedPitch(submissionId: string): Drafted | null {
 }
 
 /** Save an `.eml` draft through a temporary object URL. */
-function downloadEml(filename: string, eml: string): void {
+export function downloadEml(filename: string, eml: string): void {
   const url = URL.createObjectURL(new Blob([eml], { type: "message/rfc822" }));
   const a = document.createElement("a");
   a.href = url;
@@ -124,7 +124,7 @@ function wordCount(t: string): number {
 
 /** Copy as HTML (real bullets, bold labels) with a plain-text twin; plain text alone where the
  *  browser has no `ClipboardItem`. */
-async function copyMessage(body: string): Promise<void> {
+export async function copyMessage(body: string): Promise<void> {
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
     await navigator.clipboard.write([
       new ClipboardItem({
@@ -138,7 +138,7 @@ async function copyMessage(body: string): Promise<void> {
 }
 
 /** The message as the recipient will see it in a rich mail client. */
-function MessagePreview({ body }: { body: string }) {
+export function MessagePreview({ body }: { body: string }) {
   return (
     <div
       data-slot="matcha-targeted-preview"
