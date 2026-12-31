@@ -140,12 +140,11 @@ export function deadlineLabel(dueDate: string | null, status: string | null): st
   return status === "forecasted" ? `Forecasted · ${formatted}` : `Due ${formatted}`;
 }
 
-/** Compact USD: 500000 → "$500K", 1_200_000 → "$1.2M". */
+/** Compact USD: 500000 → "$500K", 1_200_000 → "$1.2M", 999_999_999 → "$1B". */
 export function formatUsd(n: number): string {
-  if (n >= 1_000_000) {
-    const m = n / 1_000_000;
-    return `$${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
-  }
+  // Each unit starts where the one below would round up to 1000.
+  if (n >= 999_950_000) return `$${Math.round(n / 100_000_000) / 10}B`;
+  if (n >= 999_500) return `$${Math.round(n / 100_000) / 10}M`;
   if (n >= 1_000) return `$${Math.round(n / 1_000)}K`;
   return `$${n}`;
 }

@@ -6,6 +6,7 @@ import {
   dueUrgency,
   fitTier,
   formatDue,
+  formatUsd,
   roleCategoryLabel,
 } from "@/lib/match-display";
 import { formatRoleCategory, ROLE_DISPLAY } from "@/lib/role-display";
@@ -98,4 +99,11 @@ describe("roleCategoryLabel — the one person-type vocabulary", () => {
     expect(roleCategoryLabel(null)).toBe("");
     expect(roleCategoryLabel("")).toBe("");
   });
+});
+
+describe("formatUsd", () => {
+  it.each([
+    [500, "$500"], [500_000, "$500K"], [999_600, "$1M"], [1_200_000, "$1.2M"], [150_000_000, "$150M"],
+    [999_999_999, "$1B"], [2_500_000_000, "$2.5B"],
+  ])("%d is %s", (n, text) => expect(formatUsd(n)).toBe(text));
 });
