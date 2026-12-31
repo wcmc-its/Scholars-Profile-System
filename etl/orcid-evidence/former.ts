@@ -10,7 +10,10 @@
  *              on the record whose department matches ours and whose start or end
  *              is within a year of ours, or a Weill Cornell line (not plain
  *              "Cornell") with those dates or one shared paper. Not when the same
- *              iD is as good for someone else, or the person has a second iD as good.
+ *              iD is as good for someone else, or the person has a second iD as good,
+ *              or it rests on dates alone and reciterdb `identity` holds someone
+ *              else of that name who is not on this list (2026-12-31: two records
+ *              rated Strong for a namesake of the student they belong to).
  *   - moderate any shared paper, or the department, or the dates, or a case
  *              that missed strong only on the name or a rival.
  *   - weak     the name only.
@@ -69,7 +72,7 @@ export type PersonEvidenceDetail = {
   /** The record's WCM line that agrees best with ours; null when it lists none. */
   line: WcmLine | null;
   /** Why a pair with strong facts is not strong. */
-  heldBack: "initial_only" | "rival" | null;
+  heldBack: "initial_only" | "rival" | "namesake" | null;
 };
 export type PersonPair = {
   cwid: string;
@@ -143,8 +146,35 @@ export function bestWcmLine(orgs: OrcidAffiliation[], stints: Stint[]): WcmLine 
 
 type Scored = PersonPair & { shared: PersonPaper[]; line: WcmLine | null };
 
-/** Bands for every pair, rivals included. Pure. */
-export function bandPeople(pairs: Scored[]): PersonEvidenceRow[] {
+type IdentityName = { cwid: string; givenName: string | null; surname: string | null };
+
+/** For each of `cwids`, everyone else in `identity` with the same surname and first
+ *  given name. No entry when there is nobody. Pure. */
+export function namesakesOf(people: IdentityName[], cwids: string[]): Map<string, Set<string>> {
+  const byName = new Map<string, Set<string>>();
+  const nameOf = new Map<string, string>();
+  for (const p of people) {
+    const given = fold(p.givenName ?? "").trim().split(/\s+/)[0];
+    const last = fold(p.surname ?? "").trim();
+    if (!given || !last) continue;
+    const name = `${given}|${last}`;
+    nameOf.set(key(p.cwid), name);
+    byName.set(name, (byName.get(name) ?? new Set()).add(key(p.cwid)));
+  }
+  const out = new Map<string, Set<string>>();
+  for (const c of cwids.map(key)) {
+    const others = new Set(byName.get(nameOf.get(c) ?? ""));
+    others.delete(c);
+    if (others.size > 0) out.set(c, others);
+  }
+  return out;
+}
+
+/** Bands for every pair, rivals included. `namesakes`: `namesakesOf`. Pure. */
+export function bandPeople(
+  pairs: Scored[],
+  namesakes: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): PersonEvidenceRow[] {
   const clear = (p: Scored) =>
     p.shared.length >= MIN_SHARED ||
     (p.line?.unitMatches === true && p.line.datesMatch) ||
@@ -160,9 +190,16 @@ export function bandPeople(pairs: Scored[]): PersonEvidenceRow[] {
   };
   const perOrcid = count((p) => p.orcid);
   const perCwid = count((p) => key(p.cwid));
+  // Dates alone fit a namesake as well. One this iD was already rated for is a rival
+  // above, not a stranger.
+  const rated = new Set(pairs.map((p) => `${key(p.cwid)}|${p.orcid}`));
+  const stranger = (p: Scored) =>
+    p.shared.length === 0 &&
+    !p.line?.unitMatches &&
+    [...(namesakes.get(key(p.cwid)) ?? [])].some((c) => !rated.has(`${c}|${p.orcid}`));
   return pairs.map((p) => {
     const rival = (perOrcid.get(p.orcid) ?? 0) > 1 || (perCwid.get(key(p.cwid)) ?? 0) > 1;
-    const heldBack = !clear(p) ? null : p.givenAgrees !== "full" ? "initial_only" : rival ? "rival" : null;
+    const heldBack = !clear(p) ? null : p.givenAgrees !== "full" ? "initial_only" : rival ? "rival" : stranger(p) ? "namesake" : null;
     const some = p.shared.length > 0 || p.line?.unitMatches === true || p.line?.datesMatch === true;
     return {
       cwid: p.cwid,
@@ -261,6 +298,14 @@ async function loadAcceptedPapers(cwids: string[]): Promise<PaperRow[]> {
   return out;
 }
 
+async function loadIdentityNames(): Promise<IdentityName[]> {
+  let out: IdentityName[] = [];
+  await withReciterConnection(async (conn) => {
+    out = (await conn.query("SELECT cwid, givenName, surname FROM identity")) as IdentityName[];
+  });
+  return out;
+}
+
 /** The whole step. Throws, having written nothing, when ORCID or reciterdb cannot be
  *  read: last week's ratings stand. `known`: records the run already fetched. */
 export async function ratePeople(opts: {
@@ -273,8 +318,13 @@ export async function ratePeople(opts: {
     return [];
   }
   const cwids = [...new Set(pairs.map((p) => p.cwid))];
-  const [stints, papers] = await Promise.all([loadStints(cwids), loadAcceptedPapers(cwids)]);
+  const [stints, papers, identity] = await Promise.all([
+    loadStints(cwids),
+    loadAcceptedPapers(cwids),
+    loadIdentityNames(),
+  ]);
   if (papers.length === 0) throw new Error("reciterdb returned no accepted papers for anyone");
+  if (identity.length === 0) throw new Error("reciterdb identity is empty: namesakes cannot be ruled out");
   const works = indexScholarWorks(
     papers.map((p) => ({
       cwid: key(p.personIdentifier),
@@ -327,6 +377,7 @@ export async function ratePeople(opts: {
       shared.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.pmid.localeCompare(b.pmid));
       return [{ ...p, shared, line: bestWcmLine(f.orgs, stints.get(key(p.cwid)) ?? []) }];
     }),
+    namesakesOf(identity, cwids),
   );
   const settled = settledTies(pairs, rows);
   const tied = new Set(pairs.filter((p) => p.tie).map((p) => `${p.cwid}|${p.orcid}`));
@@ -336,6 +387,7 @@ export async function ratePeople(opts: {
     `people with no profile: ${rows.length} pairs rated; one person per name ${JSON.stringify(bands)}; ` +
       `${new Set(pairs.filter((p) => p.tie).map((p) => p.orcid)).size} tied records, ${settled.length} settled; ` +
       `${rows.filter((r) => r.detail.heldBack === "rival").length} held back by a rival, ` +
+      `${rows.filter((r) => r.detail.heldBack === "namesake").length} by a namesake, ` +
       `${rows.filter((r) => r.detail.heldBack === "initial_only").length} by an initial-only name; ${failed} record-fetch failures`,
   );
   if (opts.dryRun) return rows;

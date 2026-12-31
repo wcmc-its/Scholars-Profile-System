@@ -228,6 +228,11 @@ describe("loadOrcidNotInScholars", () => {
     const rows = new Map((await loadOrcidNotInScholars(client as never)).rows.map((r) => [r.cwid, r]));
     expect(rows.get("mso2031")!.rating!.rival).toBe("person");
     expect(rows.get("gwh4055")!.rating!.rival).toBe("id");
+    client.personOrcidEvidence.findMany.mockResolvedValueOnce([
+      rated("gwh4055", ID_3, "moderate", 0, { heldBack: "namesake" }),
+    ]);
+    const again = (await loadOrcidNotInScholars(client as never)).rows;
+    expect(again.find((r) => r.cwid === "gwh4055")!.rating!.rival).toBe("namesake");
     // Nothing rated since the sweep.
     expect(rows.get("tev2014")!.rating).toBeNull();
   });
