@@ -64,7 +64,7 @@ const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? 
 
 // A "<" that starts no tag ("<45 years and >2 years") is escaped first, so it is not stripped as
 // one. Decoded twice: some titles arrive escaped two times ("&amp;ndash;").
-const clean = (s: string): string =>
+export const clean = (s: string): string =>
   decodeEntities(decodeEntities(stripHtmlTags(s.replace(/<(?![/!a-z])/gi, "&lt;"))))
     .replace(/&ndash;/g, "–")
     .replace(/&mdash;/g, "—")
@@ -81,6 +81,14 @@ function humanize(slug: string): string {
   const words = slug.replace(/_/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** What the date is for. Grants.gov gives the day a listing closes, often long after the next
+ *  application date. */
+export const dueKindOf = (r: { source: string; status: string; dueDateKind: string | null }): string | null =>
+  r.dueDateKind ?? (r.source === "grants_gov" && r.status !== "forecasted" ? "closing" : null);
+
+/** Null unless it is a web address. */
+export const webUrl = (url: string): string | null => (/^https?:\/\//i.test(url) ? url : null);
 
 /** `where` replaces the live rule, for the dashboard's closed grants. */
 export async function loadFundingList(
@@ -127,11 +135,10 @@ export async function loadFundingList(
       id: r.opportunityId,
       title: clean(r.title),
       sponsor: clean(r.sponsor) || "Sponsor not recorded",
-      url: /^https?:\/\//i.test(r.sourceUrl) ? r.sourceUrl : null,
+      url: webUrl(r.sourceUrl),
       status: r.status,
       due: r.status === "continuous" ? null : day(r.dueDate),
-      // Grants.gov gives the day a listing closes, often long after the next application date.
-      dueKind: r.dueDateKind ?? (federal && r.status !== "forecasted" ? "closing" : null),
+      dueKind: dueKindOf(r),
       federal,
       // Unlabelled rows are nearly all prizes (see `app/api/opportunities/route.ts`).
       prize: r.isHonorific !== false,

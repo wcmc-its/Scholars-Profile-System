@@ -39,7 +39,8 @@ const eligibility = {
 } as const;
 const grant = (id: string, over: object = {}, reading: object | null = {}) => ({
   opportunityId: id, title: `Grant ${id}`, sponsor: "Funder", mechanism: null, status: "open",
-  dueDate: null, awardCeiling: null, matches: [{ mark: 3, closeMark: null }],
+  dueDate: null, dueDateKind: null, sourceUrl: "https://f.example", awardCeiling: null,
+  matches: [{ mark: 3, closeMark: null, closeWhy: null }],
   reading: reading && { about: "Melanoma", who: "", terms: [], anyField: false, eligibility, rosterHash: "h", ...reading },
   ...over,
 });
@@ -88,18 +89,34 @@ describe("access", () => {
 });
 
 describe("which grants", () => {
-  it("lists every strong fit, soonest deadline first, and no other mark", async () => {
+  it("lists every strong fit the closer read didn't turn down, soonest deadline first", async () => {
     grants.mockResolvedValue([
       grant("rolling"),
       grant("late", { dueDate: new Date("2027-09-01") }),
       grant("soon", { dueDate: new Date("2027-02-01") }),
       grant("worth", { matches: [{ mark: 2, closeMark: null }] }),
-      grant("downgraded", { matches: [{ mark: 3, closeMark: 2 }] }),
+      grant("stretch", { matches: [{ mark: 3, closeMark: 2 }], dueDate: new Date("2027-04-01") }),
+      grant("foundWeak", { matches: [{ mark: null, closeMark: 2 }] }),
       grant("rejected", { matches: [{ mark: 3, closeMark: 0 }] }),
       grant("upgraded", { matches: [{ mark: null, closeMark: 3 }], dueDate: new Date("2027-03-01") }),
       grant("other", { matches: [] }),
     ]);
-    expect(await ids()).toEqual(["soon", "upgraded", "late", "rolling"]);
+    expect(await ids()).toEqual(["soon", "upgraded", "stretch", "late", "rolling"]);
+  });
+
+  it("sends the reason, says when it is a stretch, and flags limits people miss", async () => {
+    grants.mockResolvedValue([
+      grant("a", { title: "O&rsquo;Brien Award", matches: [{ mark: 3, closeMark: 2, closeWhy: "Kidney trials" }] }, {
+        who: "Within 5 years of residency", eligibility: { ...eligibility, window: "within 5 years of residency" },
+      }),
+      grant("b", {}, { who: "MD or PhD" }),
+      grant("fed", { source: "grants_gov", dueDate: new Date("2027-05-01"), sourceUrl: "javascript:x", awardCeiling: 1n }),
+    ]);
+    const { grants: g } = await (await get()).json();
+    const by = Object.fromEntries(g.map((x: { opportunityId: string }) => [x.opportunityId, x]));
+    expect(by.a).toMatchObject({ title: "O’Brien Award", why: "Kidney trials", stretch: true, checkWho: true });
+    expect(by.fed).toMatchObject({ dueDateKind: "closing", sourceUrl: null, awardCeiling: null });
+    expect(by.b).toMatchObject({ why: null, stretch: false, checkWho: false });
   });
 
   it("leaves out calls we can't lead, any-field calls, and calls that are past this person's stage", async () => {
@@ -115,15 +132,15 @@ describe("which grants", () => {
     expect(await ids()).toEqual(["ok"]);
   });
 
-  it("puts calls that 60 or more people fit, and center programs, in the broad section", async () => {
-    grants.mockResolvedValue([grant("narrow"), grant("wide"), grant("center", { mechanism: "P30" })]);
+  it("puts calls that 55 or more people fit, and center programs, in the broad section", async () => {
+    grants.mockResolvedValue([grant("narrow"), grant("wide"), grant("center", { mechanism: "P30" }), grant("net", { title: "Trials Network (UM1)" })]);
     counts.mockResolvedValue([
-      { opportunityId: "narrow", _count: { _all: 59 } },
-      { opportunityId: "wide", _count: { _all: 60 } },
+      { opportunityId: "narrow", _count: { _all: 54 } },
+      { opportunityId: "wide", _count: { _all: 55 } },
     ]);
     const { grants: g } = await (await get()).json();
     expect(Object.fromEntries(g.map((x: { opportunityId: string; broad: boolean }) => [x.opportunityId, x.broad]))).toEqual({
-      narrow: false, wide: true, center: true,
+      narrow: false, wide: true, center: true, net: true,
     });
   });
 

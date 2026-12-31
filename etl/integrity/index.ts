@@ -171,6 +171,7 @@ export function staleSources(
 // GrantRosterRead (etl/grant-roster-read) returns grants read, the same way.
 // GrantPersonRead (etl/grant-person-read) returns people reread, a few a week.
 // GrantTopicSearch (etl/grant-topic-search) returns people read closely, 0 once all are.
+// GrantWhy (etl/grant-why) returns matches given a reason, 0 once all have one.
 export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "News",
   "NewsClips",
@@ -190,6 +191,7 @@ export const CHANGE_COUNT_SOURCES: ReadonlySet<string> = new Set([
   "GrantRosterRead",
   "GrantPersonRead",
   "GrantTopicSearch",
+  "GrantWhy",
 ]);
 
 /**

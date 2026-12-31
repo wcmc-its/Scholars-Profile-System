@@ -1238,6 +1238,7 @@ function renderPanel(
           cwid={cwid}
           feedbackEnabled={grantRecsFeedbackEnabled}
           surface={voiceMode}
+          name={ctx.scholar.preferredName}
         />
       );
     case "biosketch":

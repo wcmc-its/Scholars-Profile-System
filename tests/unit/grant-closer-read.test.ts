@@ -5,6 +5,7 @@ vi.mock("@/lib/api/profile", () => ({ getScholarFullProfileBySlug: vi.fn() }));
 
 import { closerPrompt, parseCloser, THIN_NOTE } from "@/lib/grant-match/closer";
 import { personRecord, type PersonExtras } from "@/lib/grant-match/person-record";
+import { whyPrompt } from "@/lib/grant-match/why";
 
 describe("parseCloser", () => {
   const row = (n: number, keep: string, record: string) => ({ n, keep, record, why: "w" });
@@ -28,6 +29,13 @@ describe("parseCloser", () => {
 
 it("closerPrompt numbers people from 1", () => {
   expect(closerPrompt("G", ["A", "B"])).toContain("## Person 1\nA\n\n## Person 2\nB");
+});
+
+it("whyPrompt shows one record, numbers grants from 1 and gives today's date", () => {
+  const text = whyPrompt("RECORD", ["A", "B"], new Date("2026-12-30T12:00:00Z"));
+  expect(text).toContain("# Person\nRECORD\n");
+  expect(text).toContain("## Opportunity 1\nA\n\n## Opportunity 2\nB");
+  expect(text).toContain("Today is 2026-12-30.");
 });
 
 describe("personRecord", () => {
