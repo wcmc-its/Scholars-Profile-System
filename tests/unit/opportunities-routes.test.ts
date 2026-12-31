@@ -275,7 +275,10 @@ describe("GET /api/opportunities (browse list, admin-gated, live only)", () => {
     expect(opportunityFindMany.mock.calls[0][0].where).toMatchObject({
       status: { in: ["open", "posted", "forecasted", "continuous"] },
       OR: [{ dueDate: null }, { dueDate: { gte: today } }, { status: "continuous" }],
-      AND: { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+      AND: [
+        { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+        { OR: expect.arrayContaining([{ status: { not: "forecasted" } }, { openDate: null }]) },
+      ],
     });
     await listGET(req("/api/opportunities?includeClosed=1"));
     const where = opportunityFindMany.mock.calls[1][0].where;

@@ -100,14 +100,23 @@ export function combineScore(axes: MatchAxes, weights: MatchWeights = DEFAULT_WE
  *  (ReciterAI `pipeline_grants/normalize.py`); the other sources write `open`. */
 export const OPEN_OPPORTUNITY_STATUSES = ["open", "posted", "forecasted", "continuous"];
 
+/** Midnight UTC, one year before `now`. */
+function yearBefore(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), now.getUTCDate()));
+}
+
 /**
  * What "live" means, for the search index: an open status, a sponsor deadline of today or
  * later (or none), and a WCM internal deadline that has not passed. Compared by day, so the
  * deadline day itself still counts. `liveOpportunityWhere` is the same rule for the database;
  * change both together.
+ *
+ * A forecast with no due date stops counting a year after it was listed: agencies leave the ones
+ * they never open. If it does open, its status becomes `posted` and it is live again.
  */
 export function liveOpportunityFilters(now: Date): unknown[] {
   const today = now.toISOString().slice(0, 10);
+  const yearAgo = yearBefore(now).toISOString().slice(0, 10);
   return [
     { terms: { status: OPEN_OPPORTUNITY_STATUSES } },
     {
@@ -123,6 +132,16 @@ export function liveOpportunityFilters(now: Date): unknown[] {
     // WCM's own deadline comes before the sponsor's. Once it passes, a WCM person can no
     // longer apply.
     { bool: { must_not: { range: { wcmInternalDeadline: { lt: today } } } } },
+    {
+      bool: {
+        should: [
+          { bool: { must_not: { term: { status: "forecasted" } } } },
+          { exists: { field: "dueDate" } },
+          { bool: { must_not: { range: { openDate: { lt: yearAgo } } } } },
+        ],
+        minimum_should_match: 1,
+      },
+    },
   ];
 }
 
@@ -133,8 +152,18 @@ export function liveOpportunityWhere(now: Date) {
   return {
     status: { in: OPEN_OPPORTUNITY_STATUSES },
     OR: [{ dueDate: null }, { dueDate: { gte: today } }, { status: "continuous" }],
-    // Spelled as OR because SQL drops nulls from a bare `gte`.
-    AND: { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+    // Spelled as ORs because SQL drops nulls from a bare `gte`.
+    AND: [
+      { OR: [{ wcmInternalDeadline: null }, { wcmInternalDeadline: { gte: today } }] },
+      {
+        OR: [
+          { status: { not: "forecasted" } },
+          { dueDate: { not: null } },
+          { openDate: null },
+          { openDate: { gte: yearBefore(now) } },
+        ],
+      },
+    ],
   };
 }
 
