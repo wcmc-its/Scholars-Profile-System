@@ -8,6 +8,8 @@
  * Hand-run for now, and every run that isn't a dry run spends money on Bedrock:
  *   npm run etl:grant-why -- --dry-run          count what is due, no AI and no writes
  *   npm run etl:grant-why -- --only=CWID,CWID   just these people
+ *   npm run etl:grant-why -- --only=CWID --weaker   their "worth a look" matches instead; the ones
+ *                                               that hold up become strong
  *   npm run etl:grant-why -- --limit-usd=300    raise the monthly limit for this run
  *   npm run etl:grant-why
  */
@@ -26,11 +28,18 @@ const MAX_FIRST_FAILURES = 5;
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const only = args.find((a) => a.startsWith("--only="))?.slice("--only=".length).split(",").filter(Boolean);
+const weaker = args.includes("--weaker");
 const limitUsd = parseLimit(args);
-const unknown = args.filter((a) => a !== "--dry-run" && !/^--(only|limit-usd)=/.test(a));
+const unknown = args.filter((a) => a !== "--dry-run" && a !== "--weaker" && !/^--(only|limit-usd)=/.test(a));
 // A mistyped --only would otherwise read, and pay for, everyone.
 if (unknown.length > 0 || only?.length === 0) {
   console.error(`Unknown or empty option: ${unknown.join(" ") || "--only="}`);
+  process.exit(1);
+}
+
+// There are over three times as many weaker matches, and most don't hold up.
+if (weaker && !only) {
+  console.error("--weaker needs --only=CWID,CWID");
   process.exit(1);
 }
 
@@ -40,7 +49,7 @@ async function findDue(): Promise<Due[]> {
   // The writer: a run right after another must see what that one saved.
   const rows = await db.write.opportunityMatch.findMany({
     where: {
-      mark: 3,
+      mark: weaker ? 2 : 3,
       closeMark: null,
       ...(only ? { cwid: { in: only } } : {}),
       scholar: { deletedAt: null, status: "active", roleCategory: "full_time_faculty" },
@@ -78,7 +87,7 @@ async function findDue(): Promise<Due[]> {
     matches++;
   }
   const calls = [...people.values()].reduce((n, p) => n + Math.ceil(p.grants.length / WHY_GRANTS), 0);
-  console.log(`${matches} strong matches have no reason yet, for ${people.size} people, in ${calls} calls.`);
+  console.log(`${matches} ${weaker ? "weaker" : "strong"} matches have no reason yet, for ${people.size} people, in ${calls} calls.`);
   return [...people.values()];
 }
 
