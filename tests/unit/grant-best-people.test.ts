@@ -1,7 +1,8 @@
 /** Best people for a grant: who may see them, who is left out, and what stands behind each. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { session, opportunity, matches, topics, authors, suppressions, profile } = vi.hoisted(() => ({
+const { granted, session, opportunity, matches, topics, authors, suppressions, profile } = vi.hoisted(() => ({
+  granted: vi.fn(),
   session: vi.fn(),
   opportunity: vi.fn(),
   matches: vi.fn(),
@@ -11,6 +12,7 @@ const { session, opportunity, matches, topics, authors, suppressions, profile } 
   profile: vi.fn(),
 }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: session }));
+vi.mock("@/lib/auth/functional-role-authz", () => ({ registryAdmitsDashboard: granted }));
 vi.mock("@/lib/api/profile", () => ({ getScholarFullProfileBySlug: profile }));
 vi.mock("@/lib/api/matcha", () => ({ isMatchaEnabled: () => true }));
 vi.mock("@/lib/edit/grant-recs", () => ({ isGrantMatchaEnabled: () => true }));
@@ -83,6 +85,12 @@ describe("access", () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("admits someone given the Funding Opportunities dashboard", async () => {
+    session.mockResolvedValue({ cwid: "rep001", isSuperuser: false });
+    granted.mockResolvedValueOnce(true);
+    expect((await get()).status).toBe(200);
+    expect(granted).toHaveBeenCalledWith("rep001", "funding");
   });
   it("limits how many profiles one request loads", async () => {
     expect((await get("opp=g1&evidence=a,b,c,d,e,f")).status).toBe(400);

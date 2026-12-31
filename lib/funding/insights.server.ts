@@ -14,7 +14,7 @@ import {
 } from "@/lib/funding/insights";
 import { loadFundingList } from "@/lib/funding/list";
 import { shownMark } from "@/lib/grant-match/best-people";
-import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, openToAnyField, tooSenior, withNihCodes } from "@/lib/grant-match/eligibility";
 
 const day = (d: Date | null): string | null => d?.toISOString().slice(0, 10) ?? null;
 const nyDay = (d: Date): string => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -39,7 +39,7 @@ export function stateOf(
 /** Live grants, plus, for the pipeline tab, the closed ones first held in the weeks it charts. */
 export async function loadInsightGrants(now: Date, pipeline: boolean): Promise<InsightGrant[]> {
   const since = new Date(weeksTo(nyDay(now))[0]);
-  const [live, recent, extra, matches] = await Promise.all([
+  const [live, recent, extra, faculty, matches] = await Promise.all([
     loadFundingList(now, liveOpportunityWhere(now)),
     pipeline ? loadFundingList(now, { firstSeen: { gte: since } }) : [],
     db.read.opportunity.findMany({
@@ -53,17 +53,33 @@ export async function loadInsightGrants(now: Date, pipeline: boolean): Promise<I
         reading: { select: { eligibility: true, anyField: true, rosterHash: true } },
       },
     }),
-    // The people the officers' page would show: active full-time faculty.
+    db.read.scholar.findMany({
+      where: { deletedAt: null, status: "active", roleCategory: "full_time_faculty" },
+      select: {
+        cwid: true,
+        primaryTitle: true,
+        appointments: { select: { title: true, startDate: true, endDate: true } },
+      },
+    }),
     db.read.opportunityMatch.findMany({
-      where: { scholar: { deletedAt: null, status: "active", roleCategory: "full_time_faculty" } },
-      select: { opportunityId: true, mark: true, closeMark: true },
+      select: { opportunityId: true, cwid: true, mark: true, closeMark: true },
     }),
   ]);
 
+  // Only the people `loadGrantPeople` shows, so a count is the length of the list it opens.
+  const person = new Map(faculty.map((p) => [p.cwid, p]));
+  const rules = new Map(
+    extra.flatMap((e) => {
+      const parsed = EligibilitySchema.safeParse(e.reading?.eligibility);
+      return parsed.success ? [[e.opportunityId, withNihCodes(parsed.data, e.title, e.mechanism)] as const] : [];
+    }),
+  );
   const shown = new Map<string, { all: number; strong: number }>();
   for (const m of matches) {
     const mark = shownMark(m);
-    if (!mark) continue;
+    const p = person.get(m.cwid);
+    const rule = rules.get(m.opportunityId);
+    if (!mark || !p || !rule || tooSenior(rule, p.primaryTitle, p.appointments, now)) continue;
     const n = shown.get(m.opportunityId) ?? { all: 0, strong: 0 };
     n.all++;
     if (mark === 3) n.strong++;
