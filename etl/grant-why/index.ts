@@ -10,6 +10,7 @@
  *   npm run etl:grant-why -- --only=CWID,CWID   just these people
  *   npm run etl:grant-why -- --only=CWID --weaker   their "worth a look" matches instead; the ones
  *                                               that hold up become strong
+ *   npm run etl:grant-why -- --only=CWID --again    read what this job already read once more
  *   npm run etl:grant-why -- --limit-usd=300    raise the monthly limit for this run
  *   npm run etl:grant-why
  */
@@ -22,6 +23,11 @@ import { openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend"
 import { readWhy, WHY_GRANTS, WHY_MODEL } from "@/lib/grant-match/why";
 import { EligibilitySchema, grantText } from "../grant-readings/reading";
 
+// Sections the profile loader leaves out in the ETL task. See etl/grant-roster-read/load.ts.
+process.env.CLINICAL_TRIALS_SECTION = "on";
+process.env.METHODS_LENS_ENABLED = "on";
+process.env.METHODS_LENS_SENSITIVE_GATE = "on";
+
 const PEOPLE_AT_ONCE = 5;
 const MAX_FIRST_FAILURES = 5;
 
@@ -29,8 +35,9 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const only = args.find((a) => a.startsWith("--only="))?.slice("--only=".length).split(",").filter(Boolean);
 const weaker = args.includes("--weaker");
+const again = args.includes("--again");
 const limitUsd = parseLimit(args);
-const unknown = args.filter((a) => a !== "--dry-run" && a !== "--weaker" && !/^--(only|limit-usd)=/.test(a));
+const unknown = args.filter((a) => !["--dry-run", "--weaker", "--again"].includes(a) && !/^--(only|limit-usd)=/.test(a));
 // A mistyped --only would otherwise read, and pay for, everyone.
 if (unknown.length > 0 || only?.length === 0) {
   console.error(`Unknown or empty option: ${unknown.join(" ") || "--only="}`);
@@ -38,10 +45,13 @@ if (unknown.length > 0 || only?.length === 0) {
 }
 
 // There are over three times as many weaker matches, and most don't hold up.
-if (weaker && !only) {
-  console.error("--weaker needs --only=CWID,CWID");
+if ((weaker || again) && !only) {
+  console.error("--weaker and --again need --only=CWID,CWID");
   process.exit(1);
 }
+
+/** Matches still to read. The people search's own close reads use another model and are left alone. */
+const unread = again ? { OR: [{ closeMark: null }, { closeModel: WHY_MODEL }] } : { closeMark: null };
 
 type Due = { cwid: string; grants: { id: string; text: string }[] };
 
@@ -50,7 +60,7 @@ async function findDue(): Promise<Due[]> {
   const rows = await db.write.opportunityMatch.findMany({
     where: {
       mark: weaker ? 2 : 3,
-      closeMark: null,
+      ...unread,
       ...(only ? { cwid: { in: only } } : {}),
       scholar: { deletedAt: null, status: "active", roleCategory: "full_time_faculty" },
       opportunity: { ...liveGrantWhere(), reading: { is: { rosterHash: { not: null } } } },
@@ -87,7 +97,7 @@ async function findDue(): Promise<Due[]> {
     matches++;
   }
   const calls = [...people.values()].reduce((n, p) => n + Math.ceil(p.grants.length / WHY_GRANTS), 0);
-  console.log(`${matches} ${weaker ? "weaker" : "strong"} matches have no reason yet, for ${people.size} people, in ${calls} calls.`);
+  console.log(`${matches} ${weaker ? "weaker" : "strong"} matches to read, for ${people.size} people, in ${calls} calls.`);
   return [...people.values()];
 }
 
@@ -111,7 +121,7 @@ async function main(): Promise<number> {
         answers.map((a, n) =>
           // updateMany, not update: another job may have replaced the match since.
           db.write.opportunityMatch.updateMany({
-            where: { opportunityId: group[n].id, cwid: person.cwid, closeMark: null },
+            where: { opportunityId: group[n].id, cwid: person.cwid, ...unread },
             data: { ...a, closeModel: WHY_MODEL, closeReadAt },
           }),
         ),
