@@ -1,4 +1,5 @@
 /**
+ * GET /api/edit/funding-insights/send    → { sender: { name, dept } }, the caller's own, for the sign-off
  * POST /api/edit/funding-insights/send   { opportunityIds[], cwids[] } → { contacts, missing, sender, sent }
  * DELETE /api/edit/funding-insights/send { ids[] } → { removed }
  *
@@ -16,7 +17,7 @@ import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { loadOfficerContact } from "@/lib/api/matcha-report";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
+import { editError, editOk, logEditFailure, readEditRequest, resolveEditIdentity } from "@/lib/edit/request";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
 import { exportEmailCell } from "@/lib/profile/email-visibility-flags";
 
@@ -30,6 +31,16 @@ function stringList(v: unknown, max: number, maxLength: number): string[] | null
   if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "" && x.length <= maxLength)) return null;
   const list = [...new Set(v as string[])];
   return list.length > 0 && list.length <= max ? list : null;
+}
+
+export async function GET(): Promise<NextResponse> {
+  const who = await resolveEditIdentity();
+  if (!who) return editError(401, "unauthenticated");
+  // The real person, as in the record: under "View as" the email still comes from them.
+  const { name, dept } = await loadOfficerContact(who.realCwid);
+  const res = editOk({ sender: { name: name === who.realCwid ? "" : name, dept } });
+  res.headers.set("cache-control", "private, no-store");
+  return res;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {

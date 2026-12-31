@@ -91,6 +91,13 @@ describe("emailBodyToHtml", () => {
     expect(emailBodyToHtml(body)).toContain("Tests &lt;script&gt; &amp; more.");
   });
 
+  it("makes a web address a link, without the full stop after it", () => {
+    expect(emailBodyToHtml('See https://example.org/a?b=1&c="2".')).toContain(
+      'See <a href="https://example.org/a?b=1&amp;c=">https://example.org/a?b=1&amp;c=</a>&quot;2&quot;.',
+    );
+    expect(emailBodyToHtml("At https://example.org/call.")).toContain('<a href="https://example.org/call">https://example.org/call</a>.');
+  });
+
   it("reads an officer's hand-typed '-' bullets too", () => {
     expect(parseEmailBody("Points:\n- a\n- b")).toEqual([
       { kind: "p", lines: [{ label: "", text: "Points:" }] },

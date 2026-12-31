@@ -234,33 +234,92 @@ describe("the page", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["For Bob"]);
   });
 
-  it("sends one grant: records it, says who has no address, and lists it under Sent", async () => {
-    const f = vi.fn(async (..._a: [string, RequestInit?]) =>
-      Response.json({
-        contacts: [],
-        missing: [{ cwid: "bob", name: "Bob Zeal" }],
-        sender: { email: null },
-        sent: [{ id: "5", opportunityId: "g", cwid: "ann", by: "adm1", byName: "Ada Admin", at: "2026-12-30T15:00:00Z" }],
+  /** The page's requests: who is signed in, related work, and Send. */
+  const server = (reply: (cwids: string[]) => object) => {
+    const posts: { opportunityIds: string[]; cwids: string[] }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") return Response.json({ removed: 1 });
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(String(init.body)));
+          return Response.json({ sender: { email: null }, missing: [], contacts: [], sent: [], ...reply(posts.at(-1)!.cwids) });
+        }
+        if (url.endsWith("/send")) return Response.json({ sender: { name: "Ada Admin", dept: "Example Dept" } });
+        const cwids = new URL(url, "http://x").searchParams.get("cwids")!.split(",");
+        return Response.json({
+          evidence: Object.fromEntries(cwids.map((c) => [c, [{ kind: "Leads grant", title: `Asthma work by ${c}` }]])),
+        });
       }),
     );
-    vi.stubGlobal("fetch", f);
-    show([grant({ look: [{ cwid: "bob", opp: "g", why: null, flag: null }] })]);
+    return posts;
+  };
+  const row = (cwid: string) => ({ id: `s-${cwid}`, opportunityId: "g", cwid, by: "adm1", byName: "Ada Admin", at: "2026-12-30T15:00:00Z" });
+  const both = grant({ look: [{ cwid: "bob", opp: "g", why: null, flag: null }] });
+
+  it("writes to each person in Matcha's form, and records each once", async () => {
+    const write = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
+    const posts = server(([c]) =>
+      c === "ann"
+        ? { contacts: [{ cwid: "ann", email: "ann@example.org" }], sent: [row("ann")] }
+        : { missing: [{ cwid: "bob", name: "Bob Zeal" }] },
+    );
+    show([both]);
     fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
     const dialog = screen.getByRole("dialog");
-    const [ann, bob] = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
-    expect([ann.checked, bob.checked]).toEqual([true, false]);
-    fireEvent.click(bob);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Open in my email" }));
-    expect(await screen.findByText(/no email address for Bob Zeal/)).toBeTruthy();
-    expect(JSON.parse(String(f.mock.calls[0][1]?.body))).toEqual({ opportunityIds: ["g"], cwids: ["ann", "bob"] });
+    const boxes = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, false]);
+    fireEvent.click(boxes[1]);
+    const ann = within(dialog).getByRole("region", { name: "Message to Ann Abel" });
+    expect(await within(ann).findByText("Dear Dr. Abel,")).toBeTruthy();
+    // What the page says about her is not repeated to her.
+    expect(ann.textContent).toContain("Why I thought of you:Your grant “Asthma work by ann”");
+    expect(ann.textContent).not.toContain("Runs an asthma cohort");
+    expect(ann.textContent).toContain("Best regards,Ada AdminExample Dept, Weill Cornell Medicine");
+
+    fireEvent.click(within(ann).getByRole("button", { name: "Copy" }));
+    expect(await within(ann).findByText(/^Copied/)).toBeTruthy();
+    expect(within(ann).getByText("ann@example.org")).toBeTruthy();
+    fireEvent.click(within(ann).getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    const bob = within(dialog).getByRole("region", { name: "Message to Bob Zeal" });
+    await within(bob).findByText("Dear Dr. Zeal,");
+    fireEvent.click(within(bob).getByRole("button", { name: "Open in my email" }));
+    expect(await within(bob).findByText(/no email address for Bob Zeal/)).toBeTruthy();
+    expect(within(bob).queryByRole("button")).toBeNull();
+    expect(posts).toEqual([
+      { opportunityIds: ["g"], cwids: ["ann"] },
+      { opportunityIds: ["g"], cwids: ["bob"] },
+    ]);
+
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText(/✓ Sent to Ann Abel/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));
     expect(screen.getByText(/by Ada Admin/)).toBeTruthy();
-    f.mockResolvedValue(Response.json({ removed: 1 }));
     fireEvent.click(screen.getByRole("button", { name: /Remove what was sent to Ann Abel/ }));
     expect(await screen.findByText(/Nothing sent yet/)).toBeTruthy();
+  });
+
+  it("writes one group message that names nobody and gives no reasons", async () => {
+    const posts = server(() => ({ missing: [{ cwid: "bob", name: "Bob Zeal" }], sent: [row("ann")] }));
+    show([both]);
+    fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    fireEvent.click(within(dialog).getAllByRole("checkbox")[1]);
+    fireEvent.click(within(dialog).getByRole("radio", { name: /One group message/ }));
+    const group = within(dialog).getByRole("region", { name: "Group message" });
+    expect(await within(group).findByText("Dear colleague,")).toBeTruthy();
+    expect(group.textContent).not.toMatch(/Why I thought of you|Abel|Zeal/);
+    expect(within(dialog).queryByRole("region", { name: "Message to Ann Abel" })).toBeNull();
+    fireEvent.click(within(group).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(group).getByRole("textbox"), { target: { value: "My own words" } });
+    fireEvent.click(within(group).getByRole("button", { name: "Open in my email" }));
+    expect(await within(group).findByText(/no email address for Bob Zeal/)).toBeTruthy();
+    expect((within(group).getByRole("textbox") as HTMLTextAreaElement).value).toBe("My own words");
+    expect(posts).toEqual([{ opportunityIds: ["g"], cwids: ["ann", "bob"] }]);
   });
 
   it("offers no Remove on what someone else sent", () => {

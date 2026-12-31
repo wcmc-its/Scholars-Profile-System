@@ -228,6 +228,11 @@ function escapeHtml(t: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** Escaped text with its web addresses as links: a pasted address isn't clickable otherwise. */
+function linkHtml(t: string): string {
+  return escapeHtml(t).replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)\S)*[^\s.,;:)&]/g, (u) => `<a href="${u}">${u}</a>`);
+}
+
 /**
  * The HTML copy of a plain-text message: real `<ul>` bullets and the two labels in bold, all text
  * escaped. Outlook renders pasted HTML with no font in Times, hence the wrapper's font.
@@ -236,9 +241,9 @@ export function emailBodyToHtml(body: string): string {
   const html = parseEmailBody(body)
     .map((b) =>
       b.kind === "ul"
-        ? `<ul>${b.items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`
+        ? `<ul>${b.items.map((i) => `<li>${linkHtml(i)}</li>`).join("")}</ul>`
         : `<p style="margin:0 0 12px">${b.lines
-            .map((l) => (l.label ? `<b>${escapeHtml(l.label)}</b>` : "") + escapeHtml(l.text))
+            .map((l) => (l.label ? `<b>${escapeHtml(l.label)}</b>` : "") + linkHtml(l.text))
             .join("<br>")}</p>`,
     )
     .join("");
