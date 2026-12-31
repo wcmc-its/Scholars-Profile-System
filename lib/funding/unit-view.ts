@@ -61,6 +61,8 @@ export type SentRow = {
   byName: string | null;
   /** ISO time. Rows sent together share it. */
   at: string;
+  /** Scholars sent it. False = a draft: nobody knows if it was sent. */
+  emailed: boolean;
 };
 
 export type UnitView = {

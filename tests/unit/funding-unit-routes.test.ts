@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   session: vi.fn(), scope: vi.fn(), evidence: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(), scholars: vi.fn(), count: vi.fn(),
+  mail: vi.fn(), superuser: vi.fn(), updateMany: vi.fn(),
 }));
+vi.mock("@/lib/edit/mailer", () => ({ sendMail: m.mail }));
+vi.mock("@/lib/auth/superuser", async (o) => ({ ...(await o<object>()), isSuperuser: m.superuser }));
 vi.mock("@/lib/auth/effective-identity", () => ({
   getEffectiveEditSession: m.session,
   impersonationActive: () => false,
@@ -28,6 +31,7 @@ vi.mock("@/lib/db", () => ({
         createMany: m.createMany,
         findMany: async () => m.createMany.mock.calls[0][0].data.map((d: object, i: number) => ({ id: BigInt(i + 1), ...d })),
         deleteMany: m.deleteMany,
+        updateMany: m.updateMany,
       },
     },
   },
@@ -55,11 +59,16 @@ beforeEach(() => {
   m.scope.mockResolvedValue([{ name: "Allergy", cwids: ["ann", "bob"] }]);
   m.evidence.mockResolvedValue({ ann: [] });
   m.count.mockImplementation(async ({ where }) => where.opportunityId.in.length);
-  m.scholars.mockResolvedValue([
-    { cwid: "ann", preferredName: "Ann Lee", email: "ann@example.org", roleCategory: "full_time_faculty" },
-    { cwid: "bob", preferredName: "Bob Ray", email: null, roleCategory: "full_time_faculty" },
-  ]);
+  m.scholars.mockImplementation(async ({ where }) =>
+    [
+      { cwid: "ann", preferredName: "Ann Lee", email: "ann@example.org", roleCategory: "full_time_faculty" },
+      { cwid: "bob", preferredName: "Bob Ray", email: null, roleCategory: "full_time_faculty" },
+    ].filter((p) => where.cwid.in.includes(p.cwid)),
+  );
   m.deleteMany.mockResolvedValue({ count: 1 });
+  m.mail.mockResolvedValue({ messageId: "ses-1" });
+  m.superuser.mockResolvedValue(true);
+  vi.stubEnv("SPS_ENV", "staging");
 });
 
 describe("sender", () => {
@@ -119,5 +128,60 @@ describe("send", () => {
     expect((await call(DELETE, "DELETE", { ids: ["7"] })).status).toBe(200);
     expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [7n] }, sentBy: "adm1" } });
     expect((await call(DELETE, "DELETE", { ids: ["7; drop"] })).status).toBe(400);
+  });
+});
+
+describe("sending from Scholars", () => {
+  const message = { subject: "Funding opportunity: A grant", body: "Dear Dr. Lee,\n\nSee https://example.org/call" };
+  const send = (cwid: string, o: object = {}) => post({ opportunityIds: ["g:1"], cwids: [cwid], message, ...o });
+
+  it("emails the signed-in person, never the faculty member, and records the message", async () => {
+    const res = await send("ann");
+    expect(await res.json()).toMatchObject({ sent: [{ cwid: "ann", emailed: true }] });
+    expect(m.mail).toHaveBeenCalledTimes(1);
+    const mail = m.mail.mock.calls[0][0];
+    expect(mail).toMatchObject({
+      to: "ada@example.org",
+      replyTo: "ada@example.org",
+      subject: "[Test, for Ann Lee] Funding opportunity: A grant",
+    });
+    expect(JSON.stringify(mail)).not.toContain("ann@example.org");
+    expect(mail.text).toContain("Sent from WCM Scholars for Ada Admin.");
+    expect(mail.html).toContain('<a href="https://example.org/call">');
+    expect(m.updateMany).toHaveBeenCalledWith({ where: { id: { in: [1n] } }, data: { messageId: "ses-1" } });
+  });
+
+  it.each([
+    ["production", () => vi.stubEnv("SPS_ENV", "prod")],
+    ["an unknown environment", () => vi.stubEnv("SPS_ENV", undefined)],
+    ["someone who isn't a superuser", () => m.superuser.mockResolvedValue(false)],
+  ])("is refused in or for %s, and nothing is recorded", async (_, given) => {
+    given();
+    expect((await send("ann")).status).toBe(403);
+    expect(await (await SENDER()).json()).toMatchObject({ canSend: false });
+    expect(m.mail).not.toHaveBeenCalled();
+    expect(m.createMany).not.toHaveBeenCalled();
+    // Drafts still work.
+    expect((await post({ opportunityIds: ["g:1"], cwids: ["ann"] })).status).toBe(200);
+  });
+
+  it("refuses other units' people, a group, and an empty message", async () => {
+    expect((await send("eve")).status).toBe(403);
+    expect((await send("ann", { cwids: ["ann", "bob"] })).status).toBe(400);
+    expect((await send("ann", { message: { subject: "x", body: " " } })).status).toBe(400);
+    expect((await send("ann", { message: null })).status).toBe(400);
+    expect(m.mail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing for someone with no address", async () => {
+    expect(await (await send("bob")).json()).toMatchObject({ missing: [{ cwid: "bob" }], sent: [] });
+    expect(m.mail).not.toHaveBeenCalled();
+  });
+
+  it("removes the record when the email fails", async () => {
+    m.mail.mockRejectedValue(new Error("down"));
+    expect((await send("ann")).status).toBe(500);
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [1n] } } });
+    expect(m.updateMany).not.toHaveBeenCalled();
   });
 });
