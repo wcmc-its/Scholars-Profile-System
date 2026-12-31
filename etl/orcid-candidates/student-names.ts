@@ -1,8 +1,8 @@
 /**
- * Names for the PhD students ED no longer lists. `student_phd_program` takes its names
- * from `ou=people`, which drops people after they leave (1,302 of 1,974 rows had none on
- * 2026-12-31), so the weekly registry sweep could never match them to an ORCID record.
- * ReCiterDB `identity` keeps the names: fill the empty ones, never touch the rest.
+ * Names for `student_phd_program` rows that have none. The ED import that writes the table
+ * runs only by hand and `ou=people` need not list a former student, so on 2026-12-31 all
+ * 1,974 rows had no name and the weekly registry sweep could match none of them to an
+ * ORCID record. ReCiterDB `identity` has the names: fill the empty ones, never touch the rest.
  *
  * Runs inside the nightly etl:orcid-candidates, which has the ReCiterDB login the weekly
  * sweep lacks.
