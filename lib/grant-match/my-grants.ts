@@ -18,6 +18,9 @@ const BROAD_AT = 60;
 /** Center and training programs, which a few leaders apply for on behalf of the school. */
 const PROGRAM = /\b(P30|UL1|K12|T\d\d)\b/;
 
+export const isBroadCall = (strong: number, title: string, mechanism: string | null): boolean =>
+  strong >= BROAD_AT || PROGRAM.test(`${title} ${mechanism ?? ""}`);
+
 export type MyGrant = {
   opportunityId: string;
   title: string;
@@ -110,8 +113,7 @@ export async function loadMyGrants(cwid: string, now = new Date()): Promise<MyGr
       awardCeiling: g.awardCeiling === null ? null : Number(g.awardCeiling),
       about: reading.about,
       who: reading.who,
-      broad:
-        (strongCount.get(g.opportunityId) ?? 0) >= BROAD_AT || PROGRAM.test(`${g.title} ${g.mechanism ?? ""}`),
+      broad: isBroadCall(strongCount.get(g.opportunityId) ?? 0, g.title, g.mechanism),
       evidence: profile ? evidenceFor(text, profile) : [],
     };
   });

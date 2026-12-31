@@ -103,6 +103,7 @@ vi.mock("@/lib/edit/administrators", () => ({
   isAdministratorsTabVisible: () => false,
   loadOwnerManagedUnitScope: async () => [],
 }));
+vi.mock("@/lib/funding/unit-scope", () => ({ loadFundingUnits: async () => [] }));
 vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: async () => false }));
 vi.mock("@/lib/edit/cancer-center-reports", () => ({
   loadReportableUnitsForActor: async () => [],

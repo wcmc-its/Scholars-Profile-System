@@ -236,6 +236,8 @@ const VERDICT: Record<string, "allow" | "deny"> = {
   "functional-roles": "deny",
   // Counts the signed-in person's own use of the funding list: no role is involved.
   "funding/event": "deny",
+  // Only someone who administers or leads a unit, for that unit's own people.
+  "funding-insights/send": "deny",
   grant: "deny",
   // #3071 — a content editor reads the grant attribution queue, never decides it.
   "grant-attribution/decision": "deny",

@@ -273,6 +273,13 @@ export const INTENDED_MATRIX: MatrixRow[] = [
       "2026-12-30 — and Funding Opportunities, for the Research Dean's office",
   },
   {
+    name: "department chair with no administrator grant",
+    session: sess(),
+    grants: grants({ viewerRunsFundingUnit: true }),
+    expect: ["funding"],
+    pins: "2026-12-30 — leading a unit opens Funding Opportunities for its people, not Activity or ORCID coverage",
+  },
+  {
     name: "pure data_sharing_viewer",
     session: sess({ isDataSharingViewer: true }),
     grants: grants(),

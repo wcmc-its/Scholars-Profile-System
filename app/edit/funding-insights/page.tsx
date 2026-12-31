@@ -1,14 +1,16 @@
 /**
  * `/edit/funding-insights` — "Funding Opportunities": are open grants reaching the right faculty
  * while there is still time to apply? Superusers, the Development role, and anyone given it on the
- * Administrators page. "Pipeline health" is for superusers, and its grants are not sent to anyone
- * else. Use by name is not sent to someone here only through the Development role. The list of
- * grants itself is Browse grants, `/edit/funding`.
+ * Administrators page see the whole school. "Pipeline health" is for superusers, and its grants are
+ * not sent to anyone else. Use by name is not sent to someone here only through the Development role.
+ * A unit's administrators and leaders get the unit view instead: the grants that suit their own
+ * people. The list of grants itself is Browse grants, `/edit/funding`.
  */
 import { notFound, redirect } from "next/navigation";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { FundingInsights } from "@/components/edit/funding-insights";
+import { FundingUnitView } from "@/components/edit/funding-unit-view";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
@@ -16,6 +18,8 @@ import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { loadFundingUse, loadInsightGrants } from "@/lib/funding/insights.server";
+import { loadFundingScope } from "@/lib/funding/unit-scope";
+import { loadUnitView } from "@/lib/funding/unit-view.server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,15 +38,18 @@ export default async function FundingInsightsPage({
   if (!(await canViewDashboard(session, "funding"))) notFound();
 
   const seesUse = session.isSuperuser || (await registryAdmitsDashboard(session.cwid, "funding"));
+  const wholeSchool = seesUse || session.isDeveloper === true;
   const now = new Date();
-  const [params, grants, use, pendingSlugRequests, pendingHonors] = await Promise.all([
+  const [params, grants, use, unit, pendingSlugRequests, pendingHonors] = await Promise.all([
     searchParams,
-    loadInsightGrants(now, session.isSuperuser),
+    wholeSchool ? loadInsightGrants(now, session.isSuperuser) : [],
     seesUse ? loadFundingUse(now) : null,
+    wholeSchool ? null : loadFundingScope(session.cwid, db.read).then((s) => loadUnitView(s, now)),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : null,
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : null,
   ]);
 
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   return (
     <ConsoleShell
       active="funding"
@@ -50,15 +57,21 @@ export default async function FundingInsightsPage({
       pendingSlugRequests={pendingSlugRequests}
       pendingHonors={pendingHonors}
     >
-      <FundingInsights
-        grants={grants}
-        use={use}
-        pipeline={session.isSuperuser}
-        today={now.toLocaleDateString("en-CA", { timeZone: "America/New_York" })}
-        initial={Object.fromEntries(
-          Object.entries(params).flatMap(([k, v]) => (typeof v === "string" && v ? [[k, v]] : [])),
-        )}
-      />
+      {unit ? (
+        <FundingUnitView view={unit} today={today} viewer={session.cwid} />
+      ) : (
+        <FundingInsights
+          grants={grants}
+          use={use}
+          pipeline={session.isSuperuser}
+          today={today}
+          initial={Object.fromEntries(
+            Object.entries(params).flatMap(([k, v]) =>
+              typeof v === "string" && v ? [[k, v]] : [],
+            ),
+          )}
+        />
+      )}
     </ConsoleShell>
   );
 }

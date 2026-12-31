@@ -57,6 +57,7 @@ import { isOrgUnitRoleConsoleTabVisible } from "@/lib/edit/org-unit-role-flags";
 import { canReviewTitles } from "@/lib/edit/titles-queue";
 import { isGrantAttributionQueueTabVisible } from "@/lib/edit/grant-attribution-queue";
 import { adminsPeopleUnit, isOrcidQueueTabVisible } from "@/lib/edit/orcid-queue";
+import { loadFundingUnits } from "@/lib/funding/unit-scope";
 
 // ---------------------------------------------------------------------------
 // Tab ids — one per `AdminSubnavActive` entry in `admin-subnav.tsx`, minus
@@ -133,6 +134,9 @@ export interface ConsoleGrants {
   /** Holds an institution or college grant, either role. Feeds `orcidCoverage`
    *  (scoped to that institution or college). */
   viewerAdminsInstitution?: boolean;
+  /** Administers or leads a department, division or center (`loadFundingUnits`; the page gate reads
+   *  the same). Feeds `funding` (the unit view), never a console role. */
+  viewerRunsFundingUnit?: boolean;
   /** Cornell college grants (`ManageableUnits.colleges`), either role. Opens
    *  Profiles, Org units, the ORCID queue and ORCID coverage for that college's
    *  people only; never a console role (no Reports, no Matcha). */
@@ -204,6 +208,7 @@ export const CONSOLE_GRANT: Record<keyof ConsoleGrants, ((g: ConsoleGrants) => b
   viewerAdminsScopedUnit: null,
   viewerAdminsPeopleUnit: null,
   viewerAdminsInstitution: null,
+  viewerRunsFundingUnit: null,
   // Not a console role: a college admin gets their own people's pages only,
   // never the WCM-wide Everyone reports (`isConsoleRoleHolder`).
   collegeCount: null,
@@ -327,7 +332,7 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // Superuser or research_security_viewer only (plus an explicit ad hoc grant).
   researchSecurity: (s, g) => dashboardVisible(s, "research-security", g),
 
-  // Superuser, the Development role, or an ad hoc grant.
+  // Superuser, the Development role, an ad hoc grant, or someone who runs a unit (its people only).
   funding: (s, g) => dashboardVisible(s, "funding", g),
 
   // Gap 4 (usage half): any org-unit UnitAdmin grant (never `institution` —
@@ -395,13 +400,14 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
  */
 export const loadConsoleGrants = cache(
   async (session: EditSession, db: PrismaClient): Promise<ConsoleGrants> => {
-    const [ownerScope, units, reportable, usage, reportAccess, dashboards] = await Promise.all([
+    const [ownerScope, units, reportable, usage, reportAccess, dashboards, fundingUnits] = await Promise.all([
       session.isSuperuser ? Promise.resolve([]) : loadOwnerManagedUnitScope(session, db),
       loadManageableUnits(session.cwid, db, { allCores: session.isCoreDirector === true }),
       loadReportableUnitsForActor(session, db, REPORTABLE_KINDS, { includeProgramless: true }),
       canViewUsage(session, db),
       hasAnyReportAccess(session.cwid),
       registryDashboards(session.cwid),
+      loadFundingUnits(session.cwid, db),
     ]);
     return {
       ownerUnitCount: ownerScope.length,
@@ -412,6 +418,7 @@ export const loadConsoleGrants = cache(
         units.departments.length + units.divisions.length + units.centers.length > 0,
       viewerAdminsPeopleUnit: adminsPeopleUnit(units),
       viewerAdminsInstitution: units.institutions.length + units.colleges.length > 0,
+      viewerRunsFundingUnit: fundingUnits.length > 0,
       collegeCount: units.colleges.length,
       reportAccessCount: reportAccess ? 1 : 0,
       dashboards,

@@ -20,6 +20,8 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+vi.mock("@/lib/funding/unit-scope", () => ({ loadFundingUnits: async () => [] }));
+
 import { registryDashboards, registryHasAnyReporting } from "@/lib/auth/functional-role-authz";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { DASHBOARDS, dashboardsFromScopes, normalizeScopes } from "@/lib/edit/functional-roles";
