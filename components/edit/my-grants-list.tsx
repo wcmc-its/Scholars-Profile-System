@@ -56,13 +56,13 @@ function DueDate({ grant }: { grant: MyGrant }) {
     );
   const days = daysLeft(grant.dueDate);
   const kind = DUE_KIND[grant.dueDateKind ?? ""];
+  // Past a year the date says enough.
+  const left = days > 365 ? null : days <= 0 ? "Today" : days === 1 ? "1 day" : `${days} days`;
+  const note = [left, grant.status === "forecasted" ? "expected" : null].filter(Boolean).join(", ");
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 sm:block">
       <div className={`font-medium whitespace-nowrap ${days <= SOON_DAYS ? "text-apollo-amber" : ""}`}>{shortDate(grant.dueDate)}</div>
-      <div className="text-muted-foreground text-xs">
-        {days <= 0 ? "Today" : days === 1 ? "1 day" : `${days} days`}
-        {grant.status === "forecasted" ? ", expected" : ""}
-      </div>
+      {note ? <div className="text-muted-foreground text-xs">{note}</div> : null}
       {kind ? <div className="text-muted-foreground text-xs">{kind}</div> : null}
     </div>
   );

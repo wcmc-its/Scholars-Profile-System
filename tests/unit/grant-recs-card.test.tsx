@@ -447,6 +447,7 @@ describe("GrantRecsCard — AI matches", () => {
     vi.stubGlobal("fetch", wire([
       ai("Soon", { dueDate: "2027-01-05", dueDateKind: "letter of intent" }),
       ai("Far", { dueDate: "2027-12-01" }),
+      ai("Farther", { dueDate: "2044-08-22", awardCeiling: 999_999_999 }),
       ai("Planned", { status: "forecasted" }),
       ai("Rolling"),
     ]));
@@ -455,6 +456,8 @@ describe("GrantRecsCard — AI matches", () => {
     expect(screen.getByText("6 days")).toBeTruthy();
     expect(screen.getByText("Letter of intent")).toBeTruthy();
     expect(screen.getByText("Dec 1, 2027").className).not.toContain("text-apollo-amber");
+    expect(screen.getByText("Aug 22, 2044").parentElement!.textContent).toBe("Aug 22, 2044");
+    expect(screen.getByText(/up to \$1B/)).toBeTruthy();
     expect(screen.getByText("Date not set yet")).toBeTruthy();
     expect(screen.getByText("Any time")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Saved/ })).toBeNull(); // This viewer can't save.
