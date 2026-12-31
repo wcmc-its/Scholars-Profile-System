@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * "Best people" for one grant on `/edit/grant-matcha`: the faculty the AI matched, in two
+ * "Best people" for one grant, on `/edit/grant-matcha` and behind the counts on
+ * `/edit/funding-insights`: the faculty the AI matched, in two
  * sections. The list arrives with the page; each person's related work is loaded for the rows on
  * screen only, because it needs their whole profile. There are no rank numbers, because places
  * from different blocks of people can't be compared.
@@ -17,6 +18,32 @@ export const GRANT_PEOPLE_PATH = "/api/edit/grant-matcha/people";
 const EVIDENCE_AT_ONCE = 5;
 const STRONG_FIRST = 8;
 const LOOK_FIRST = 5;
+
+/** The grant's best people. `null` while loading, "failed" when the request did. */
+export function useGrantPeople(id: string | null): GrantPeople | "failed" | null {
+  const [loaded, setLoaded] = useState<{ id: string; result: GrantPeople | "failed" } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    fetch(`${GRANT_PEOPLE_PATH}?opp=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as GrantPeople;
+      })
+      .catch(() => "failed" as const)
+      .then((result) => {
+        if (active) setLoaded({ id, result });
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  // Lags a change of `id` by a render.
+  return loaded && loaded.id === id ? loaded.result : null;
+}
 
 function PersonRow({ person, evidence }: { person: GrantPerson; evidence: Evidence[] | undefined }) {
   const { name, slug, title, department, areas, why, note } = person;

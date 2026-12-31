@@ -8,7 +8,14 @@
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { GrantBestPeople, useGrantPeople } from "@/components/edit/grant-best-people";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   BOXES,
   byDeadline,
@@ -296,6 +303,35 @@ function GrantName({ g }: { g: InsightGrant }) {
   );
 }
 
+function FitPeople({ id }: { id: string }) {
+  const result = useGrantPeople(id);
+  if (result === null) return <p className={`${MUTED} text-sm`}>Loading people…</p>;
+  if (result === "failed" || result.state === "unread")
+    return <p className="text-sm">The people didn&rsquo;t load. Close this and try again.</p>;
+  return <GrantBestPeople opportunityId={id} result={result} />;
+}
+
+/** How many people fit, opening who they are over the list it sits in. */
+function Fits({ g }: { g: InsightGrant }) {
+  const label = g.strong
+    ? `${fmt(g.strong)} strong ${g.strong === 1 ? "fit" : "fits"}`
+    : "Worth a look only";
+  return (
+    <Dialog>
+      <DialogTrigger aria-label={`${g.title}: ${label}, open people`} className={`${LINK} block`}>
+        {label}
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+        <DialogTitle className="pr-8 leading-snug">{g.title}</DialogTitle>
+        <DialogDescription>{g.sponsor}</DialogDescription>
+        <div>
+          <FitPeople id={g.id} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function GrantTable({
   grants,
   today,
@@ -341,11 +377,7 @@ function GrantTable({
               </td>
               <td className={`${TD} whitespace-nowrap`}>
                 {GRANT_STATES[g.state]}
-                {g.state === "matched" ? (
-                  <span className={`${MUTED} block`}>
-                    {g.strong} strong {g.strong === 1 ? "fit" : "fits"}
-                  </span>
-                ) : null}
+                {g.state === "matched" ? <Fits g={g} /> : null}
               </td>
             </tr>
           ))}

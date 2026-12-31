@@ -33,7 +33,7 @@ import {
   OpportunityFactsLine,
   SourceBadge,
 } from "@/components/edit/opportunity-browse";
-import { GRANT_PEOPLE_PATH, GrantBestPeople } from "@/components/edit/grant-best-people";
+import { GrantBestPeople, useGrantPeople } from "@/components/edit/grant-best-people";
 import { MatchaPanel, type EligibilityRequirements } from "@/components/edit/matcha-panel";
 import type { CareerStage } from "@/lib/career-stage";
 import { careerStagesOf, facultyPiMayHold, requirementsFrom } from "@/lib/funding/screening";
@@ -169,32 +169,6 @@ function ClampedSynopsis({ text, sourceUrl }: { text: string; sourceUrl: string 
 // per-row eligibility labels from it server-side, and a route cannot import a client
 // component. Re-exported so existing consumers (and its test suite) keep resolving here.
 export { requirementsFrom };
-
-/** The grant's best people. `null` while loading, "failed" when the request did. */
-function useGrantPeople(id: string | null): GrantPeople | "failed" | null {
-  const [loaded, setLoaded] = useState<{ id: string; result: GrantPeople | "failed" } | null>(null);
-  useEffect(() => {
-    if (!id) return;
-    let active = true;
-    fetch(`${GRANT_PEOPLE_PATH}?opp=${encodeURIComponent(id)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-    })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        return (await r.json()) as GrantPeople;
-      })
-      .catch(() => "failed" as const)
-      .then((result) => {
-        if (active) setLoaded({ id, result });
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
-  // Like `status` in the panel, this lags the URL by a render.
-  return loaded && loaded.id === id ? loaded.result : null;
-}
 
 /**
  * "Best people" and "Matcha search" for a grant the AI has read; just Matcha, with no tabs, for

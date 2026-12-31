@@ -250,6 +250,29 @@ describe("FundingInsights", () => {
     ]);
   });
 
+  it("opens the people behind a strong fit count, over the list, and leaves the list open", async () => {
+    const person = {
+      cwid: "ann", slug: "ann-example", name: "Ann Example", title: "Professor", department: "Medicine",
+      areas: [], mark: 3, why: "Leads a trial in this area.", note: null,
+    };
+    const fetched = vi.fn(async () =>
+      Response.json({ state: "read", who: "", people: [person, { ...person, cwid: "bo", name: "Bo Example", mark: 2 }] }),
+    );
+    vi.stubGlobal("fetch", fetched);
+    show([grant({ id: "g1", title: "Matched", state: "matched", strong: 1 }), grant({ id: "g2", title: "Looks", state: "matched" })]);
+    fireEvent.click(count("Matched to faculty: 2, open list"));
+    expect(screen.getByText("Worth a look only")).toBeTruthy();
+    expect(fetched).not.toHaveBeenCalled();
+    fireEvent.click(count("Matched: 1 strong fit, open people"));
+    expect((await screen.findByRole("link", { name: "Ann Example" })).getAttribute("href")).toContain("ann-example");
+    expect(within(screen.getByRole("region", { name: "Strong fit" })).queryByText("Bo Example")).toBeNull();
+    expect(fetched.mock.calls.map((c: unknown[]) => c[0])).toEqual(["/api/edit/grant-matcha/people?opp=g1"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.queryByText("Ann Example")).toBeNull();
+    expect(screen.getByText("2 in this list")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
   it("leaves grants nobody has read out of what our faculty can apply for", () => {
     show([
       grant({ title: "Read" }),
