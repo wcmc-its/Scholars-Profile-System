@@ -56,6 +56,9 @@
  * counted. `scholar.orcid` (WCM Identity) is untouched — this table is read by
  * `/edit/orcid-coverage` only.
  *
+ * It also fills the missing names in `student_phd_program` (`student-names.ts`), which
+ * the weekly registry sweep matches on.
+ *
  * Usage: `npm run etl:orcid-candidates`. Runs on the sources task family
  * (needs `SCHOLARS_RECITERDB_*`).
  */
@@ -77,6 +80,7 @@ import {
   splitProposals,
   toProposals,
 } from "./rpm-proposal";
+import { fillStudentNames } from "./student-names";
 
 const ORCID_PATTERN = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
 const BATCH = 500;
@@ -596,6 +600,8 @@ async function main(): Promise<number> {
         `ORCID records ${r.fetched} fetched, ${r.fetchFailed} failed.`,
     );
   }
+  // Last, so a failure here fails the run loudly with the mirror already written.
+  await fillStudentNames();
   return keep.length;
 }
 
