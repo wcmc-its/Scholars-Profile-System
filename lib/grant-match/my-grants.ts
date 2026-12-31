@@ -25,6 +25,10 @@ const PROGRAM = /\b(P01|P20|P30|P41|P50|U54|UG1|UL1|UM1|K12|T\d\d)\b/;
 const shows = (m: { mark: number | null; closeMark: number | null }) =>
   m.closeMark === 3 || (m.mark === 3 && m.closeMark !== 0);
 
+/** The unit view of Funding Opportunities uses it too. */
+export const isBroadCall = (strong: number, title: string, mechanism: string | null): boolean =>
+  strong >= BROAD_AT || PROGRAM.test(`${title} ${mechanism ?? ""}`);
+
 export type MyGrant = {
   opportunityId: string;
   title: string;
@@ -142,8 +146,7 @@ export async function loadMyGrants(cwid: string, now = new Date()): Promise<MyGr
       checkWho: Boolean(reading.who) && (Boolean(eligibility.window || eligibility.member) || eligibility.senior === "no"),
       why: match.closeWhy,
       stretch: match.closeMark === 2,
-      broad:
-        (strongCount.get(g.opportunityId) ?? 0) >= BROAD_AT || PROGRAM.test(`${g.title} ${g.mechanism ?? ""}`),
+      broad: isBroadCall(strongCount.get(g.opportunityId) ?? 0, g.title, g.mechanism),
       evidence: profile ? evidenceFor(text, profile) : [],
     };
   });

@@ -1,0 +1,282 @@
+/** The unit view of Funding Opportunities: what is loaded, how it is grouped, and the page. */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  list: vi.fn(), scholars: vi.fn(), opportunities: vi.fn(), matches: vi.fn(), groupBy: vi.fn(), sent: vi.fn(),
+}));
+vi.mock("@/lib/funding/list", () => ({ loadFundingList: h.list }));
+vi.mock("@/lib/edit/person-names", () => ({ resolvePersonNames: async () => new Map([["adm1", "Ada Admin"]]) }));
+vi.mock("@/lib/grant-match/best-people", async () => ({
+  shownMark: (m: { mark: number | null; closeMark: number | null }) => {
+    const x = m.closeMark ?? m.mark;
+    return x === 3 || x === 2 ? x : null;
+  },
+  evidenceFor: vi.fn(),
+}));
+vi.mock("@/lib/api/profile", () => ({ getScholarFullProfileBySlug: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  db: {
+    read: {
+      scholar: { findMany: h.scholars },
+      opportunity: { findMany: h.opportunities },
+      opportunityMatch: { findMany: h.matches, groupBy: h.groupBy },
+      fundingSent: { findMany: h.sent },
+    },
+  },
+}));
+
+import { FundingUnitView } from "@/components/edit/funding-unit-view";
+import type { FundingListItem } from "@/lib/funding/list";
+import { groupsOf, type UnitGrant, type UnitView } from "@/lib/funding/unit-view";
+import { loadUnitView, stageNote } from "@/lib/funding/unit-view.server";
+
+const TODAY = "2026-12-30";
+const NOW = new Date(`${TODAY}T12:00:00Z`);
+const ANSWERS = {
+  school: "yes", trainee: "?", aimed: "?", staff: "?", early: "?", senior: "?", phd: "?", md: "?", part: "?",
+  member: "", window: "", quote: "",
+} as const;
+const item = (o: Partial<FundingListItem>) =>
+  ({
+    id: "g1", title: "A grant", sponsor: "Example Foundation", url: "https://example.org", status: "open",
+    due: "2027-03-01", dueKind: "application", federal: false, limited: false, area: null, amount: null,
+    wcmLimit: null, wcmDeadline: null, ...o,
+  }) as FundingListItem;
+const reading = (id: string, o: object = {}) => ({
+  opportunityId: id,
+  title: id,
+  mechanism: null,
+  reading: { about: "Asthma research.", who: "", anyField: false, eligibility: ANSWERS, rosterHash: "h", ...o },
+});
+const scholar = (cwid: string, preferredName: string, title = "Assistant Professor of Medicine") => ({
+  cwid, slug: cwid, preferredName, primaryTitle: title, division: { name: "Allergy" },
+  appointments: [{ title, startDate: new Date("2020-07-01"), endDate: null }],
+});
+const match = (opportunityId: string, cwid: string, mark: number | null, closeMark: number | null = null) => ({
+  opportunityId, cwid, mark, closeMark, closeWhy: null,
+});
+const load = () => loadUnitView([{ name: "Allergy", cwids: ["ann", "bob"] }], NOW);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  h.list.mockResolvedValue([item({})]);
+  h.scholars.mockResolvedValue([scholar("bob", "Bob Zeal"), scholar("ann", "Ann Abel")]);
+  h.opportunities.mockResolvedValue([reading("g1")]);
+  h.matches.mockResolvedValue([match("g1", "bob", 3), match("g1", "ann", 3)]);
+  h.groupBy.mockResolvedValue([{ opportunityId: "g1", _count: { _all: 2 } }]);
+  h.sent.mockResolvedValue([]);
+});
+
+describe("loadUnitView", () => {
+  it("asks only for the unit's people, and lists them by last name", async () => {
+    const v = await load();
+    expect(h.matches.mock.calls[0][0].where).toEqual({ cwid: { in: ["ann", "bob"] } });
+    expect(v.grants[0].strong.map((m) => m.cwid)).toEqual(["ann", "bob"]);
+  });
+
+  it("an empty scope shows nobody, even if a match came back", async () => {
+    h.scholars.mockResolvedValue([]);
+    const v = await loadUnitView([], NOW);
+    expect(h.scholars.mock.calls[0][0].where.cwid).toEqual({ in: [] });
+    expect(v).toMatchObject({ grants: [], people: {}, unmatched: false });
+  });
+
+  it("never sends a rejected match, or someone who isn't active full-time faculty", async () => {
+    h.matches.mockResolvedValue([match("g1", "ann", 3, 0), match("g1", "bob", 2), match("g1", "left", 3)]);
+    const v = await load();
+    expect(v.grants[0]).toMatchObject({ strong: [], look: [{ cwid: "bob" }] });
+    expect(Object.keys(v.people)).toEqual(["bob"]);
+    expect(v.unmatched).toBe(true);
+  });
+
+  it("counts what was compared, and leaves out what faculty can't apply for", async () => {
+    const ids = ["g1", "wait", "closed", "holders"];
+    h.list.mockResolvedValue(ids.map((id) => item({ id, title: id === "holders" ? "Emergency Competitive Revision" : id })));
+    h.opportunities.mockResolvedValue([
+      reading("g1"),
+      reading("wait", { rosterHash: null }),
+      reading("closed", { eligibility: { ...ANSWERS, school: "no" } }),
+      reading("holders"),
+    ]);
+    h.matches.mockResolvedValue(ids.map((id) => match(id, "ann", 3)));
+    const v = await load();
+    expect(v.grants.map((g) => g.id)).toEqual(["g1"]);
+    expect([v.read, v.total]).toEqual([2, 3]);
+  });
+
+  it("makes one row of a call's versions, with each person once", async () => {
+    h.list.mockResolvedValue([
+      item({ id: "b", title: "Asthma Pilots (R01 Not Allowed)", due: "2027-03-05" }),
+      item({ id: "a", title: "Asthma Pilots (R01 Required)", due: "2027-02-05" }),
+    ]);
+    h.opportunities.mockResolvedValue([reading("a"), reading("b")]);
+    h.matches.mockResolvedValue([match("a", "ann", 2), match("b", "ann", 3), match("b", "bob", 2)]);
+    const [g, ...rest] = (await load()).grants;
+    expect(rest).toEqual([]);
+    expect(g).toMatchObject({
+      id: "a",
+      also: [{ label: "R01 Not Allowed", due: "2027-03-05" }],
+      strong: [{ cwid: "ann", opp: "b" }],
+      look: [{ cwid: "bob" }],
+    });
+  });
+
+  it("sets broad calls apart by how many fit school-wide, and sends no such count", async () => {
+    h.groupBy.mockResolvedValue([{ opportunityId: "g1", _count: { _all: 61 } }]);
+    const v = await load();
+    expect(v.grants[0].broad).toBe(true);
+    expect(JSON.stringify(v)).not.toContain("61");
+  });
+});
+
+describe("stageNote", () => {
+  const at = (title: string) => [{ title, startDate: new Date("2021-07-01"), endDate: null }];
+  const note = (e: object, title: string, rank: string) => stageNote({ ...ANSWERS, ...e }, title, at(rank), NOW);
+  it("flags a mismatch or a limit, and says nothing otherwise", () => {
+    expect(note({ senior: "no" }, "Bridge for Mid-Career/Senior Investigators", "Assistant Professor of Medicine")).toBe(
+      "Assistant Professor since 2021: this call is for mid-career or senior investigators",
+    );
+    expect(note({ senior: "no" }, "Bridge for Mid-Career/Senior Investigators", "Associate Professor")).toBeNull();
+    expect(note({ early: "yes", senior: "no" }, "New Investigator Award", "Associate Professor")).toMatch(/early-career/);
+    expect(note({ window: "within 7 years of training" }, "Award", "Instructor in Medicine")).toMatch(/check the time limit/);
+    expect(note({ window: "?" }, "Award", "Assistant Professor")).toBeNull();
+    expect(note({ senior: "no" }, "Award", "Adjunct Associate Professor")).toBeNull();
+  });
+});
+
+const grant = (o: Partial<UnitGrant>): UnitGrant => ({
+  id: o.title ?? "g", title: "A grant", sponsor: "Example Foundation", url: null, due: "2027-03-01", dueKind: null,
+  forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null, wcmDeadline: null, area: null,
+  amount: null, about: "", who: "", checkWho: false, broad: false, also: [],
+  strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
+});
+const person = (name: string, o = {}) => ({ name, sort: name, slug: name, division: null, units: [0], ...o });
+const show = (grants: UnitGrant[], o: Partial<UnitView> = {}) =>
+  render(
+    <FundingUnitView
+      today={TODAY}
+      viewer="adm1"
+      view={{
+        units: ["Allergy"], people: { ann: person("Ann Abel"), bob: person("Bob Zeal") }, grants,
+        read: 6, total: 9, unmatched: false, sent: [], ...o,
+      }}
+    />,
+  );
+
+describe("groupsOf", () => {
+  it("puts every grant in one group, and counts our own deadline", () => {
+    const look = [{ cwid: "bob", opp: "g", why: null, flag: null }];
+    const g = groupsOf(
+      [
+        grant({ title: "later" }),
+        grant({ title: "day 14", due: "2027-01-13" }),
+        grant({ title: "day 15", due: "2027-01-14" }),
+        grant({ title: "ours first", wcmDeadline: "2027-01-05" }),
+        grant({ title: "any time", due: null }),
+        grant({ title: "look", strong: [], look }),
+        grant({ title: "broad", broad: true, due: "2027-01-02" }),
+      ],
+      TODAY,
+    );
+    const names = Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.map((x) => x.title)]));
+    expect(names).toEqual({
+      strong: ["later", "day 15", "any time"],
+      urgent: ["day 14", "ours first"],
+      look: ["look"],
+      broad: ["broad"],
+    });
+  });
+});
+
+describe("the page", () => {
+  it("says when a date is only the day the listing closes, and when nothing is listed", () => {
+    show([grant({ dueKind: "closing" }), grant({ title: "B", who: "ACAAI members", checkWho: true })]);
+    const [a, b] = screen.getAllByRole("heading", { level: 3 }).map((x) => x.closest("li")!);
+    expect(a.textContent).toContain("Confirm date");
+    expect(a.textContent).toContain("amount not listed");
+    expect(a.textContent).toContain("Eligibility not listed. See the call.");
+    expect(b.textContent).toContain("Check eligibility: ACAAI members");
+    expect(screen.getByText(/6 of 9 grants compared so far/)).toBeTruthy();
+  });
+
+  it("folds the other groups and opens them", () => {
+    show([grant({ title: "Soon", due: "2027-01-05" })]);
+    expect(screen.queryByText("Soon")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Due within two weeks 1 grant, 1 with a strong fit/ }));
+    expect(screen.getByText("Soon")).toBeTruthy();
+  });
+
+  it("loads related work only for people with no written reason, and asks once", async () => {
+    const f = vi.fn(async (..._a: [string]) => Response.json({ evidence: { bob: [{ kind: "Paper", title: "Asthma in children" }] } }));
+    vi.stubGlobal("fetch", f);
+    show([
+      grant({
+        strong: [
+          { cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null },
+          { cwid: "bob", opp: "g", why: null, flag: "Instructor: check the time limit" },
+        ],
+      }),
+    ]);
+    expect(await screen.findByText(/Paper: Asthma in children/)).toBeTruthy();
+    expect(screen.getByText(/Runs an asthma cohort/)).toBeTruthy();
+    expect(screen.getByText("Instructor: check the time limit")).toBeTruthy();
+    expect(f.mock.calls.map(([u]) => u)).toEqual(["/api/edit/funding-insights/evidence?opp=g&cwids=bob"]);
+  });
+
+  it("filters by unit when the viewer has several", () => {
+    show([grant({ title: "For Ann" }), grant({ title: "For Bob", strong: [{ cwid: "bob", opp: "g", why: "x", flag: null }] })], {
+      units: ["Allergy", "Cardiology"],
+      people: { ann: person("Ann Abel"), bob: person("Bob Zeal", { units: [1] }) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    fireEvent.change(screen.getByLabelText("Unit"), { target: { value: "Cardiology" } });
+    expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["For Bob"]);
+  });
+
+  it("sends one grant: records it, says who has no address, and lists it under Sent", async () => {
+    const f = vi.fn(async (..._a: [string, RequestInit?]) =>
+      Response.json({
+        contacts: [],
+        missing: [{ cwid: "bob", name: "Bob Zeal" }],
+        sender: { email: null },
+        sent: [{ id: "5", opportunityId: "g", cwid: "ann", by: "adm1", byName: "Ada Admin", at: "2026-12-30T15:00:00Z" }],
+      }),
+    );
+    vi.stubGlobal("fetch", f);
+    show([grant({ look: [{ cwid: "bob", opp: "g", why: null, flag: null }] })]);
+    fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
+    const dialog = screen.getByRole("dialog");
+    const [ann, bob] = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
+    expect([ann.checked, bob.checked]).toEqual([true, false]);
+    fireEvent.click(bob);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open in my email" }));
+    expect(await screen.findByText(/no email address for Bob Zeal/)).toBeTruthy();
+    expect(JSON.parse(String(f.mock.calls[0][1]?.body))).toEqual({ opportunityIds: ["g"], cwids: ["ann", "bob"] });
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText(/✓ Sent to Ann Abel/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    expect(screen.getByText(/by Ada Admin/)).toBeTruthy();
+    f.mockResolvedValue(Response.json({ removed: 1 }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove what was sent to Ann Abel/ }));
+    expect(await screen.findByText(/Nothing sent yet/)).toBeTruthy();
+  });
+
+  it("offers no Remove on what someone else sent", () => {
+    show([], {
+      sent: [{ id: "1", opportunityId: "x", title: "Old call", cwid: "ann", by: "other", byName: "Oz", at: "2026-12-01T15:00:00Z" }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    expect(screen.getByText("Old call")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+  });
+
+  it("lists each person's grants under By person", () => {
+    show([grant({ title: "One" }), grant({ title: "Two" })], { unmatched: true });
+    fireEvent.click(screen.getByRole("button", { name: "By person" }));
+    expect(screen.getByText(/Some full-time faculty have no suggestion yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /2 strong fits/ }));
+    expect(screen.getByText("Two")).toBeTruthy();
+  });
+});

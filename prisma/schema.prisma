@@ -1309,6 +1309,25 @@ model FundingListEvent {
   @@map("funding_list_event")
 }
 
+/// A grant that a unit's administrator or leader sent to one of their faculty, from the unit view
+/// of `/edit/funding-insights`. The email goes from the sender's own mail app, so a row means the
+/// draft was opened, and the sender can remove it. Kept 24 months, like `FundingListEvent`.
+model FundingSent {
+  id            BigInt   @id @default(autoincrement())
+  /// Not an FK, so the row outlives a grant the import removes.
+  opportunityId String   @map("opportunity_id") @db.VarChar(128)
+  /// Who it was sent to.
+  cwid          String   @db.VarChar(32)
+  /// The REAL signed-in person, never the "View as" one.
+  sentBy        String   @map("sent_by") @db.VarChar(32)
+  /// Set by the app, so everything sent together shares it.
+  sentAt        DateTime @map("sent_at")
+
+  @@index([cwid])
+  @@index([sentAt])
+  @@map("funding_sent")
+}
+
 /// Issue #195 — Per-CWID PhD program record sourced from ED's
 /// `weillCornellEduSORRoleRecord` class under `ou=students,ou=sors` filtered
 /// to `weillCornellEduDegreeCode=PHD`. Includes expired rows so alumni

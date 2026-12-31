@@ -1053,10 +1053,11 @@ async function main() {
     });
     const opportunityRowsUpserted = grantResult.upserted;
 
-    // Named use of the funding list is kept 24 months.
+    // Named use of the funding list, and who was sent what, is kept 24 months.
     const useCutoff = new Date();
     useCutoff.setMonth(useCutoff.getMonth() - 24);
     await db.write.fundingListEvent.deleteMany({ where: { createdAt: { lt: useCutoff } } });
+    await db.write.fundingSent.deleteMany({ where: { sentAt: { lt: useCutoff } } });
 
     // Phase 0a — opportunity corpus freshness. A "successful" Block 7 says
     // nothing about the corpus being alive UPSTREAM: the projection happily

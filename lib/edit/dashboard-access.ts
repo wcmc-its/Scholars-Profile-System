@@ -33,6 +33,7 @@ import { UNGRANTABLE_DASHBOARDS, type Dashboard } from "@/lib/edit/functional-ro
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import { isResearchSecurityDashboardEnabled } from "@/lib/edit/research-security-dashboard";
 import { canViewUsage } from "@/lib/edit/usage-access";
+import { loadFundingUnits } from "@/lib/funding/unit-scope";
 import { Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
 
 /** The session fields the gate reads. */
@@ -99,6 +100,8 @@ export async function adminsScopedUnit(
  * `viewerAdminsInstitution`: holds an institution grant, which opens ORCID
  * coverage (scoped to that institution) and nothing else here. A core grant alone
  * does not open ORCID coverage: a core has no people (decision 2026-12-15).
+ * `viewerRunsFundingUnit`: administers or leads a unit (`loadFundingUnits`), which opens Funding
+ * Opportunities limited to that unit's people, and nothing else here (decision 2026-12-30).
  *
  * COI is public data (decision 2026-10-01), so observers and content editors
  * see it like every other dashboard; its page is read-only. The `coi_office`
@@ -110,6 +113,7 @@ export function dashboardBirthright(
   viewerCanViewUsage: boolean,
   viewerAdminsScopedUnit = false,
   viewerAdminsInstitution = false,
+  viewerRunsFundingUnit = false,
 ): boolean {
   switch (d) {
     case "coi":
@@ -133,7 +137,7 @@ export function dashboardBirthright(
       return s.isSuperuser;
     // The Development role includes the Research Dean's office (decision 2026-12-30).
     case "funding":
-      return s.isSuperuser || s.isDeveloper === true;
+      return s.isSuperuser || s.isDeveloper === true || viewerRunsFundingUnit;
     case "activity":
       return s.isSuperuser || viewerAdminsScopedUnit;
     case "data-sharing":
@@ -199,6 +203,7 @@ export function dashboardVisible(
     viewerCanViewUsage: boolean;
     viewerAdminsScopedUnit: boolean;
     viewerAdminsInstitution?: boolean;
+    viewerRunsFundingUnit?: boolean;
     dashboards: ReadonlySet<Dashboard>;
   },
 ): boolean {
@@ -211,6 +216,7 @@ export function dashboardVisible(
       g.viewerCanViewUsage,
       g.viewerAdminsScopedUnit,
       g.viewerAdminsInstitution,
+      g.viewerRunsFundingUnit,
     ) ||
       (!UNGRANTABLE_DASHBOARDS.has(d) && g.dashboards.has(d)))
   );
@@ -225,7 +231,9 @@ export async function canViewDashboard(s: DashboardViewer, d: Dashboard): Promis
     (d === "activity" || d === "orcid-coverage") && !s.isSuperuser
       ? await adminsScopedUnit(s.cwid, db.read, d === "orcid-coverage")
       : false;
-  if (dashboardBirthright(s, d, usage, scoped)) return true;
+  const runsUnit =
+    d === "funding" && !s.isSuperuser && !s.isDeveloper && (await loadFundingUnits(s.cwid, db.read)).length > 0;
+  if (dashboardBirthright(s, d, usage, scoped, false, runsUnit)) return true;
   if (UNGRANTABLE_DASHBOARDS.has(d)) return false;
   return registryAdmitsDashboard(s.cwid, d);
 }

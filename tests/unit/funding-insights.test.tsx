@@ -27,6 +27,12 @@ vi.mock("@/lib/funding/insights.server", async (orig) => ({
   loadInsightGrants: (...a: unknown[]) => h.grants(...a),
   loadFundingUse: () => h.use(),
 }));
+vi.mock("@/lib/funding/unit-scope", () => ({ loadFundingScope: async () => [{ name: "Allergy", cwids: ["ann"] }] }));
+vi.mock("@/lib/funding/unit-view.server", () => ({
+  loadUnitView: async (scope: { name: string }[]) => ({
+    units: scope.map((u) => u.name), people: {}, grants: [], read: 0, total: 0, unmatched: false, sent: [],
+  }),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
@@ -108,7 +114,7 @@ describe("the gate", () => {
 
   it("keeps Pipeline health, and its grants, from everyone but superusers", async () => {
     h.can.mockResolvedValue(true);
-    h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: false });
+    h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: false, isDeveloper: true });
     const { unmount } = render(await page({ tab: "pipeline" }));
     expect(h.grants).toHaveBeenLastCalledWith(expect.any(Date), false);
     expect(screen.queryByText("Pipeline health")).toBeNull();
@@ -136,6 +142,15 @@ describe("use by name", () => {
     h.session.mockResolvedValue({ ...dev, isSuperuser: true });
     await page();
     expect(h.use).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives someone who only runs a unit that unit's page, and no whole-school data", async () => {
+    h.can.mockResolvedValue(true);
+    h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: false });
+    render(await page({ tab: "pipeline" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Funding opportunities for Allergy");
+    expect(h.grants).not.toHaveBeenCalled();
+    expect(h.use).not.toHaveBeenCalled();
   });
 });
 
