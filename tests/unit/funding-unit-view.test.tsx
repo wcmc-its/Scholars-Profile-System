@@ -279,4 +279,28 @@ describe("the page", () => {
     fireEvent.click(screen.getByRole("button", { name: /2 strong fits/ }));
     expect(screen.getByText("Two")).toBeTruthy();
   });
+
+  it("says how many grants a list leaves out for being due within two weeks", () => {
+    const soon = { due: "2027-01-05" };
+    const look = { strong: [], look: grant({}).strong };
+    const line = (grants: UnitGrant[]) => {
+      const { unmount } = show(grants);
+      fireEvent.click(screen.getByRole("button", { name: "By person" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send Ann Abel a list" }));
+      const text = screen.queryByText(/left out/)?.textContent ?? null;
+      unmount();
+      return text;
+    };
+    // The "worth a look" grant isn't in a list of strong fits, so it isn't counted.
+    expect(line([grant({ title: "a" }), grant({ title: "b", ...soon }), grant({ title: "c", ...look, ...soon })])).toBe(
+      "1 grant due within two weeks is left out.",
+    );
+    // Every strong fit is due too soon, so the list is the "worth a look" ones.
+    expect(line([grant({ title: "a", ...soon }), grant({ title: "b", ...soon }), grant({ title: "c", ...look })])).toBe(
+      "2 grants due within two weeks are left out.",
+    );
+    expect(line([grant({ title: "a" })])).toBeNull();
+    // Nothing later to send, so the soon ones are in the list.
+    expect(line([grant({ title: "a", ...soon })])).toBeNull();
+  });
 });

@@ -73,7 +73,15 @@ const MENUS: { key: string; label: string; options: [string, Test][] }[] = [
   },
 ];
 
-type Draft = { title: string; subject: string; body: string; grants: UnitGrant[]; to: { cwid: string; on: boolean; label: string }[] };
+type Draft = {
+  title: string;
+  subject: string;
+  body: string;
+  grants: UnitGrant[];
+  /** Due too soon to be in a person's list. */
+  leftOut?: number;
+  to: { cwid: string; on: boolean; label: string }[];
+};
 
 function dateLine(g: UnitGrant): string {
   if (g.allYear) return "Open all year";
@@ -128,12 +136,13 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
         ...g.look.map((m) => ({ cwid: m.cwid, on: false, label: "worth a look" })),
       ],
     });
-  const sendList = (cwid: string, grants: UnitGrant[]) =>
+  const sendList = (cwid: string, grants: UnitGrant[], leftOut: number) =>
     setDraft({
       title: "Send a list",
       subject: "Funding opportunities that may suit your work",
       body: `These open grants may suit your work.\n\n${grants.map(entry).join("\n\n")}\n\nPlease check each call for eligibility and dates before you start.`,
       grants,
+      leftOut,
       to: [{ cwid, on: true, label: "" }],
     });
 
@@ -559,7 +568,7 @@ function ByPerson({
   showDivision: boolean;
   open: Record<string, boolean>;
   toggle: (key: string) => void;
-  onSend: (cwid: string, grants: UnitGrant[]) => void;
+  onSend: (cwid: string, grants: UnitGrant[], leftOut: number) => void;
 }) {
   const by = new Map<string, { strong: UnitGrant[]; look: UnitGrant[] }>();
   for (const g of rows)
@@ -585,6 +594,7 @@ function ByPerson({
         {shown.map((c) => {
           const mine = by.get(c)!;
           const pick = [later(mine.strong), later(mine.look), mine.strong, mine.look].find((l) => l.length > 0)!;
+          const counted = mine.strong.includes(pick[0]) ? mine.strong : [...mine.strong, ...mine.look];
           return (
             <li key={c} className="border-apollo-border flex justify-between gap-4 border-t py-4">
               <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -617,7 +627,7 @@ function ByPerson({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => onSend(c, pick)}
+                onClick={() => onSend(c, pick, counted.length - pick.length)}
                 aria-label={`Send ${people[c].name} a list`}
               >
                 Send list
@@ -812,6 +822,11 @@ function SendDialog({
                 className="border-apollo-border-strong text-foreground mt-1 block h-48 w-full rounded-md border p-2.5 text-[13px]"
               />
             </label>
+            {draft.leftOut ? (
+              <p className={MUTED}>
+                {plural(draft.leftOut, "grant")} due within two weeks {draft.leftOut === 1 ? "is" : "are"} left out.
+              </p>
+            ) : null}
             <p className={MUTED}>
               Opens in your own email, from you. Scholars records who it was for.
               {tooLong ? " This message is too long to open directly, so it is copied: paste it into the email." : ""}
