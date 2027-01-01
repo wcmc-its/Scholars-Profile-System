@@ -90,6 +90,9 @@ function humanize(slug: string): string {
 export const dueKindOf = (r: { source: string; status: string; dueDateKind: string | null }): string | null =>
   r.dueDateKind ?? (r.source === "grants_gov" && r.status !== "forecasted" ? "closing" : null);
 
+/** A date this many years off stands for "no set deadline": the NSF enters 2076 in Grants.gov, others 2099. */
+const PLACEHOLDER_YEARS = 10;
+
 /** Federal agencies whose grants we also find on their own sites. Checked against the live list on
  *  2027-01-01, which held no state agency. Not every .gov: ny.gov and nyc.gov aren't federal. */
 const FEDERAL_SITE = /^https?:\/\/([\w-]+\.)*(grants|nih|nsf|arpa-h|cdc|hhs|ahrq|va|energy)\.gov(?=[/:?#]|$)/i;
@@ -134,6 +137,8 @@ export async function loadFundingList(
     }),
     db.read.topic.findMany({ select: { id: true, label: true } }),
   ]);
+  const placeholder = new Date(now);
+  placeholder.setFullYear(now.getFullYear() + PLACEHOLDER_YEARS);
   const topicLabel = new Map(topics.map((t) => [t.id, t.label]));
 
   return rows.map((r) => {
@@ -147,7 +152,7 @@ export async function loadFundingList(
       sponsor: clean(r.sponsor) || "Sponsor not recorded",
       url: webUrl(r.sourceUrl),
       status: r.status,
-      due: r.status === "continuous" ? null : day(r.dueDate),
+      due: r.status === "continuous" || (r.dueDate && r.dueDate > placeholder) ? null : day(r.dueDate),
       dueKind: dueKindOf(r),
       federal: isFederal(r),
       grantsGov,
