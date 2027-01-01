@@ -19,7 +19,8 @@ import { withEtlRun } from "@/lib/etl-run";
 import { sendMail } from "@/lib/edit/mailer";
 import { orcidVerdict, SUGGEST_MIN_ACCEPTED, withoutDismissed } from "@/lib/edit/orcid-coverage";
 import { orcidInviteEmail, orcidInviteVariant } from "@/lib/mail/orcid-invite";
-import { inlineImagesFor, renderHtml, renderText } from "@/lib/mail/template";
+import { inlineImagesFor } from "@/lib/mail/images";
+import { renderHtml, renderText } from "@/lib/mail/template";
 import { profilePath } from "@/lib/profile-url";
 
 import { parseAllowlist, planSends, type Candidate } from "./plan";

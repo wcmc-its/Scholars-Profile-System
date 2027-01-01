@@ -7,6 +7,7 @@
  * draft in the sender's own mail app, and records who it was for. A person with no address is
  * returned in `missing` and not recorded. The sender can remove their own records.
  *
+ * `message` is the sender's words; the grant between them comes from our own record.
  * 🔴 With `message`, Scholars sends the email, and ONLY to the signed-in person: a trial, for
  * superusers on staging. No code here can email a faculty member. Doing that needs its own review,
  * with an hourly limit, a copy to the sender, and a refusal under "View as".
@@ -23,9 +24,10 @@ import { isSuperuser } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { sendMail } from "@/lib/edit/mailer";
-import { emailBodyToHtml } from "@/lib/edit/matcha-email";
 import { editError, editOk, logEditFailure, readEditRequest, resolveEditIdentity } from "@/lib/edit/request";
+import { type EmailWords, grantEmailParts } from "@/lib/funding/unit-email";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
+import { loadEmailGrants } from "@/lib/funding/unit-view.server";
 import { exportEmailCell } from "@/lib/profile/email-visibility-flags";
 
 export const dynamic = "force-dynamic";
@@ -37,11 +39,12 @@ const MAX_GRANTS = 200;
 const mayTrySending = async (realCwid: string): Promise<boolean> =>
   process.env.SPS_ENV === "staging" && (await isSuperuser(realCwid));
 
-/** `{ subject, body }` as typed, or null when `v` is anything else. */
-function emailText(v: unknown): { subject: string; body: string } | null {
-  const { subject, body } = (v ?? {}) as Record<string, unknown>;
-  if (typeof subject !== "string" || typeof body !== "string") return null;
-  return subject.trim() && body.trim() && subject.length <= 500 && body.length <= 50_000 ? { subject, body } : null;
+/** `{ subject, before, after }` as typed, or null when `v` is anything else. */
+function emailWords(v: unknown): EmailWords | null {
+  const { subject, before, after } = (v ?? {}) as Record<string, unknown>;
+  if (typeof subject !== "string" || typeof before !== "string" || typeof after !== "string") return null;
+  const ok = subject.trim() && (before + after).trim() && subject.length <= 1_000 && before.length + after.length <= 50_000;
+  return ok ? { subject, before, after } : null;
 }
 
 /** Distinct non-blank strings, or null when `v` is anything else. */
@@ -72,7 +75,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!opportunityIds) return editError(400, "invalid_opportunity_ids", "opportunityIds");
   // One grant to several people, or several grants to one person.
   if (cwids.length > 1 && opportunityIds.length > 1) return editError(400, "one_person_or_one_grant");
-  const message = body.message === undefined ? null : emailText(body.message);
+  const message = body.message === undefined ? null : emailWords(body.message);
   if (body.message !== undefined && (!message || cwids.length > 1)) return editError(400, "invalid_message", "message");
   if (message && !(await mayTrySending(realCwid))) return editError(403, "send_off");
 
@@ -82,15 +85,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       logEditDenial({ actorCwid: realCwid, targetCwid: "funding-insights", path: PATH, reason: "not_unit_member" });
       return editError(403, "forbidden");
     }
-    const [people, known, sender] = await Promise.all([
+    const [people, known, sender, grants] = await Promise.all([
       db.read.scholar.findMany({
         where: { cwid: { in: cwids }, deletedAt: null, status: "active" },
         select: { cwid: true, preferredName: true, email: true, roleCategory: true },
       }),
       db.read.opportunity.count({ where: { opportunityId: { in: opportunityIds } } }),
       loadOfficerContact(realCwid),
+      message ? loadEmailGrants(opportunityIds) : [],
     ]);
-    if (known !== opportunityIds.length) return editError(400, "unknown_opportunity", "opportunityIds");
+    if (known !== opportunityIds.length || (message && grants.length !== opportunityIds.length))
+      return editError(400, "unknown_opportunity", "opportunityIds");
 
     const contacts: { cwid: string; email: string }[] = [];
     const missing: { cwid: string; name: string }[] = [];
@@ -112,8 +117,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
     if (message && sender.email && rows.length > 0) {
       const ids = { id: { in: rows.map((r) => r.id) } };
-      const note = `Sent from WCM Scholars for ${sender.name}. Replies go to ${sender.name}.`;
-      const text = `${message.body}\n\n${note}`;
       let messageId: string;
       try {
         ({ messageId } = await sendMail({
@@ -121,8 +124,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           replyTo: sender.email,
           fromName: `${sender.name} via WCM Scholars`,
           subject: `[Test, for ${people[0].preferredName}] ${message.subject}`,
-          text,
-          html: emailBodyToHtml(text),
+          ...grantEmailParts(message, grants, sender.name),
         }));
       } catch (err) {
         // Recorded first, so an email is never sent without a record. This one wasn't sent.

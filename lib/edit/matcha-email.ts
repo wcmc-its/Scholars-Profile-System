@@ -229,7 +229,7 @@ function escapeHtml(t: string): string {
 }
 
 /** Escaped text with its web addresses as links: a pasted address isn't clickable otherwise. */
-function linkHtml(t: string): string {
+export function linkHtml(t: string): string {
   return escapeHtml(t).replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)\S)*[^\s.,;:)&]/g, (u) => `<a href="${u}">${u}</a>`);
 }
 

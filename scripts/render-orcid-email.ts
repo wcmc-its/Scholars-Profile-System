@@ -11,7 +11,8 @@ import path from "node:path";
 
 import { buildRawMessage } from "@/lib/edit/mailer";
 import { orcidInviteEmail, type OrcidInvite } from "@/lib/mail/orcid-invite";
-import { inlineImagesFor, renderHtml, renderText } from "@/lib/mail/template";
+import { inlineImagesFor } from "@/lib/mail/images";
+import { renderHtml, renderText } from "@/lib/mail/template";
 
 const base = {
   displayName: "Dr. Jane Example",
