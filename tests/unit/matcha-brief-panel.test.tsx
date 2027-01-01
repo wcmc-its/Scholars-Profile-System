@@ -278,6 +278,28 @@ describe("Matcha brief UI", () => {
     expect(screen.getByText(/1 drafted · 9 drafting/)).toBeTruthy();
   });
 
+  it("drops a draft that lands after a new search, and never sends the queued ones", async () => {
+    const post: Record<string, unknown> = {};
+    const { calls, held } = stub({ candidates: pool(10), hold: true, post });
+    await search();
+    fireEvent.click(await screen.findByRole("button", { name: "Draft briefs (top 10)" }));
+    await waitFor(() => expect(held).toHaveLength(4));
+
+    post.submissionId = "sub-2";
+    fireEvent.click(screen.getByRole("button", { name: "Re-run match" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("submissionId=sub-2"))).toBe(true));
+    await screen.findByText(/^0 drafted/);
+    held.splice(0).forEach((r) => r());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText(/^0 drafted/).textContent).not.toMatch(/drafting|failed/);
+    expect(briefPosts(calls)).toHaveLength(4);
+
+    // The late replies freed their slots: the new search drafts as usual.
+    fireEvent.click(screen.getByRole("button", { name: "Draft briefs (top 10)" }));
+    await waitFor(() => expect(briefPosts(calls)).toHaveLength(8));
+    expect(briefPosts(calls).at(-1)!.body).toMatchObject({ submissionId: "sub-2" });
+  });
+
   it("drafts the shortlisted rows, capped at 20", async () => {
     const { calls } = stub({ candidates: pool(25) });
     await search();
@@ -1015,6 +1037,29 @@ describe("Donor interest", () => {
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     await screen.findByText("Plain summary for p2.");
     screen.getAllByText("What they do, in plain language");
+  });
+
+  it("drops a draft that lands after a switch to another style", async () => {
+    const { calls, held } = stub({
+      candidates: pool(3),
+      facts: FACTS,
+      hold: true,
+      savedFor: (p) => (p === "donor" ? [donorBrief("p2")] : []),
+    });
+    render(<MatchaPanel matchaBrief purposes={ALL} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Draft briefs/ }));
+    await waitFor(() => expect(held).toHaveLength(3));
+    fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "donor" } });
+    const toolbar = () =>
+      document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent;
+    await waitFor(() => expect(toolbar()).toBe("Briefs: 1 of 10"));
+    held.splice(0).forEach((r) => r());
+    await new Promise((r) => setTimeout(r, 50));
+    // Only the saved donor write-up: no industry draft, and none counted as failed.
+    expect(toolbar()).toBe("Briefs: 1 of 10");
+    expect(briefPosts(calls)).toHaveLength(3);
   });
 
   it("shows nothing when the brief GET still answers in the old style", async () => {
