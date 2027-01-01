@@ -202,12 +202,18 @@ Service owner. For NetScaler or network faults, WCM networking.
 
 1. **Edge unreachable:** check DNS for the public alias, the viewer certificate's expiry, and that the CloudFront distribution is Enabled and Deployed.
 2. **Origin down:** check the NetScaler VIP (WCM networking), then the ALB port 443 listener and its priority-1 `X-Origin-Verify` rule (a rotated secret looks exactly like an outage), then the origin certificate.
-3. If the VIP stays down, run the **origin backout**: clear `edgeOriginHostname` in `cdk/lib/config.ts` and deploy `Sps-Edge-<env>` on its own, following [Change CloudFront safely](#change-cloudfront-edgestack-safely). Traffic then goes http-only to the ALB on port 80. Note: this backout hasn't been rehearsed on staging yet.
-4. **Origin cert expiring:** ask WCM networking to rotate it. The certificate is not in ACM and does not renew itself. When it expires, every dynamic request returns 502.
+3. If the VIP stays down while the app and ALB are healthy, run the **origin backout**. Follow the [full procedure](./network-security-topology.md#origin-backout-netscaler-vip-to-alb-1936); in short:
+   1. Set `edgeOriginHostname: ""` for that env in `cdk/lib/config.ts`. Leave `edgeOriginCertArn` alone.
+   2. Deploy `Sps-App-<env>` **first**, pinned to the running image. This reopens port 80 on the ALB, which is normally closed.
+   3. Then deploy `Sps-Edge-<env>`. CloudFront now reaches the ALB over http on port 80.
+
+   Plan on 30-60 minutes. To go back, restore the hostname and deploy in the **reverse** order: Edge, then App. The Edge switch was rehearsed on staging on 2026-10-07, before port 80 was closed; the App step hasn't been rehearsed, and nothing has been rehearsed in prod.
+4. **Origin cert expiring:** ask WCM networking to rotate it. ITS normally renews it through its own ticketing about 45 days ahead, so this 30-day alarm means that was probably missed. The certificate is not in ACM and does not renew itself. When it expires, every dynamic request returns 502.
 5. **Probe stalled:** check errors on the Lambda function `sps-edge-origin-probe-<env>` and its EventBridge schedule. This is a monitoring gap, not an outage, but the origin alarms are blind until it's fixed.
 
 **DON'T**
 
+- Deploy `Sps-Edge-<env>` before `Sps-App-<env>` in an origin backout. CloudFront would connect to a closed port and every dynamic request would fail.
 - Point the CloudFront origin at the ALB DNS name with https-only in the console. The certificate won't match and every request returns 502.
 - Run a bare `cdk deploy` on EdgeStack. It strips the WAF, the certificate and the custom domain.
 
@@ -1367,6 +1373,8 @@ Before bypassing, compare row counts in `grant`, `org_unit_role_assignment` and 
 
 ## Appendix B. Open items and known risks
 
+Numbers stay fixed because issues refer to them. 9, 11 and 16 are resolved and were removed on 2027-01-01.
+
 | # | Item | Why it matters |
 |---|---|---|
 | 1 | Name the post-launch operations owner | Today one person is the entire on-call rotation |
@@ -1375,16 +1383,13 @@ Before bypassing, compare row counts in `grant`, `org_unit_role_assignment` and 
 | 4 | Agree an OLA, response targets and mission-critical classification | "How fast?" is currently undefined |
 | 5 | Off-hours paging (no SMS or phone) | Accepted gap; nobody is woken automatically |
 | 6 | Teams workflow tied to one person's account | Alerting stops silently if they leave |
-| 7 | Confirm the warn-channel webhook secret exists in each environment | Otherwise P2 noise lands in the primary channel |
-| 8 | Confirm the expired IdP certificate was removed from `SAML_IDP_CERT` | Cleanup was due 2026-08-26 |
-| 9 | Close the `Sps-Etl-prod` schedule drift (#1512) with the next deploy, then check rule states | A deploy could silently disable the nightly run |
-| 10 | NetScaler VIP has no failover; origin backout not rehearsed on staging | Single point of failure for every dynamic page |
-| 11 | Record who owns the NetScaler origin certificate (the alarm text says the runbook lists it) | It doesn't renew itself; expiry means 502s everywhere |
+| 7 | Decide whether to create a warn channel (#3339). The warn webhook secret exists in neither environment | Until then, P2 alerts land in the primary channel with P1 |
+| 8 | Remove the expired IdP certificate from `SAML_IDP_CERT` if it is still there. The secret hasn't changed since 2026-05-23 in either environment | Tidy-up only; a leftover certificate is harmless (see [saml-sp.md](./saml-sp.md)) |
+| 10 | CloudFront has no second origin behind the NetScaler VIP (#1936). The VIP itself is an active/passive pair with automatic failover. The current App-then-Edge backout hasn't been rehearsed end to end | If the whole VIP path fails, recovery is manual: 30-60 minutes |
 | 12 | Regional rebuild beyond the database is untested | RTO of 4 hours is unproven for a full region loss |
 | 13 | Autoscaling thresholds are placeholders pending load tests (#554) | Scaling may react too late or too early |
 | 14 | No access recertification for superusers and unit admins; no standing emergency superuser | Access drift; break-glass depends on the directory |
 | 15 | Runs with 0 rows aren't flagged; some sources aren't freshness-tracked | Silent staleness is possible |
-| 16 | Architecture diagrams reflect 2026-05-30 | Regenerate after recent edge and ETL changes |
 
 ## Appendix C. Where to find more
 
