@@ -94,6 +94,7 @@ const ACTION_LABEL: Partial<Record<AuditAction, string>> = {
   disease_assignment_decision: "Reviewed disease assignment",
   feedback_export: "Exported feedback",
   funding_match_export: "Downloaded funding matches",
+  funding_feedback_export: "Downloaded answers on funding matches",
 };
 
 /** A few field keys that don't humanize cleanly from camelCase alone. */

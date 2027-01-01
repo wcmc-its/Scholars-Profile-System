@@ -29,6 +29,7 @@ vi.mock("@/lib/db", () => ({
 import { FundingUnitView } from "@/components/edit/funding-unit-view";
 import type { FundingListItem } from "@/lib/funding/list";
 import { byMonth, groupsOf, isUrgent, timeLeft, titleParts, type UnitGrant, type UnitView } from "@/lib/funding/unit-view";
+import type { FeedbackAccess } from "@/lib/grant-match/feedback";
 import { loadUnitView, stageNote } from "@/lib/funding/unit-view.server";
 
 const TODAY = "2026-12-30";
@@ -152,11 +153,12 @@ const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
 });
 const person = (name: string, o = {}) => ({ name, sort: name, slug: name, title: null, department: null, division: null, units: [0], ...o });
-const show = (grants: UnitGrant[], o: Partial<UnitView> = {}) =>
+const show = (grants: UnitGrant[], o: Partial<UnitView> = {}, feedback: FeedbackAccess = { saved: [], viewAs: false }) =>
   render(
     <FundingUnitView
       today={TODAY}
       viewer="adm1"
+      feedback={feedback}
       view={{
         units: ["Allergy"], people: { ann: person("Ann Abel"), bob: person("Bob Zeal") }, grants,
         read: 6, total: 9, unmatched: false, sent: [], ...o,
@@ -322,6 +324,108 @@ describe("the page", () => {
     fireEvent.change(screen.getByLabelText("Unit"), { target: { value: "Cardiology" } });
     expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["For Bob"]);
     expect(within(screen.getByLabelText("Researcher")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Everyone", "Bob Zeal"]);
+  });
+
+  describe("answers", () => {
+    const saves = (ok: () => boolean = () => true) => {
+      const posts: object[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        posts.push(JSON.parse(String(init.body)));
+        return Response.json({}, { status: ok() ? 200 : 500 });
+      }));
+      return posts;
+    };
+    const about = (name: string) => within(screen.getByRole("group", { name: `Is ${name} a match?` }));
+    const pressed = (name: string) =>
+      about(name).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    const bob = { cwid: "bob", opp: "other version", why: "x", flag: null };
+
+    it("saves on the click, asks why only after Not a match, and a second click takes it back", async () => {
+      const posts = saves();
+      show([grant({})]);
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Good match" }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(screen.queryByText("Wrong topic")).toBeNull();
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts).toHaveLength(2));
+      fireEvent.click(screen.getByRole("button", { name: "The reason shown is wrong" }));
+      await waitFor(() => expect(posts).toHaveLength(3));
+      const note = screen.getByRole("textbox", { name: "Note on Ann Abel, optional" });
+      fireEvent.change(note, { target: { value: " She left the field " } });
+      fireEvent.blur(note);
+      await waitFor(() => expect(posts).toHaveLength(4));
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts).toHaveLength(5));
+      expect(pressed("Ann Abel")).toEqual([]);
+      const row = { opportunityId: "g", cwid: "ann" };
+      expect(posts).toEqual([
+        { ...row, answer: "good", reason: null, note: null },
+        { ...row, answer: "bad", reason: null, note: null },
+        { ...row, answer: "bad", reason: "bad_reason", note: null },
+        { ...row, answer: "bad", reason: "bad_reason", note: "She left the field" },
+        { ...row, answer: null },
+      ]);
+    });
+
+    it("sends one save at a time for a row, and the last click is the one saved", async () => {
+      const posts: { answer: string | null }[] = [];
+      const replies: (() => void)[] = [];
+      vi.stubGlobal("fetch", vi.fn((_u: string, init: RequestInit) => {
+        posts.push(JSON.parse(String(init.body)));
+        return new Promise((done) => replies.push(() => done(Response.json({}))));
+      }));
+      show([grant({})]);
+      for (const name of ["Good match", "Not a match", "Not a match", "Good match"])
+        fireEvent.click(about("Ann Abel").getByRole("button", { name }));
+      expect(posts.map((p) => p.answer)).toEqual(["good"]);
+      replies[0]();
+      await waitFor(() => expect(posts.map((p) => p.answer)).toEqual(["good", "good"]));
+      replies[1]();
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+    });
+
+    it("says on the row that a save failed, keeps the answer, and saves it on a retry", async () => {
+      let ok = false;
+      const posts = saves(() => ok);
+      show([grant({})]);
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Good match" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("didn’t save");
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+      ok = true;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(posts[1]).toEqual(posts[0]);
+    });
+
+    it("counts the strong fits shown, and opens the ones not reviewed, which stay when answered", async () => {
+      saves();
+      show([grant({ title: "One", federal: true }), grant({ title: "Two", id: "g2", strong: [bob] })], {}, {
+        saved: [{ opp: "g", cwid: "ann", answer: "good", reason: null, note: null }],
+        viewAs: false,
+      });
+      const titles = () => screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+      fireEvent.click(screen.getByRole("button", { name: "1 of 2 strong fits reviewed" }));
+      expect(titles()).toEqual(["Two"]);
+      fireEvent.click(about("Bob Zeal").getByRole("button", { name: "Not a match" }));
+      expect(titles()).toEqual(["Two"]);
+      expect(screen.getByText("2 of 2 strong fits reviewed")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      expect(titles()).toEqual(["One", "Two"]);
+      fireEvent.click(within(screen.getByRole("group", { name: "Funder type" })).getByRole("button", { name: /^Federal/ }));
+      expect(screen.getByText("1 of 1 strong fit reviewed")).toBeTruthy();
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    });
+
+    it("is off under View as, and says why", () => {
+      const posts = saves();
+      show([grant({})], {}, { saved: [], viewAs: true });
+      for (const b of about("Ann Abel").getAllByRole("button")) fireEvent.click(b);
+      expect(posts).toEqual([]);
+      expect(pressed("Ann Abel")).toEqual([]);
+      expect(screen.getByText(/Answers are off while you view as someone else/)).toBeTruthy();
+      expect(screen.queryByText(/reviewed/)).toBeNull();
+    });
   });
 
   /** The page's requests: who is signed in, related work, and Send. */

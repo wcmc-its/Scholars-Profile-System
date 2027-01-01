@@ -11,6 +11,8 @@ vi.mock("@/lib/auth/functional-role-authz", () => ({
   registryAdmitsDashboard: (...a: unknown[]) => h.granted(...a),
 }));
 vi.mock("@/lib/db", () => ({ db: { read: {} } }));
+vi.mock("@/lib/edit/request", () => ({ viewAsWriteState: async () => ({ viewingAs: false }) }));
+vi.mock("@/lib/grant-match/feedback.server", () => ({ loadOwnFeedback: async () => [] }));
 vi.mock("@/lib/edit/honor-queue", () => ({
   isHonorsQueueTabVisible: () => false,
   countPendingHonors: vi.fn(),
@@ -264,8 +266,8 @@ describe("FundingInsights", () => {
       cwid: "ann", slug: "ann-example", name: "Ann Example", title: "Professor", department: "Medicine",
       areas: [], mark: 3, why: "Leads a trial in this area.", note: null,
     };
-    const fetched = vi.fn(async () =>
-      Response.json({ state: "read", who: "", people: [person, { ...person, cwid: "bo", name: "Bo Example", mark: 2 }] }),
+    const fetched = vi.fn(async (url: string) =>
+      Response.json(url.includes("/feedback") ? { saved: [], viewAs: false, cwids: [] } : { state: "read", who: "", people: [person, { ...person, cwid: "bo", name: "Bo Example", mark: 2 }] }),
     );
     vi.stubGlobal("fetch", fetched);
     show([grant({ id: "g1", title: "Matched", state: "matched", strong: 1 }), grant({ id: "g2", title: "Looks", state: "matched" })]);
@@ -275,7 +277,10 @@ describe("FundingInsights", () => {
     fireEvent.click(count("Matched: 1 strong fit, open people"));
     expect((await screen.findByRole("link", { name: "Ann Example" })).getAttribute("href")).toContain("ann-example");
     expect(within(screen.getByRole("region", { name: "Strong fit" })).queryByText("Bo Example")).toBeNull();
-    expect(fetched.mock.calls.map((c: unknown[]) => c[0])).toEqual(["/api/edit/grant-matcha/people?opp=g1"]);
+    expect(fetched.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      "/api/edit/grant-matcha/people?opp=g1",
+      "/api/edit/funding-insights/feedback?opp=g1",
+    ]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(screen.queryByText("Ann Example")).toBeNull();
     expect(screen.getByText("2 in this list")).toBeTruthy();

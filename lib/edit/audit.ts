@@ -445,7 +445,11 @@ export type AuditAction =
    *  `targetEntityType='funding_match'`, `targetEntityId='export'`;
    *  `afterValues` = `{ units, rows }`, never who is in the file. ENUM extended
    *  in scripts/sql/audit-log.sql. */
-  | "funding_match_export";
+  | "funding_match_export"
+  /** a superuser downloaded the answers on the funding matches
+   *  (`GET /api/edit/funding-insights/feedback/export`). Same target;
+   *  `afterValues` = `{ rows }`. ENUM extended in scripts/sql/audit-log.sql. */
+  | "funding_feedback_export";
 
 /** The target type — mirrors the table ENUM. */
 export type AuditEntityType =

@@ -12,6 +12,13 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { MessagePreview, copyMessage, downloadEml } from "@/components/edit/matcha-targeted-dialog";
 import { DownloadMatches } from "@/components/edit/funding-download";
+import {
+  MatchAnswerButtons,
+  type MatchFeedback,
+  matchKey,
+  MatchFollowUp,
+  useMatchFeedback,
+} from "@/components/edit/grant-match-feedback";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/lib/edit/matcha-email";
@@ -32,6 +39,7 @@ import {
   type UnitView,
 } from "@/lib/funding/unit-view";
 import type { Evidence } from "@/lib/grant-match/best-people";
+import type { FeedbackAccess } from "@/lib/grant-match/feedback";
 import { formatDue, formatUsd } from "@/lib/match-display";
 import { profilePath } from "@/lib/profile-url";
 
@@ -96,7 +104,17 @@ type Draft = {
   to: { cwid: string; opp?: string; on: boolean; label: string }[];
 };
 
-export function FundingUnitView({ view, today, viewer }: { view: UnitView; today: string; viewer: string }) {
+export function FundingUnitView({
+  view,
+  today,
+  viewer,
+  feedback,
+}: {
+  view: UnitView;
+  today: string;
+  viewer: string;
+  feedback: FeedbackAccess;
+}) {
   const { units, people } = view;
   const [tab, setTab] = useState<"grant" | "person" | "sent">("grant");
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -104,6 +122,10 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sent, setSent] = useState(view.sent);
+  const fb = useMatchFeedback(feedback);
+  /** Strong fits with no answer when "reviewed" was clicked, to show only those. Fixed then, so a row
+   *  doesn't vanish on the click that answers it. */
+  const [left, setLeft] = useState<ReadonlySet<string> | null>(null);
   const [justSent, setJustSent] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
 
@@ -116,14 +138,23 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
     (!filters.division || people[cwid].division === filters.division);
   const ofType = (grants: UnitGrant[], type: string | undefined) =>
     grants.filter((g) => FUNDERS.find(([l]) => l === type)?.[1](g, today) ?? true);
-  const anyType = forPeople(view.grants, (c) => inUnit(c) && (!filters.who || c === filters.who)).filter(
+  const found = forPeople(view.grants, (c) => inUnit(c) && (!filters.who || c === filters.who)).filter(
     (g) =>
       (!filters.limited || g.limited) &&
       (!filters.area || g.area === filters.area) &&
       MENUS.every(({ key, options }) => options.find(([l]) => l === filters[key])?.[1](g, today) ?? true),
   );
+  const anyType = left
+    ? groupsOf(found).strong.flatMap((g) => {
+        const strong = g.strong.filter((m) => left.has(matchKey(m.opp, m.cwid)));
+        return strong.length > 0 ? [{ ...g, strong, look: [] }] : [];
+      })
+    : found;
   const rows = ofType(anyType, filters.type);
   const groups = groupsOf(rows);
+  // Counted over every strong fit the filters show, whether or not the list is narrowed to what is left.
+  const fits = groupsOf(ofType(found, filters.type)).strong.flatMap((g) => g.strong.map((m) => matchKey(m.opp, m.cwid)));
+  const unanswered = fits.filter((key) => !fb.get(key));
   const active = Object.values(filters).filter(Boolean).length;
 
   const divisions = [...new Set(Object.values(people).flatMap((p) => p.division ?? []))].sort();
@@ -185,6 +216,7 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
                 g={g}
                 today={today}
                 people={people}
+                fb={fb}
                 sent={sent.filter((s) => s.opportunityId === g.id && people[s.cwid])}
                 open={Boolean(open[`people ${g.id}`])}
                 onToggle={() => toggle(`people ${g.id}`)}
@@ -263,7 +295,10 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
               key={value}
               type="button"
               aria-current={tab === value ? "page" : undefined}
-              onClick={() => setTab(value)}
+              onClick={() => {
+                setTab(value);
+                setLeft(null);
+              }}
               className={`py-2 ${tab === value ? "font-semibold shadow-[inset_0_-2px_var(--apollo-maroon)]" : "text-muted-foreground"}`}
             >
               {label}
@@ -313,6 +348,22 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
             >
               More filters{moreActive ? ` (${moreActive})` : ""}
             </button>
+            {tab === "grant" && !fb.viewAs && fits.length > 0 ? (
+              <p role="status" className="text-muted-foreground flex min-h-10 items-center text-sm tabular-nums sm:ml-auto">
+                {left || unanswered.length === 0 ? (
+                  `${fmt(fits.length - unanswered.length)} of ${plural(fits.length, "strong fit")} reviewed`
+                ) : (
+                  <button
+                    type="button"
+                    title="Show only the ones not reviewed"
+                    onClick={() => setLeft(new Set(unanswered))}
+                    className={LINK}
+                  >
+                    {fmt(fits.length - unanswered.length)} of {plural(fits.length, "strong fit")} reviewed
+                  </button>
+                )}
+              </p>
+            ) : null}
           </div>
           {open.filters ? (
             <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-4">
@@ -333,7 +384,18 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
 
       {tab === "grant" ? (
         <>
-          <p className="text-muted-foreground mt-4 text-sm">Strong fits, soonest deadline first.</p>
+          <p className="text-muted-foreground mt-4 text-sm">
+            {left ? "Only the strong fits you hadn’t reviewed" : "Strong fits"}, soonest deadline first.{" "}
+            {left ? (
+              <button type="button" onClick={() => setLeft(null)} className={LINK}>
+                Show all
+              </button>
+            ) : fb.viewAs ? (
+              "Answers are off while you view as someone else: nothing would be saved."
+            ) : (
+              "Tell us if a match is right: it is optional, and only you and the Scholars team see your answers."
+            )}
+          </p>
           {groups.strong.length > 0 ? (
             list(groups.strong, "strong")
           ) : (
@@ -506,17 +568,22 @@ function PersonRows({
   matches,
   strong,
   people,
+  fb,
 }: {
   matches: UnitMatch[];
   strong: ReadonlySet<UnitMatch>;
+  fb: MatchFeedback;
   people: Record<string, UnitPerson>;
 }) {
   const [ref, seen] = useSeen();
   const evidence = useEvidence(matches, seen);
   return matches.map((m, i) => {
     const work = evidence[m.cwid]?.[0];
+    const row = { fb, opp: m.opp, cwid: m.cwid, name: people[m.cwid].name };
     return (
       <li key={m.cwid} ref={i === 0 ? ref : undefined} className="border-apollo-border border-t py-2.5">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="min-w-0 flex-[1_1_320px]">
         <p className="text-sm font-semibold">
           <PersonLink p={people[m.cwid]} />
           {strong.has(m) ? null : <span className="text-muted-foreground ml-2 text-xs font-normal">Worth a look</span>}
@@ -535,6 +602,10 @@ function PersonRows({
             {m.flag}
           </p>
         ) : null}
+          </div>
+          <MatchAnswerButtons {...row} />
+        </div>
+        <MatchFollowUp {...row} />
       </li>
     );
   });
@@ -544,6 +615,7 @@ function GrantCard({
   g,
   today,
   people,
+  fb,
   sent,
   open,
   onToggle,
@@ -552,6 +624,7 @@ function GrantCard({
   g: UnitGrant;
   today: string;
   people: Record<string, UnitPerson>;
+  fb: MatchFeedback;
   sent: SentRow[];
   open: boolean;
   onToggle: () => void;
@@ -634,7 +707,7 @@ function GrantCard({
       <div className="col-span-2 row-start-3 sm:col-start-2 sm:row-start-auto">
         <ul aria-label="People">
           {shown.map((matches) => (
-            <PersonRows key={matches[0].cwid} matches={matches} strong={strong} people={people} />
+            <PersonRows key={matches[0].cwid} matches={matches} strong={strong} people={people} fb={fb} />
           ))}
         </ul>
         {more ? (
