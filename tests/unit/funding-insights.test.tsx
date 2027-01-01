@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/functional-role-authz", () => ({
   registryAdmitsDashboard: (...a: unknown[]) => h.granted(...a),
 }));
 vi.mock("@/lib/db", () => ({ db: { read: {} } }));
-vi.mock("@/lib/edit/request", () => ({ viewAsWriteState: async () => ({ viewingAs: false }) }));
+vi.mock("@/lib/edit/request", () => ({ resolveEditIdentity: async () => ({ realCwid: "adm1", impersonatedCwid: null }) }));
 vi.mock("@/lib/grant-match/feedback.server", () => ({ loadOwnFeedback: async () => [] }));
 vi.mock("@/lib/edit/honor-queue", () => ({
   isHonorsQueueTabVisible: () => false,

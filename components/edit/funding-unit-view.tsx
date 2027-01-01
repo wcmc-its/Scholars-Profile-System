@@ -123,9 +123,9 @@ export function FundingUnitView({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sent, setSent] = useState(view.sent);
   const fb = useMatchFeedback(feedback);
-  /** Strong fits with no answer when "reviewed" was clicked, to show only those. Fixed then, so a row
-   *  doesn't vanish on the click that answers it. */
-  const [left, setLeft] = useState<ReadonlySet<string> | null>(null);
+  /** Strong fits already answered when "reviewed" was clicked, left out to show the rest. Fixed then, so
+   *  a row doesn't vanish on the click that answers it. */
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null);
   const [justSent, setJustSent] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
 
@@ -144,9 +144,9 @@ export function FundingUnitView({
       (!filters.area || g.area === filters.area) &&
       MENUS.every(({ key, options }) => options.find(([l]) => l === filters[key])?.[1](g, today) ?? true),
   );
-  const anyType = left
+  const anyType = hidden
     ? groupsOf(found).strong.flatMap((g) => {
-        const strong = g.strong.filter((m) => left.has(matchKey(m.opp, m.cwid)));
+        const strong = g.strong.filter((m) => !hidden.has(matchKey(m.opp, m.cwid)));
         return strong.length > 0 ? [{ ...g, strong, look: [] }] : [];
       })
     : found;
@@ -220,7 +220,8 @@ export function FundingUnitView({
                 sent={sent.filter((s) => s.opportunityId === g.id && people[s.cwid])}
                 open={Boolean(open[`people ${g.id}`])}
                 onToggle={() => toggle(`people ${g.id}`)}
-                onSend={() => sendGrant(g)}
+                // Everyone matched, also those left out of "not reviewed".
+                onSend={() => sendGrant(found.find((f) => f.id === g.id) ?? g)}
               />
             ))}
           </ul>
@@ -297,7 +298,7 @@ export function FundingUnitView({
               aria-current={tab === value ? "page" : undefined}
               onClick={() => {
                 setTab(value);
-                setLeft(null);
+                setHidden(null);
               }}
               className={`py-2 ${tab === value ? "font-semibold shadow-[inset_0_-2px_var(--apollo-maroon)]" : "text-muted-foreground"}`}
             >
@@ -350,13 +351,19 @@ export function FundingUnitView({
             </button>
             {tab === "grant" && !fb.viewAs && fits.length > 0 ? (
               <p role="status" className="text-muted-foreground flex min-h-10 items-center text-sm tabular-nums sm:ml-auto">
-                {left || unanswered.length === 0 ? (
+                {hidden || unanswered.length === 0 ? (
                   `${fmt(fits.length - unanswered.length)} of ${plural(fits.length, "strong fit")} reviewed`
                 ) : (
                   <button
                     type="button"
                     title="Show only the ones not reviewed"
-                    onClick={() => setLeft(new Set(unanswered))}
+                    onClick={() =>
+                      setHidden(
+                        new Set(
+                          view.grants.flatMap((g) => g.strong.map((m) => matchKey(m.opp, m.cwid))).filter((key) => fb.get(key)),
+                        ),
+                      )
+                    }
                     className={LINK}
                   >
                     {fmt(fits.length - unanswered.length)} of {plural(fits.length, "strong fit")} reviewed
@@ -385,9 +392,9 @@ export function FundingUnitView({
       {tab === "grant" ? (
         <>
           <p className="text-muted-foreground mt-4 text-sm">
-            {left ? "Only the strong fits you hadn’t reviewed" : "Strong fits"}, soonest deadline first.{" "}
-            {left ? (
-              <button type="button" onClick={() => setLeft(null)} className={LINK}>
+            {hidden ? "Only the strong fits you hadn’t reviewed" : "Strong fits"}, soonest deadline first.{" "}
+            {hidden ? (
+              <button type="button" onClick={() => setHidden(null)} className={LINK}>
                 Show all
               </button>
             ) : fb.viewAs ? (

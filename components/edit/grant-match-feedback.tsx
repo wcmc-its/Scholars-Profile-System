@@ -5,7 +5,7 @@
  * and "Best people for a grant". An answer shows at once and saves on the click. If the save fails,
  * the row says so and offers a retry.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   BAD_MATCH_REASONS,
@@ -27,6 +27,8 @@ export type MatchFeedback = {
   failed: (key: string) => boolean;
   /** Null takes the answer back. */
   set: (opp: string, cwid: string, feedback: Feedback | null) => void;
+  /** Kept only if the answer is still "Not a match". */
+  setNote: (opp: string, cwid: string, note: string | null) => void;
   retry: (opp: string, cwid: string) => void;
 };
 
@@ -70,16 +72,23 @@ export function useMatchFeedback({ saved, viewAs }: FeedbackAccess): MatchFeedba
     });
   }
 
+  function set(opp: string, cwid: string, feedback: Feedback | null) {
+    if (viewAs) return;
+    const key = matchKey(opp, cwid);
+    wanted.current.set(key, feedback);
+    setGiven((had) => new Map(had).set(key, feedback));
+    void save(opp, cwid);
+  }
+
   return {
     viewAs,
     get: (key) => (given.has(key) ? (given.get(key) ?? undefined) : before.get(key)),
     failed: (key) => failed.has(key),
-    set: (opp, cwid, feedback) => {
-      if (viewAs) return;
+    set,
+    setNote: (opp, cwid, note) => {
       const key = matchKey(opp, cwid);
-      wanted.current.set(key, feedback);
-      setGiven((had) => new Map(had).set(key, feedback));
-      void save(opp, cwid);
+      const now = wanted.current.has(key) ? wanted.current.get(key) : before.get(key);
+      if (now?.answer === "bad") set(opp, cwid, { ...now, note });
     },
     retry: (opp, cwid) => void save(opp, cwid),
   };
@@ -117,6 +126,34 @@ export function MatchAnswerButtons({ fb, opp, cwid, name }: Row) {
   );
 }
 
+/** Saves on leaving the field, and when it goes away with the dialog it sits in. */
+function NoteInput({ name, note, save }: { name: string; note: string | null; save: (note: string | null) => void }) {
+  const draft = useRef(note);
+  const saved = useRef(note);
+  const flush = () => {
+    if (draft.current === saved.current) return;
+    saved.current = draft.current;
+    save(draft.current);
+  };
+  const latest = useRef(flush);
+  useEffect(() => {
+    latest.current = flush;
+  });
+  useEffect(() => () => latest.current(), []);
+  return (
+    <input
+      defaultValue={note ?? ""}
+      maxLength={NOTE_MAX}
+      aria-label={`Note on ${name}, optional`}
+      placeholder="Add a note, optional"
+      onChange={(e) => (draft.current = e.target.value.trim() || null)}
+      onKeyDown={(e) => (e.key === "Enter" ? flush() : null)}
+      onBlur={flush}
+      className="border-apollo-border-strong bg-apollo-surface h-9 w-full max-w-[460px] rounded-lg border px-2.5 text-[13px]"
+    />
+  );
+}
+
 /** Under the row: why it isn't a match, and a save that failed. Nothing until there is one of them. */
 export function MatchFollowUp({ fb, opp, cwid, name }: Row) {
   const key = matchKey(opp, cwid);
@@ -147,19 +184,7 @@ export function MatchFollowUp({ fb, opp, cwid, name }: Row) {
               </button>
             ))}
           </div>
-          <input
-            key={now.note}
-            defaultValue={now.note ?? ""}
-            maxLength={NOTE_MAX}
-            aria-label={`Note on ${name}, optional`}
-            placeholder="Add a note, optional"
-            onKeyDown={(e) => (e.key === "Enter" ? e.currentTarget.blur() : null)}
-            onBlur={(e) => {
-              const note = e.target.value.trim() || null;
-              if (note !== now.note) fb.set(opp, cwid, { ...now, note });
-            }}
-            className="border-apollo-border-strong bg-apollo-surface h-9 w-full max-w-[460px] rounded-lg border px-2.5 text-[13px]"
-          />
+          <NoteInput name={name} note={now.note} save={(note) => fb.setNote(opp, cwid, note)} />
         </div>
       ) : null}
       {fb.failed(key) ? (

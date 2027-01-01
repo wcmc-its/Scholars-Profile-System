@@ -16,7 +16,7 @@ import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
-import { viewAsWriteState } from "@/lib/edit/request";
+import { resolveEditIdentity } from "@/lib/edit/request";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { loadFundingUse, loadInsightGrants } from "@/lib/funding/insights.server";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
@@ -41,15 +41,16 @@ export default async function FundingInsightsPage({
 
   const seesUse = session.isSuperuser || (await registryAdmitsDashboard(session.cwid, "funding"));
   const wholeSchool = seesUse || session.isDeveloper === true;
-  const { viewingAs: viewAs } = await viewAsWriteState();
+  // The signed-in person, whoever `session` is: answers are theirs alone.
+  const who = await resolveEditIdentity();
+  const viewAs = who !== null && who.impersonatedCwid !== null;
   const now = new Date();
   const [params, grants, use, unit, saved, pendingSlugRequests, pendingHonors] = await Promise.all([
     searchParams,
     wholeSchool ? loadInsightGrants(now, session.isSuperuser) : [],
     seesUse ? loadFundingUse(now) : null,
     wholeSchool ? null : loadFundingScope(session.cwid, db.read).then((s) => loadUnitView(s, now)),
-    // Not viewing as anyone, so this is the signed-in person.
-    wholeSchool || viewAs ? [] : loadOwnFeedback(session.cwid),
+    wholeSchool || viewAs || !who ? [] : loadOwnFeedback(who.realCwid),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : null,
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : null,
   ]);

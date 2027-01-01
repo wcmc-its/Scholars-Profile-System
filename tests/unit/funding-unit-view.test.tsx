@@ -417,6 +417,42 @@ describe("the page", () => {
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     });
 
+    it("keeps what isn't reviewed when a filter changes, and still sends to everyone matched", async () => {
+      saves();
+      const ann = { cwid: "ann", opp: "g", why: "x", flag: null };
+      show([grant({ title: "One", strong: [ann, { ...bob, opp: "g" }] }), grant({ title: "Two", id: "g2", strong: [bob] })], {}, {
+        saved: [{ opp: "g", cwid: "ann", answer: "good", reason: null, note: null }],
+        viewAs: false,
+      });
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "ann" } });
+      expect(screen.getByText("1 of 1 strong fit reviewed")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "1 of 3 strong fits reviewed" }));
+      expect(screen.queryByRole("group", { name: "Is Ann Abel a match?" })).toBeNull();
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "bob" } });
+      expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["One", "Two"]);
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send One" }));
+      expect(within(await screen.findByRole("dialog")).getAllByText(/Ann Abel/).length).toBeGreaterThan(0);
+    });
+
+    it("saves a typed note when the field goes away, and not after the answer is taken back", async () => {
+      const posts = saves();
+      const first = show([grant({})]);
+      const type = () => {
+        fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Note on Ann Abel, optional" }), { target: { value: "Retired" } });
+      };
+      type();
+      first.unmount();
+      await waitFor(() => expect(posts.at(-1)).toMatchObject({ answer: "bad", note: "Retired" }));
+      show([grant({})]);
+      type();
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts.at(-1)).toMatchObject({ answer: null }));
+      expect(pressed("Ann Abel")).toEqual([]);
+    });
+
     it("is off under View as, and says why", () => {
       const posts = saves();
       show([grant({})], {}, { saved: [], viewAs: true });
