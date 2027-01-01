@@ -375,22 +375,22 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
       kind: string;
       reports: Array<{ n: number; accessText: string }>;
     }>;
-    // Pseudo-units lead the list (Institution-wide, then Mentoring programs);
+    // Pseudo-units follow the units (Institution-wide, then Mentoring programs);
     // the two centers are one "Centers" group (#2856).
-    expect(units.map((u) => u.kind)).toEqual(["institution", "program", "center"]);
-    expect(units[2].reports.map((r) => r.accessText)).toEqual(Array(6).fill("Unit owners and curators"));
-    expect(units[1].reports[0].accessText).toBe("Superusers and comms stewards + 1 other");
-    expect(units[0].reports.map((r) => [r.n, r.accessText])).toEqual([[15, "Superusers"], [16, "Superusers"], [22, "Superusers"], [23, "Superusers"]]);
+    expect(units.map((u) => u.kind)).toEqual(["center", "institution", "program"]);
+    expect(units[0].reports.map((r) => r.accessText)).toEqual(Array(6).fill("Unit owners and curators"));
+    expect(units[2].reports[0].accessText).toBe("Superusers and comms stewards + 1 other");
+    expect(units[1].reports.map((r) => [r.n, r.accessText])).toEqual([[15, "Superusers"], [16, "Superusers"], [22, "Superusers"], [23, "Superusers"]]);
   });
 
-  it("group order: Everyone, Institution-wide, then Mentoring programs, then units", async () => {
+  it("group order: units, then Everyone, Institution-wide, Mentoring programs", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     mockGetReportScopes.mockResolvedValue(new Set(["*"]));
     mockCanViewArticleCount.mockResolvedValue(true);
     mockLoadReportableUnits.mockResolvedValue([{ code: "a", name: "A", kind: "center", centerType: "center" }]);
     const result = await EditReportsIndexPage({ searchParams: sp() });
     const units = findByType(result, mockReportsIndex)!.props.units as Array<{ kind: string }>;
-    expect(units.map((u) => u.kind)).toEqual(["everyone", "institution", "program", "center"]);
+    expect(units.map((u) => u.kind)).toEqual(["center", "everyone", "institution", "program"]);
   });
 
   it("superuser with no report grant sees no program row when scopes are empty", async () => {

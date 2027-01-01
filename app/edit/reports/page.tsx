@@ -36,8 +36,8 @@
  * comms_steward, else their own `UnitAdmin` grants).
  *
  * Reports Index redesign (2026-09-25): whatever the unit set, it renders as
- * ONE list grouped by unit (`ReportsIndex`) — Institution-wide and Mentoring
- * programs first, then the units. A `?center=` view is that list with one
+ * ONE list grouped by unit (`ReportsIndex`) — the units first, then Everyone,
+ * Institution-wide and Mentoring programs. A `?center=` view is that list with one
  * unit group. The search / scope / In progress filters ride the URL (`q`,
  * `scope`, `review=1`) so a shared link reproduces the view.
  *
@@ -302,7 +302,7 @@ export default async function EditReportsIndexPage({
     everyoneReports.length > 0
       ? { ...buildInstitutionUnit(everyoneReports), code: "everyone", kind: "everyone" as const, name: "Everyone" }
       : null;
-  // Group order on the index: Everyone, Institution-wide, Mentoring programs, then units.
+  // Group order on the index: units, then Everyone, Institution-wide, Mentoring programs.
   const extraUnits = [everyoneUnit, institutionUnit, programUnit].filter((u): u is ReportsIndexUnit => u !== null);
 
   const params = (await searchParams) ?? {};
@@ -394,11 +394,11 @@ export default async function EditReportsIndexPage({
     }),
   );
   const units: ReportsIndexUnit[] = [
-    ...extraUnits,
     ...baseUnits.flatMap((u) => {
       const { first, group } = groups.get(u.kind)!;
       return u === first && group ? [group] : [];
     }),
+    ...extraUnits,
   ];
 
   return (

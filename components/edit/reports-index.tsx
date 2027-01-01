@@ -23,6 +23,11 @@
  * "In progress" means NCI Table 2A has rows left to review, nothing else.
  * Access is managed from the report's own Edit details sheet, never here.
  *
+ * A long group opens with its main reports (`MAIN_REPORTS`) and folds the rest
+ * under "More reports (N)", whose closed row still names them. The list is
+ * fixed, set from 90 days of visits (2026-10 to 2026-12), so rows don't move
+ * between visits. Search and In progress skip the fold: every match shows.
+ *
  * Filters (search, scope, In progress) run in memory over the props — the
  * list is server-bounded — and are mirrored into the URL (`q`, `scope`,
  * `review=1`) with `history.replaceState`, so a shared link reproduces the
@@ -43,7 +48,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronRight, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, Users } from "lucide-react";
 
 import { UnitPicker } from "@/components/edit/reports/unit-picker";
 import {
@@ -56,14 +61,37 @@ import { cn } from "@/lib/utils";
  *  two pseudo-units. Declared locally: this is a client component, and that
  *  module pulls the server-only reports data layer. */
 export type ReportsIndexUnitKind =
-  | "center"
-  | "department"
-  | "division"
-  | "core"
-  | "program"
-  | "institution"
-  | "everyone";
-export type ReportN = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30;
+  "center" | "department" | "division" | "core" | "program" | "institution" | "everyone";
+export type ReportN =
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 11
+  | 12
+  | 13
+  | 14
+  | 15
+  | 16
+  | 17
+  | 18
+  | 19
+  | 20
+  | 21
+  | 22
+  | 23
+  | 24
+  | 25
+  | 26
+  | 27
+  | 28
+  | 29
+  | 30;
 
 const isPseudo = (k: ReportsIndexUnitKind): k is "program" | "institution" | "everyone" =>
   k === "program" || k === "institution" || k === "everyone";
@@ -115,6 +143,22 @@ export type ReportsIndexUnitOption = Pick<
    *  center with no program taxonomy. */
   onlyReports?: ReadonlyArray<ReportN>;
 };
+
+/** The reports a long group leads with, in order; the rest fold. A kind that is
+ *  not here never folds. */
+const MAIN_REPORTS: Partial<Record<ReportsIndexUnitKind, ReadonlyArray<ReportN>>> = {
+  center: [2, 3, 29, 4],
+  institution: [9, 22, 23],
+};
+
+/** Split a group's rows into the ones shown and the ones folded. Nothing folds
+ *  when the group has no main report, or when it would hide a single row. */
+function splitRows(kind: ReportsIndexUnitKind, rows: Row[]): { main: Row[]; more: Row[] } {
+  const order = MAIN_REPORTS[kind] ?? [];
+  const main = order.flatMap((n) => rows.filter((r) => r.report.n === n));
+  const more = rows.filter((r) => !order.includes(r.report.n));
+  return main.length > 0 && more.length > 1 ? { main, more } : { main: rows, more: [] };
+}
 
 /** Segments that appear only when the viewer has a unit of that kind. */
 const OPTIONAL_SCOPES = new Set<string>(["department", "division", "core"]);
@@ -186,7 +230,7 @@ export function ReportsIndex({
   initialScope = "all",
   initialReview = false,
 }: {
-  /** In display order: the page puts Institution-wide and Mentoring programs first. */
+  /** In display order: the page puts the viewer's units first, then the pseudo-units. */
   units: ReadonlyArray<ReportsIndexUnit>;
   /** A global viewer: departments / divisions / cores are off under "All". */
   hideUnderAll?: boolean;
@@ -362,45 +406,76 @@ export function ReportsIndex({
         </div>
       ) : (
         <div className="mt-7 flex flex-col gap-7">
-          {groups.map(({ unit, rows: unitRows }) => (
-            <section
-              // A per-kind group keeps one key across picks, so the picker keeps focus.
-              key={unit.unitOptions ? unit.kind : `${unit.kind}:${unit.code}`}
-              data-testid={`reports-index-group-${unit.unitOptions ? `${unit.kind}s` : unit.code}`}
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 px-1 pb-2.5">
-                <h2 className="text-[17px] font-semibold">{unit.name}</h2>
-                <span className="text-muted-foreground text-[13px]">
-                  {unitRows.length} {unitRows.length === 1 ? "report" : "reports"}
-                </span>
-                {unit.unitOptions && unit.unitOptions.length > 1 && !isPseudo(unit.kind) && (
-                  <UnitPicker
-                    kind={unit.kind}
-                    options={unit.unitOptions}
-                    value={unit.code}
-                    onChange={(code) => pick(unit.kind, code)}
-                  />
-                )}
-                {!isPseudo(unit.kind) && unit.editHref && (
-                  <Link
-                    href={unit.editHref}
-                    className="text-muted-foreground hover:text-foreground ml-auto text-xs hover:underline"
-                    data-testid={`reports-index-edit-${unit.code}`}
-                  >
-                    Edit {unit.kind} profile
-                  </Link>
-                )}
-              </div>
-              <div className="bg-apollo-surface border-apollo-border divide-apollo-border divide-y overflow-hidden rounded-[var(--apollo-radius-card)] border shadow-[var(--apollo-shadow-card)]">
-                {unitRows.map((r) => (
-                  <ReportRow key={r.report.n} row={r} />
-                ))}
-              </div>
-            </section>
-          ))}
+          {groups.map(({ unit, rows: unitRows }) => {
+            const { main, more } =
+              q === "" && !review ? splitRows(unit.kind, unitRows) : { main: unitRows, more: [] };
+            return (
+              <section
+                // A per-kind group keeps one key across picks, so the picker keeps focus.
+                key={unit.unitOptions ? unit.kind : `${unit.kind}:${unit.code}`}
+                data-testid={`reports-index-group-${unit.unitOptions ? `${unit.kind}s` : unit.code}`}
+              >
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 px-1 pb-2.5">
+                  <h2 className="text-[17px] font-semibold">{unit.name}</h2>
+                  <span className="text-muted-foreground text-[13px]">
+                    {unitRows.length} {unitRows.length === 1 ? "report" : "reports"}
+                  </span>
+                  {unit.unitOptions && unit.unitOptions.length > 1 && !isPseudo(unit.kind) && (
+                    <UnitPicker
+                      kind={unit.kind}
+                      options={unit.unitOptions}
+                      value={unit.code}
+                      onChange={(code) => pick(unit.kind, code)}
+                    />
+                  )}
+                  {!isPseudo(unit.kind) && unit.editHref && (
+                    <Link
+                      href={unit.editHref}
+                      className="text-muted-foreground hover:text-foreground ml-auto text-xs hover:underline"
+                      data-testid={`reports-index-edit-${unit.code}`}
+                    >
+                      Edit {unit.kind} profile
+                    </Link>
+                  )}
+                </div>
+                <div className="bg-apollo-surface border-apollo-border divide-apollo-border divide-y overflow-hidden rounded-[var(--apollo-radius-card)] border shadow-[var(--apollo-shadow-card)]">
+                  {main.map((r) => (
+                    <ReportRow key={r.report.n} row={r} />
+                  ))}
+                  {more.length > 0 && <MoreReports rows={more} />}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
+  );
+}
+
+/** The folded tail of a long group: a native disclosure, closed on load. */
+function MoreReports({ rows }: { rows: Row[] }) {
+  return (
+    <details className="group" data-testid="reports-index-more">
+      <summary className="bg-apollo-surface-2 hover:bg-apollo-rail focus-visible:outline-apollo-maroon grid cursor-pointer list-none grid-cols-[36px_minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:grid-cols-[44px_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <span className="col-start-2">
+          <span className="text-[15px] font-semibold">More reports ({rows.length})</span>
+          <span className="text-apollo-ink-2 mt-0.5 block text-[13px] group-open:hidden">
+            {rows.map((r) => r.report.name).join(", ")}
+          </span>
+        </span>
+        <ChevronDown
+          size={18}
+          aria-hidden
+          className="text-muted-foreground mt-0.5 group-open:rotate-180"
+        />
+      </summary>
+      <div className="divide-apollo-border border-apollo-border divide-y border-t">
+        {rows.map((r) => (
+          <ReportRow key={r.report.n} row={r} />
+        ))}
+      </div>
+    </details>
   );
 }
 
