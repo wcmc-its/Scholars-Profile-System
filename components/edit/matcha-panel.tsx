@@ -114,13 +114,9 @@ import {
   TIER_GOOD,
   rerankCandidates,
   askTitleFrom,
-  type CulledConcept,
   type RecencyMode,
   type MatchaCandidate,
   type MatchaConcept,
-  type MatchaEmergingWork,
-  type MatchaResponse,
-  type MatchaPreference,
   type MatchSignal,
   type MatchaMeasures,
   RESEARCHER_TYPE_LABEL,
@@ -202,6 +198,11 @@ import {
   reportHref,
   useReportPrompt,
 } from "@/components/edit/matcha/use-report-prompt";
+import {
+  type PeopleResponse,
+  type PeopleRun,
+  useSearch,
+} from "@/components/edit/matcha/use-search";
 import { useSearchHistory } from "@/components/edit/matcha/use-search-history";
 import { useTitleEdit } from "@/components/edit/matcha/use-title-edit";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
@@ -231,28 +232,6 @@ import {
 } from "@/lib/edit/matcha-person-facts";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret } from "@/components/ui/caret";
-
-/** What a people search answered, for a caller that acts on the search it just ran. */
-type SearchAnswer = {
-  /** Null when the search could not be stored. */
-  submissionId: string | null;
-  concepts: MatchaConcept[];
-  preferences: MatchaPreference[];
-  titleSummary: string | undefined;
-  requester: string | undefined;
-  titleOverride: string | null;
-  requesterOverride: string | null;
-};
-
-type Status =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "ok" }
-  | { kind: "error"; message: string };
-
-/** #1780 Phase 2 — total-term ceiling once the officer manually adds culled terms. Mirrors the
- *  spine's `MAX_TERMS_WITH_INCLUDES`; the chips disable when the searched set reaches it. */
-const MAX_TERMS_WITH_INCLUDES = 12;
 
 /** A RENDER cap, and nothing else. It is applied to the FILTERED rows (see `visible`), so it
  *  bounds how many rows we mount — never which candidates a filter or a facet can see.
@@ -563,16 +542,6 @@ export function MatchaPanel({
   const [examplesGroup, setExamplesGroup] = useState<MatchaPurpose | null>(null);
   const [loadedExample, setLoadedExample] = useState<string | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
-  // Grant Matcha — which corpus this ask searches. "grants" POSTs `{ target: "grants" }` and
-  // renders GrantCandidate cards; "people" is the original sponsor→researcher path. Toggle is only
-  // reachable when `grantMatcha`, so this is pinned to "people" on the dark surface.
-  const [target, setTarget] = useState<"people" | "grants">("people");
-  const [grantCandidates, setGrantCandidates] = useState<GrantCandidate[]>([]);
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
-  // The paste is EDITABLE until a search commits, then the ask (title + read-only, highlighted
-  // request + Edit/Re-run) takes its place — the mockup's "THE ASK" section. "Edit paste"
-  // flips this back to the textarea. Starts true (nothing searched yet).
-  const [editing, setEditing] = useState(true);
   // D11 — the read-only paste clamps to ~4 lines until the officer asks for the rest. Reset per
   // search so a new paste always starts clamped.
   const [showFullText, setShowFullText] = useState(false);
@@ -649,38 +618,59 @@ export function MatchaPanel({
   // The shortlist — the people the officer picked out of THIS ask, and the default export.
   // Per-ask for the same reason `expanded` is, and it is the stronger case of the two: a cwid set
   // carried onto the next sponsor would export people that sponsor never asked about, under the
-  // new ask's title, with the new ask's ranks. Cleared in `runSearch` beside `expanded`.
+  // new ask's title, with the new ask's ranks. Cleared in `showPeople` beside `expanded`.
   //
   // Uncapped. The earlier design capped picks at 5–6, which was never a fact about shortlisting —
   // it was Compare's column budget. Compare is parked, and a spreadsheet has no columns to run out of.
   const [shortlist, setShortlist] = useState<ReadonlySet<string>>(new Set());
-  // The two halves of the contract payload. `candidates` is fetched ONCE per search and
-  // never refetched by a slider; `concepts` is the editable rail. Everything below is
-  // derived from them.
-  const [candidates, setCandidates] = useState<MatchaCandidate[]>([]);
-  const [concepts, setConcepts] = useState<MatchaConcept[]>([]);
-  // #1780 Phase 2 — the extractor's terms the cut did NOT search, offered as click-to-include
-  // chips, and the terms the officer has clicked to add back. `included` is threaded into the NEXT
-  // `runSearch` so the server force-pins them; both reset on a fresh paste (not on an add re-run).
-  const [culled, setCulled] = useState<CulledConcept[]>([]);
-  /** Emerging work matched to the ask (display only; recomputed on every response). */
-  const [emerging, setEmerging] = useState<MatchaEmergingWork | undefined>(undefined);
-  const [included, setIncluded] = useState<string[]>([]);
-  // The extractor's essence title (org + focus). Stable across slider/preference edits — only
-  // a new search replaces it — so the header does not churn as the officer tunes the ranking.
-  const [titleSummary, setTitleSummary] = useState<string | undefined>(undefined);
-  /** When the server answered from a persisted earlier run: that run's ISO timestamp. Undefined
-   *  ⇒ computed for this request. Labels the results; Re-run forces a fresh computation. */
-  const [asOf, setAsOf] = useState<string | undefined>(undefined);
-  // #1654 — the sponsor's non-topical asks, and which of them the officer is honouring.
-  // Keyed by label: an extractor that fires twice on the same ask would emit one entry.
-  const [preferences, setPreferences] = useState<MatchaPreference[]>([]);
-  const [activePrefs, setActivePrefs] = useState<ReadonlySet<string>>(new Set());
-  // #6a — the text THAT WAS SEARCHED, snapshotted at submit. Not `description`: the textarea
-  // stays mounted and editable while results are on screen, so highlighting the live value
-  // would mark words that never produced these concepts (and, after a history replay, a
-  // different paste entirely).
-  const [matchedText, setMatchedText] = useState("");
+  // The grant-path reskin gate (Matcha Redesign.dc.html). `eligibility` presence is already this
+  // file's grant-vs-email boundary (see the prop's doc comment), so the re-chrome hangs off the
+  // same fact rather than a second flag that could drift from it. `/edit/matcha` passes no
+  // `eligibility` and must render exactly as before.
+  const grantPath = eligibility != null;
+  // The revised results layout (request strip, rail, toolbar, compact list, detail panel): on
+  // wherever the purpose picker is. Its pieces live in `components/edit/matcha/`.
+  const revised = !grantPath && purposes != null && purposes.available.length > 1;
+  const {
+    target,
+    setTarget,
+    targetNoun,
+    grantCandidates,
+    status,
+    setStatus,
+    pending,
+    editing,
+    setEditing,
+    candidates,
+    concepts,
+    culledVisible,
+    atCap,
+    emerging,
+    included,
+    titleSummary,
+    asOf,
+    preferences,
+    activePrefs,
+    setActivePrefs,
+    matchedText,
+    runId,
+    submissionId,
+    runSearch,
+    addCulled,
+    setCentrality,
+  } = useSearch({
+    purpose,
+    setPurpose,
+    purposes,
+    eligibilitySignals: grantPath,
+    matchaBrief,
+    revised,
+    guardUnsaved,
+    onStart: resetForSearch,
+    onNewText: resetForNewText,
+    onGrants: showGrants,
+    onPeople: showPeople,
+  });
   const {
     history,
     historyScope,
@@ -700,20 +690,7 @@ export function MatchaPanel({
     closeRecentDrawer,
     drawerRows,
   } = useSearchHistory({ matchedText });
-  // #1696 — THE RANKING RUN'S IDENTITY. Bumped once per successful search, and threaded down to
-  // each row as the reset key for its per-card `claimedPmids` set + its evidence-block keys.
-  //
-  // A COUNTER, not `matchedText`. The rows are keyed by cwid (`<li key={c.cwid}>`), so a scholar
-  // who appears in two consecutive runs keeps the SAME mounted `ResearcherRow` — the run key is
-  // the only thing that tells that row a new run happened. Re-running the IDENTICAL paste (the
-  // history list's replay button does exactly this) is still a new run whose blocks must re-fetch
-  // from a clean slate, and `matchedText` cannot see that: it would be unchanged.
-  const [runId, setRunId] = useState(0);
-
   // ── Matcha Phase 3: briefs + Rename (MATCHA_BRIEF) ──
-  // The retained row this run wrote (null: grant path, or the retention write failed). Briefs and
-  // the Rename key off it; the server re-resolves everything else from the saved search.
-  const [submissionId, setSubmissionId] = useState<string | null>(null);
   const {
     briefMap,
     briefRecords,
@@ -758,20 +735,12 @@ export function MatchaPanel({
     saveRequester,
     applyRequestEdit,
   } = useTitleEdit({ submissionId, briefSubRef, relabelHistory });
-  const pending = status.kind === "loading";
   // The loading block sits under the (tall) ask form, often below the fold: bring it into view
   // when a search starts. `nearest` leaves the page alone when it is already visible.
   const loadingRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (pending) loadingRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [pending]);
-  // What this ask ranks — drives the submit/loading/empty copy so grant mode never says "researchers".
-  const targetNoun = target === "grants" ? "opportunities" : "researchers";
-  // The grant-path reskin gate (Matcha Redesign.dc.html). `eligibility` presence is already this
-  // file's grant-vs-email boundary (see the prop's doc comment), so the re-chrome hangs off the
-  // same fact rather than a second flag that could drift from it. `/edit/matcha` passes no
-  // `eligibility` and must render exactly as before.
-  const grantPath = eligibility != null;
 
   // The per-person facts of the run on screen (the parts `factPartsFor` names for the purpose),
   // read live and tagged with the run and purpose they belong to, so a newer run, or a switch to
@@ -882,6 +851,68 @@ export function MatchaPanel({
     setRenaming(false);
   }
 
+  /** Every search, as it is sent. */
+  function resetForSearch() {
+    setRequestEditFailed(false);
+    setDetailCwid(null);
+    setDiscardPrompt(null);
+  }
+
+  /** ...and when its text is not the last one's. */
+  function resetForNewText() {
+    setRequester(undefined);
+    setRequesterOverride(null);
+    setEditingRequester(false);
+    setShowFullText(false); // D11 — a new paste starts clamped
+    setShowSource(false); // grant path — a new paste starts with the source text collapsed
+  }
+
+  /** A search for funding opportunities answered. */
+  function showGrants(nextRequester: string | undefined) {
+    clearFilters();
+    setRequester(nextRequester);
+    setRequesterOverride(null); // nothing retained ⇒ nothing to correct
+    setShowFullText(false);
+    setShowSource(false);
+    if (matchaBrief) {
+      setTitleOverride(null);
+      startBriefsFor(null);
+    }
+  }
+
+  /** A search for researchers answered. */
+  function showPeople(data: PeopleResponse, run: PeopleRun) {
+    clearFilters(); // stale facet selections must not silently hide fresh results
+    setResearchSel(null); // ...except Research, person type and the purpose's filters, which
+    setRoleSel(null); // return to their defaults
+    setFactSel(null);
+    setExpanded(new Set()); // D8 — previous run's per-row expansions don't carry to new people
+    setCopyNote(null);
+    if (run.keepTicks) {
+      // Same request with one more concept: the ticks that still name someone stay.
+      const present = new Set((data.candidates ?? []).map((c) => c.cwid));
+      setShortlist((prev) => new Set([...prev].filter((cwid) => present.has(cwid))));
+    } else {
+      setShortlist(new Set()); // the shortlist is per-ask: last sponsor's picks are not this one's
+    }
+    void loadHistory(); // the row the server just retained
+    setRequester(data.requester);
+    setRequesterOverride(data.requesterOverride ?? null);
+    setEditingRequester(false);
+    setShowFullText(false); // D11 — new paste starts clamped
+    setShowSource(false); // grant path — the source-text disclosure starts collapsed
+    setRecency("recent"); // D3 — the dial is per-ask; a new sponsor starts at the ranker's default
+    if (matchaBrief) {
+      const { briefStyle, autoDraft } = MATCHA_PURPOSES[run.purpose];
+      setTitleOverride(data.titleOverride ?? null);
+      startBriefsFor(data.submissionId ?? null, briefStyle);
+      // A search that finished drafts its top write-ups; opening a saved one does not.
+      if (data.submissionId && autoDraft && run.finished) {
+        autoDraftArmedRef.current = `${data.submissionId}|${briefStyle}`;
+      }
+    }
+  }
+
   /** The revised strip's "Edit request" with the text left as it was: the title and requester of
    *  the search on screen. */
   async function saveRequestEdit(next: { title: string; requester: string }): Promise<boolean> {
@@ -943,237 +974,6 @@ export function MatchaPanel({
       if (detailDirtyRef.current) setDiscardPrompt({ action: go, onKeep: () => resolve(false) });
       else go();
     });
-  }
-
-  /** The ONLY network call. A search — never a re-rank. The ask card always opens Full (the
-   *  read-only paste with its highlighted terms + actions) — fresh, re-run, AND replay. It never
-   *  collapses: an already-read ask is still the officer's context, and hiding it was the gripe. */
-  async function runSearch(
-    text: string,
-    opts: {
-      include?: readonly string[];
-      fresh?: boolean;
-      purpose?: MatchaPurpose;
-      /** Revised "Add a concept": the slider positions (by term) to carry onto the new concept
-       *  list, and to keep the ticked rows that are still in the new results. */
-      keepWeights?: ReadonlyMap<string, number>;
-    } = {},
-  ): Promise<SearchAnswer | null> {
-    if (pending || text.trim().length === 0) return null;
-    // A replay from Recent comes back under the purpose it was last viewed for, when this
-    // sign-in may still use it.
-    const runPurpose =
-      opts.purpose && purposes?.available.includes(opts.purpose) ? opts.purpose : purpose;
-    if (runPurpose !== purpose) setPurpose(runPurpose);
-    setRequestEditFailed(false);
-    setDetailCwid(null);
-    setDiscardPrompt(null);
-    setStatus({ kind: "loading" });
-    // #1991 — THE ASK IS SNAPSHOTTED AT SUBMIT, NOT AT RESOLVE. The card above the results answers
-    // "what are we ranking?", and it was answering with the last thing FOUND: everything below moved
-    // only inside `r.ok`, so for the whole in-flight window a replay from Recent left the previous
-    // sponsor's prose, handle and highlights standing over a skeletoned list.
-    //
-    // The response-derived halves travel with the text because each is a fact about the run that
-    // just ENDED — carried onto new text they would mark words that never produced them, or (for
-    // `included`) force-pin the previous sponsor's concept into a ranking of this one's.
-    //
-    // Guarded on the text actually CHANGING, which leaves the re-run paths byte-identical: the
-    // Re-run button and an added culled chip both pass `matchedText` straight back in, so the guard
-    // is false and cannot clobber the `included` set `addCulled` has just written.
-    //
-    // Not done by gating `showAskCard` on `pending`: that swaps a committed ask back to the
-    // textarea mid-run and back again, a layout jump for a paste nobody asked to edit.
-    if (text !== matchedText) {
-      setMatchedText(text);
-      setConcepts([]);
-      setCulled([]);
-      setEmerging(undefined);
-      setIncluded([]);
-      setTitleSummary(undefined);
-      setRequester(undefined);
-      setRequesterOverride(null);
-      setEditingRequester(false);
-      setAsOf(undefined);
-      setPreferences([]);
-      setActivePrefs(new Set());
-      setShowFullText(false); // D11 — a new paste starts clamped
-      setShowSource(false); // grant path — a new paste starts with the source text collapsed
-    }
-    try {
-      const r = await fetch("/api/edit/matcha", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        // #1780 Phase 2 — force-include the officer's culled picks. Absent opt ⇒ a fresh search ⇒ [].
-        // `target` selects the corpus; the route ignores anything but "grants" (→ people path).
-        body: JSON.stringify({
-          description: text,
-          include: opts.include ?? [],
-          target,
-          // Re-run: skip the persisted answer and compute now. Omitted on every other path so a
-          // replay from Recent is served from the stored run when one exists.
-          ...(opts.fresh ? { fresh: true } : {}),
-          // Sent only when purposes are on, so the request is otherwise unchanged.
-          ...(purposes ? { purpose: runPurpose } : {}),
-          // Grant Matcha — ask the spine to hydrate `measures.esiEligible`. Sent ONLY when this
-          // panel was handed an opportunity's requirements; the route re-checks GRANT_MATCHA as
-          // the real boundary, and omitting the key leaves `/edit/matcha` byte-unchanged.
-          ...(eligibility ? { eligibilitySignals: true } : {}),
-        }),
-      });
-      if (r.ok) {
-        // Grant Matcha (increment 3) — the funding-opportunities corpus. The route's grant branch
-        // ships a DIFFERENT candidate shape (GrantCandidate[]) and no preferences/retention, so this
-        // parses + fans out separately from the people path below. `concepts`/`titleSummary` are the
-        // same extraction, so the ask card (derived from them) renders unchanged.
-        if (target === "grants") {
-          const data = (await r.json()) as {
-            concepts?: MatchaConcept[];
-            candidates?: GrantCandidate[];
-            titleSummary?: string;
-            requester?: string;
-            culled?: CulledConcept[];
-          };
-          clearFilters();
-          setCandidates([]); // the people list stays empty in grant mode
-          setGrantCandidates(data.candidates ?? []);
-          setEmerging(undefined); // people-path only
-          setConcepts(data.concepts ?? []);
-          setCulled(data.culled ?? []);
-          if (!opts.include) setIncluded([]);
-          setTitleSummary(data.titleSummary);
-          setRequester(data.requester);
-          setRequesterOverride(null); // nothing retained ⇒ nothing to correct
-          setAsOf(undefined); // the grant branch never serves a stored run
-          setMatchedText(text);
-          setEditing(false);
-          setShowFullText(false);
-          setShowSource(false);
-          setRunId((n) => n + 1);
-          setPreferences([]); // grant path ships none — never surface stale people prefs in the ask
-          setActivePrefs(new Set());
-          if (matchaBrief) {
-            setSubmissionId(null); // the grant branch retains nothing to brief or rename
-            setTitleOverride(null);
-            startBriefsFor(null);
-          }
-          setStatus({ kind: "ok" });
-          return null;
-        }
-        // Typed as the CONTRACT's response, not an anonymous shape. The contract's headline
-        // promise is that a drift between ranker and panel is a compile error; an inline
-        // `{candidates?; concepts?}` opted the envelope out of exactly that.
-        const data = (await r.json()) as Partial<MatchaResponse> & {
-          /** Matcha Phase 3 — the retained row (null if the retention write failed). */
-          submissionId?: string | null;
-          titleOverride?: string | null;
-          requesterOverride?: string | null;
-        };
-        setGrantCandidates([]); // toggling back to people clears any prior grant results
-        clearFilters(); // stale facet selections must not silently hide fresh results
-        setResearchSel(null); // ...except Research, person type and the purpose's filters, which
-        setRoleSel(null); // return to their defaults
-        setFactSel(null);
-        setExpanded(new Set()); // D8 — previous run's per-row expansions don't carry to new people
-        setCopyNote(null);
-        const keepWeights = opts.keepWeights;
-        if (keepWeights) {
-          // Same request with one more concept: the ticks that still name someone stay.
-          const present = new Set((data.candidates ?? []).map((c) => c.cwid));
-          setShortlist((prev) => new Set([...prev].filter((cwid) => present.has(cwid))));
-        } else {
-          setShortlist(new Set()); // the shortlist is per-ask: last sponsor's picks are not this one's
-        }
-        void loadHistory(); // the row the server just retained
-        setCandidates(data.candidates ?? []);
-        setConcepts(
-          keepWeights
-            ? (data.concepts ?? []).map((c) =>
-                keepWeights.has(c.term) ? { ...c, centrality: keepWeights.get(c.term)! } : c,
-              )
-            : (data.concepts ?? []),
-        );
-        setEmerging(data.emergingWork);
-        setCulled(data.culled ?? []); // #1780 Phase 2 — the latest tail (excludes anything now searched)
-        // Reset the officer's include picks ONLY on a fresh search. An add re-run passes `include`,
-        // and the click handler already set `included` to the new set — don't clobber it.
-        if (!opts.include) setIncluded([]);
-        setTitleSummary(data.titleSummary);
-        setRequester(data.requester);
-        setRequesterOverride(data.requesterOverride ?? null);
-        setEditingRequester(false);
-        setAsOf(data.asOf);
-        setMatchedText(text);
-        setEditing(false); // a committed search → show the read-only ask, not the textarea
-        setShowFullText(false); // D11 — new paste starts clamped
-        setShowSource(false); // grant path — the source-text disclosure starts collapsed
-        setRecency("recent"); // D3 — the dial is per-ask; a new sponsor starts at the ranker's default
-        setRunId((n) => n + 1); // #1696 — a new run: every row's claimed-pmid set starts empty
-        // #1654 — detected preferences arrive ACTIVE. The sponsor said it; the default is to
-        // honour it. Deselecting is the officer's override, not their opt-in.
-        const prefs = data.preferences ?? [];
-        setPreferences(prefs);
-        setActivePrefs(new Set(prefs.map((p) => p.label)));
-        if (matchaBrief) {
-          setSubmissionId(data.submissionId ?? null);
-          setTitleOverride(data.titleOverride ?? null);
-          startBriefsFor(data.submissionId ?? null, MATCHA_PURPOSES[runPurpose].briefStyle);
-          // A search that finished (new, or run again) drafts its top write-ups; opening a saved
-          // one from Recent (`purpose` given, not `fresh`) does not.
-          if (
-            data.submissionId &&
-            MATCHA_PURPOSES[runPurpose].autoDraft &&
-            (!opts.purpose || opts.fresh)
-          ) {
-            autoDraftArmedRef.current = `${data.submissionId}|${MATCHA_PURPOSES[runPurpose].briefStyle}`;
-          }
-        }
-        setStatus({ kind: "ok" });
-        return {
-          submissionId: data.submissionId ?? null,
-          concepts: data.concepts ?? [],
-          preferences: prefs,
-          titleSummary: data.titleSummary,
-          requester: data.requester,
-          titleOverride: data.titleOverride ?? null,
-          requesterOverride: data.requesterOverride ?? null,
-        };
-      }
-      setStatus({
-        kind: "error",
-        message:
-          r.status === 403
-            ? "You don't have access to Matcha."
-            : `Couldn't rank ${targetNoun}. Please try again.`,
-      });
-    } catch {
-      setStatus({ kind: "error", message: `Couldn't rank ${targetNoun}. Please try again.` });
-    }
-    return null;
-  }
-
-  /** #1780 Phase 2 — the officer clicks a culled chip to add it. Unlike a slider, adding a term
-   *  cannot be a client-only re-rank (a new term has no contributions in any candidate yet), so it
-   *  force-includes and RE-RUNS. Additive: the term joins the searched set (up to the ceiling), it
-   *  does not displace an existing concept. */
-  function addCulled(term: string) {
-    if (pending) return;
-    guardUnsaved(() => {
-      const next = [...included, term];
-      setIncluded(next);
-      void runSearch(matchedText, {
-        include: next,
-        // Revised: the officer's slider positions and ticked rows survive the added concept.
-        ...(revised ? { keepWeights: new Map(concepts.map((c) => [c.term, c.centrality])) } : {}),
-      });
-    });
-  }
-
-  /** THE HINGE. A slider writes `centrality` here; the `ranked` memo below recomputes the
-   *  whole ordering from data already in the browser. No fetch, no loading state. */
-  function setCentrality(term: string, centrality: number) {
-    setConcepts((prev) => prev.map((c) => (c.term === term ? { ...c, centrality } : c)));
   }
 
   // Live re-rank. This is the contract's promise, and it is one line: the decomposed
@@ -1279,9 +1079,6 @@ export function MatchaPanel({
     [grantCandidates],
   );
 
-  // The revised results layout (request strip, rail, toolbar, compact list, detail panel): on
-  // wherever the purpose picker is. Its pieces live in `components/edit/matcha/`.
-  const revised = !grantPath && purposes != null && purposes.available.length > 1;
   // Revised rail: every slider shown, or only the first few.
   const [allSliders, setAllSliders] = useState(false);
   const conceptPanels = useMemo(
@@ -1299,24 +1096,6 @@ export function MatchaPanel({
   // Self-awareness for a thin extraction — see `assessMatchSignal`'s doc comment. Render-only:
   // the officer gets a caution up front rather than discovering the scatter in the ranking.
   const matchSignal = useMemo(() => assessMatchSignal(concepts), [concepts]);
-
-  // #1780 Phase 2 — culled chips still worth offering: the extractor's tail minus anything now in
-  // the searched set (a just-added term drops off). `atCap` disables adds once the searched set
-  // reaches the ceiling — the officer can add culled terms, but not without bound.
-  const culledVisible = useMemo(() => {
-    const searched = new Set(concepts.map((c) => c.term.trim().toLowerCase()));
-    return culled.filter((c) => !searched.has(c.term.trim().toLowerCase()));
-  }, [culled, concepts]);
-  // The server enforces the ceiling on the PRE-cluster term set (`extracted`), but the wire
-  // `concepts` are POST-cluster — MeSH-equivalent terms merge, so `concepts.length` under-counts
-  // and would never reach the cap once any merge happens (letting the officer add past what the
-  // server honours, which `applyIncludes` then silently truncates). `members` carries every term
-  // that merged into a cluster, so their sum IS the server's real searched-term count.
-  const searchedTermCount = useMemo(
-    () => concepts.reduce((n, c) => n + c.members.length, 0),
-    [concepts],
-  );
-  const atCap = searchedTermCount >= MAX_TERMS_WITH_INCLUDES;
 
   // The search's handle. DERIVED HERE, not taken from `response.ask`, for the same reason the
   // ranking is: the officer can DESELECT a preference the extractor got wrong, and a title
