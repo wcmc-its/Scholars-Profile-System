@@ -50,6 +50,11 @@ beforeEach(() => {
 });
 
 describe("loadFundingList", () => {
+  it("has no deadline for a date decades away, which stands for none", async () => {
+    expect((await one({ dueDate: new Date("2076-10-15") })).due).toBeNull();
+    expect((await one({ dueDate: new Date("2034-09-30") })).due).toBe("2034-09-30");
+  });
+
   it("reads live, unhidden research grants and never asks for staff columns", async () => {
     await one();
     const { where, select } = findMany.mock.calls[0][0];
