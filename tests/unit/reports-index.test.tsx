@@ -235,6 +235,67 @@ describe("ReportsIndex — grouped list", () => {
   });
 });
 
+describe("ReportsIndex — More reports fold", () => {
+  const unitOf = (
+    kind: ReportsIndexUnit["kind"],
+    ns: ReadonlyArray<ReportsIndexReport["n"]>,
+  ): ReportsIndexUnit => ({
+    code: kind,
+    kind,
+    name: kind,
+    editHref: "/edit",
+    reports: ns.map((n) => report(n, `Report ${n}`, "About it.")),
+    perReport: ns.map((n) => ({ n, live: true, lastRefreshedAt: null })),
+  });
+  const more = (c: HTMLElement) =>
+    within(c).queryByTestId("reports-index-more") as HTMLDetailsElement | null;
+  const foldedIds = (c: HTMLElement) => (more(c) ? rowIds(more(c)!) : []);
+
+  it("a center opens with 2, 3, 29, 4; the rest fold, closed, and are named on the fold", () => {
+    const { container } = render(
+      <ReportsIndex units={[unitOf("center", [1, 2, 3, 4, 5, 6, 29])]} />,
+    );
+    expect(rowIds(container)).toEqual(
+      [2, 3, 29, 4, 1, 5, 6].map((n) => `reports-index-row-center-${n}`),
+    );
+    expect(foldedIds(container)).toEqual([1, 5, 6].map((n) => `reports-index-row-center-${n}`));
+    expect(more(container)!.open).toBe(false);
+    expect(more(container)!.querySelector("summary")!.textContent).toBe(
+      "More reports (3)Report 1, Report 5, Report 6",
+    );
+    expect(container.textContent).toContain("7 reports");
+  });
+
+  it("search and In progress skip the fold", () => {
+    const { container } = render(
+      <ReportsIndex units={[unitOf("center", [1, 2, 3, 4, 5, 6, 29])]} />,
+    );
+    fireEvent.change(within(container).getByTestId("reports-index-search"), {
+      target: { value: "about it" },
+    });
+    expect(more(container)).toBeNull();
+    expect(rowIds(container)).toHaveLength(7);
+
+    const inProgress = render(<ReportsIndex units={[MEYER]} initialReview />);
+    expect(more(inProgress.container)).toBeNull();
+    expect(rowIds(inProgress.container)).toEqual(["reports-index-row-meyer-2"]);
+  });
+
+  it("no fold for one leftover row, a group with no main report, or a kind without a main list", () => {
+    for (const unit of [
+      unitOf("center", [1, 2, 3, 4]),
+      unitOf("institution", [14, 15, 16]),
+      unitOf("everyone", [8, 24, 25, 26, 27, 28]),
+      unitOf("department", [3, 6, 29, 30]),
+    ]) {
+      const { container, unmount } = render(<ReportsIndex units={[unit]} />);
+      expect(more(container)).toBeNull();
+      expect(rowIds(container)).toHaveLength(unit.reports.length);
+      unmount();
+    }
+  });
+});
+
 describe("ReportsIndex — search", () => {
   const search = (container: HTMLElement, value: string) =>
     fireEvent.change(within(container).getByTestId("reports-index-search"), { target: { value } });
