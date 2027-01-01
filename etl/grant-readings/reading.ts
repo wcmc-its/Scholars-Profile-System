@@ -4,6 +4,14 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EligibilitySchema } from "@/lib/grant-match/eligibility";
 
+/** The AI sometimes repeats the prompt ("Empty if none stated.") or leaves a tag or the end of its
+ *  own JSON on a sentence. People read these two fields as written. */
+export function cleanSentence(s: string): string {
+  let out = s.replace(/<\/?[a-z][^<>]*>/gi, " ").replace(/\s+/g, " ").trim();
+  out = out.replace(/[”"]?\s*\}+$/, "").trim();
+  return /^empty if\b/i.test(out) ? "" : out;
+}
+
 export const ReadingSchema = z.object({
   about: z.string(),
   who: z.string(),

@@ -83,7 +83,7 @@ const FACULTY = /\bProfessor\b/;
 const NOT_FACULTY = /\b(Adjunct|Visiting|Voluntary|Courtesy)\b|\(Interim\)/i;
 const JUNIOR = /\b(Assistant|Associate)\b/;
 const NUMBERS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split(" ");
-const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+export const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
 
 export type AppointmentFacts = { title: string; startDate: Date | null; endDate: Date | null };
 
@@ -98,6 +98,30 @@ export function yearsAllowed(window: string): number | null {
   }
   // NIH: ten years from the terminal degree or the end of training.
   return /\bearly[- ]stage investigator/i.test(window) ? 10 : null;
+}
+
+const COUNT = `(?:\\d+|${NUMBERS.join("|")}|first|second|third|fourth|fifth|sixth)`;
+const IN_FIGURES = "(?:\\s*\\(\\d+\\))?";
+// Not an age: "under 40 years old".
+const LENGTH = `\\b${COUNT}\\b${IN_FIGURES}[\\s-]+(?:years?|months?)\\b(?!\\s+(?:old|of age)\\b)`;
+const AT_LEAST = new RegExp(
+  `\\b(?<!\\b(?:no|not)\\b[^;,.]{0,15})(?:at least|minimum(?: of)?|more than)\\s+(${COUNT})${IN_FIGURES}\\s+years?\\b(?!.{0,20}\\b(?:remaining|left)\\b)`,
+  "gi",
+);
+// Tested once the minimums are taken out, so any "more than" left is "no more than".
+const AT_MOST = new RegExp(
+  `\\b(?:within|up to|at most|maximum of|between|exceed|under|more than|(?:fewer|less) than|first|past|last)\\b[^;]*?${LENGTH}` +
+    `|${LENGTH}\\s+or\\s+(?:less|fewer)\\b|\\b${COUNT}\\s+or\\s+(?:less|fewer)\\s+years\\b|\\bearly[- ]stage investigator`,
+  "i",
+);
+
+/** What a reading's "time limit" says: "most" for a limit on years since training, a degree or a
+ *  job, the years needed for a minimum, or null for anything else the AI put there, such as a
+ *  degree, an age or "?". */
+export function timeLimit(window: string): "most" | number | null {
+  const least = [...window.matchAll(AT_LEAST)].map(([, n]) => (/^\d/.test(n) ? Number(n) : NUMBERS.indexOf(n.toLowerCase()) + 1));
+  if (AT_MOST.test(window.replace(AT_LEAST, ""))) return "most";
+  return least.length > 0 ? Math.max(...least) : null;
 }
 
 /** True when a call's career-stage rule clearly shuts this person out, from their appointments

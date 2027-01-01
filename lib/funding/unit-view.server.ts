@@ -14,7 +14,9 @@ import { shownMark } from "@/lib/grant-match/best-people";
 import {
   type AppointmentFacts,
   closedToFaculty,
+  MS_PER_YEAR,
   openToAnyField,
+  timeLimit,
   tooSenior,
   withNihCodes,
 } from "@/lib/grant-match/eligibility";
@@ -27,8 +29,7 @@ const HOLDERS_ONLY =
   /\b(Competitive Revision|Administrative Supplement|Continuation or Revision|Award Extension Request)/i;
 /** Limits that many faculty won't meet. */
 const HARD_LIMIT = /\bat least two\b|\bcurrent(ly)?\b|\bmembers?\b|\bholding\b/i;
-/** The reading sometimes answers "?" or "possible" where it should name a time limit. */
-const namesWindow = (w: string) => w.trim().length > 8;
+const AGE = /\baged?\b|\byears old\b|\band (?:younger|under)\b/i;
 
 const PAID_RANK = /\b(?:(Assistant|Associate) )?Professor\b|\bInstructor\b/;
 const UNPAID = /\b(Adjunct|Visiting|Voluntary|Courtesy)\b/i;
@@ -40,15 +41,27 @@ export function stageNote(e: Eligibility, title: string, appointments: Appointme
     const m = a.title.match(PAID_RANK);
     if (!m || UNPAID.test(a.title) || (a.endDate && a.endDate < now)) return [];
     const level = m[0] === "Professor" ? 3 : m[1] === "Associate" ? 2 : 1;
-    return [{ level, name: m[0], since: a.startDate?.getUTCFullYear() }];
+    return [{ level, name: m[0], start: a.startDate, since: a.startDate?.getUTCFullYear() }];
   });
   const top = ranks.sort((a, b) => b.level - a.level)[0];
   if (!top) return null;
   const rank = top.since ? `${top.name} since ${top.since}` : top.name;
   if (/\bmid-?\s?career|\bsenior\b/i.test(title) && !/\bearly\b/i.test(title))
     return top.level === 1 ? `${rank}: this call is for mid-career or senior investigators` : null;
-  if (e.senior === "no" && top.level >= 2) return `${rank}: this call is for early-career investigators`;
-  return namesWindow(e.window) ? `${rank}: check the time limit` : null;
+  // "Full professors can't apply" alone doesn't make a call early-career: some are for associate professors.
+  if (e.early === "yes" && e.senior === "no" && top.level >= 2 && !/\bassociate professor/i.test(e.window))
+    return `${rank}: this call is for early-career investigators`;
+  const limit = timeLimit(e.window);
+  if (limit === "most") return `${rank}: check the time limit`;
+  if (limit === null) return null;
+  // A minimum. Full professors are past any. Training ends before a first professor's job, so enough
+  // years since then settles it, and an associate professor has had about five, here or elsewhere.
+  if (top.level === 3) return null;
+  // Years in that rank, not since training.
+  if (/\bassociate professor/i.test(e.window)) return `${rank}: check the time limit`;
+  const starts = ranks.flatMap((r) => (r.name === "Instructor" || !r.start ? [] : [r.start.getTime()]));
+  const years = starts.length > 0 ? (now.getTime() - Math.min(...starts)) / MS_PER_YEAR : 0;
+  return Math.max(years, top.level === 2 ? 5 : 0) >= limit ? null : `${rank}: may be too early in their career, check the time limit`;
 }
 
 /** "… (R01 Clinical Trial Optional)" → the part in brackets, or the whole title. */
@@ -177,7 +190,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
     if (strong.length + look.length === 0) continue;
     const { about, who } = r.reading;
     const oneStage = (e.early === "yes") !== (e.senior === "yes") && (e.early === "no" || e.senior === "no");
-    const check = Boolean(e.member) || namesWindow(e.window) || oneStage || HARD_LIMIT.test(who);
+    const check = Boolean(e.member) || timeLimit(e.window) !== null || AGE.test(e.window) || oneStage || HARD_LIMIT.test(who);
     rows.push({ g, mechanism: r.mechanism, about, who, check, strong, look });
   }
 

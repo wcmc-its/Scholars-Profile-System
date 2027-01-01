@@ -23,7 +23,7 @@ import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_EXTRACT_MODEL as MODEL_ID } from "@/lib/llm/models";
 import { openBudget, OverLimitError, parseLimit, type Budget } from "@/lib/grant-match/spend";
-import { grantText, ReadingSchema, SYSTEM_PROMPT, textHash } from "./reading";
+import { cleanSentence, grantText, ReadingSchema, SYSTEM_PROMPT, textHash } from "./reading";
 
 /** More than one reading has ever cost; what each call holds back from the limit. */
 const MAX_CALL_USD = 0.06;
@@ -91,8 +91,9 @@ async function read(text: string, budget: Budget) {
           abortSignal: AbortSignal.timeout(TIMEOUT_MS),
         }),
       );
-      if (!object.about.trim()) throw new Error("empty summary");
-      return object;
+      const reading = { ...object, about: cleanSentence(object.about), who: cleanSentence(object.who) };
+      if (!reading.about) throw new Error("empty summary");
+      return reading;
     } catch (err) {
       if (attempt >= ATTEMPTS || err instanceof OverLimitError) throw err;
     }

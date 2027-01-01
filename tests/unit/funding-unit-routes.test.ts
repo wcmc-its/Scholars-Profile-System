@@ -4,15 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   session: vi.fn(), scope: vi.fn(), evidence: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(), scholars: vi.fn(), count: vi.fn(),
-  mail: vi.fn(), superuser: vi.fn(), updateMany: vi.fn(), grants: vi.fn(),
+  mail: vi.fn(), superuser: vi.fn(), updateMany: vi.fn(), grants: vi.fn(), viewAs: vi.fn(),
 }));
 vi.mock("@/lib/edit/mailer", () => ({ sendMail: m.mail }));
 vi.mock("@/lib/auth/superuser", async (o) => ({ ...(await o<object>()), isSuperuser: m.superuser }));
 vi.mock("@/lib/auth/effective-identity", () => ({
   getEffectiveEditSession: m.session,
-  impersonationActive: () => false,
+  impersonationActive: () => m.viewAs(),
 }));
-vi.mock("@/lib/auth/session-server", () => ({ getSession: async () => ({ cwid: "adm1" }) }));
+vi.mock("@/lib/auth/session-server", () => ({ getSession: async () => ({ cwid: "adm1", impersonating: { targetCwid: "led1" } }) }));
 vi.mock("@/lib/auth/session", () => ({ nowSeconds: () => 1_000 }));
 vi.mock("@/lib/funding/unit-scope", () => ({ loadFundingScope: m.scope }));
 vi.mock("@/lib/funding/unit-view.server", () => ({ loadEmailGrants: m.grants }));
@@ -175,6 +175,15 @@ describe("sending from Scholars", () => {
     expect((await send("ann", { message: { subject: "x", before: " ", after: "" } })).status).toBe(400);
     expect((await send("ann", { message: null })).status).toBe(400);
     expect(m.mail).not.toHaveBeenCalled();
+  });
+
+  it("under View as, refuses a draft and still allows the trial", async () => {
+    m.viewAs.mockReturnValue(true);
+    const draft = await post({ opportunityIds: ["g:1"], cwids: ["ann"] });
+    expect([draft.status, (await draft.json()).error]).toEqual([403, "view_as"]);
+    expect(m.createMany).not.toHaveBeenCalled();
+    expect((await send("ann")).status).toBe(200);
+    expect(m.mail.mock.calls[0][0].to).toBe("ada@example.org");
   });
 
   it("refuses a grant we no longer list", async () => {
