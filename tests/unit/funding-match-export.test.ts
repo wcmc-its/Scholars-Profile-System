@@ -28,12 +28,12 @@ import type { UnitGrant, UnitMatch, UnitView } from "@/lib/funding/unit-view";
 const match = (cwid: string, why: string | null, flag: string | null = null): UnitMatch => ({ cwid, opp: "g1", why, flag });
 const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   id: "g1", title: "A grant", sponsor: "Example Foundation", url: "https://example.org/call", due: "2027-03-01",
-  dueKind: "application", forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null,
+  dueKind: "application", dueStep: null, dueTime: null, dueRequired: null, subject: null, forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null,
   wcmDeadline: null, area: null, amount: 50_000, about: "Asthma research.", who: "", checkWho: false, broad: false,
   also: [], strong: [], look: [], ...o,
 });
 const person = (name: string, sort: string) => ({
-  name, sort, slug: "x", title: "Professor of Medicine", division: "Allergy", units: [0],
+  name, sort, slug: "x", title: "Professor of Medicine", department: "Medicine", division: "Allergy", units: [0],
 });
 const VIEW: UnitView = {
   units: ["Allergy"],
@@ -131,7 +131,7 @@ describe("the file", () => {
       ["Bob Ray", "Main list", "Strong fit", "Leads an asthma trial"],
     ]);
     expect(rows[2]).toMatchObject({
-      CWID: "bob", Title: "Professor of Medicine", "Career stage": "Professor: check the time limit",
+      CWID: "bob", Title: "Professor of Medicine", Department: "Medicine", Division: "Allergy", "Career stage": "Professor: check the time limit",
       "Top amount": 50_000, "Date is for": "Application", Due: new Date("2027-03-01T00:00:00Z"),
       Link: { text: "https://example.org/call", hyperlink: "https://example.org/call" },
     });

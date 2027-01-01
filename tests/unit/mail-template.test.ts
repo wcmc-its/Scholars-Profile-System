@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildRawMessage } from "@/lib/edit/mailer";
 import { orcidInviteEmail } from "@/lib/mail/orcid-invite";
-import { inlineImagesFor } from "@/lib/mail/images";
-import { greetingFor, renderHtml, renderText } from "@/lib/mail/template";
+import { greetingFor, inlineImagesFor, renderHtml, renderText } from "@/lib/mail/template";
 
 const invite = {
   displayName: "Dr. Jane Example",

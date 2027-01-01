@@ -1,7 +1,6 @@
 /**
- * HTML and plain-text bodies for emails Scholars sends to people: the ORCID
- * invitation (`lib/mail/orcid-invite.ts`), and the page a grant email is drawn
- * on (`lib/funding/unit-email.ts`). Client-safe. A port of the CViche
+ * HTML and plain-text bodies for emails Scholars sends to people (first use:
+ * the ORCID invitation, `lib/mail/orcid-invite.ts`). A port of the CViche
  * notification template, so the two read as one family: the WCM ITS logo on a
  * manila ground, a white card with a 4px red top rule holding the wordmark,
  * headline, greeting, copy and one filled button, then the ITS name and an
@@ -17,21 +16,32 @@
  *
  * No web fonts and no remote images: the logo is a CID attachment, which
  * Outlook shows without the "download pictures" prompt. `inlineImagesFor`
- * (`lib/mail/images.ts`) returns exactly the ones the HTML names.
+ * returns exactly the ones the HTML names.
  *
  * Every interpolated value is HTML-escaped.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import type { InlineImage } from "@/lib/edit/mailer";
+
 const WCM_RED = "#B31B1B";
 const MANILA = "#F3EAD7";
-export const CARD_BORDER = "#E6DAC1";
+const CARD_BORDER = "#E6DAC1";
 const INK = "#222222";
-export const MUTED = "#5F5A50";
+const MUTED = "#5F5A50";
 const FONT = "Arial, Helvetica, sans-serif";
 const MAX_WIDTH_PX = 600;
 
-export const ITS_LOGO_CID = "wcm-its-logo";
+const ITS_LOGO_CID = "wcm-its-logo";
 const ITS_LOGO_WIDTH_PX = 280;
 const ITS_LOGO_HEIGHT_PX = 34; // 703x85 scaled to the width
+
+// ponytail: read from the repo at send time. Fine for the ETL image (full
+// source tree). A sender inside the Next server bundle would need these traced
+// into the standalone output; import them as modules then.
+const ASSET_DIR = path.join(process.cwd(), "lib", "mail", "assets");
+const LOGO_FILES: Record<string, string> = { [ITS_LOGO_CID]: "wcm-its-logo.png" };
 
 /** ITS's official name, as on its banner. */
 export const SIGNATURE = "Weill Cornell Medicine Information Technologies & Services";
@@ -68,7 +78,7 @@ export function greetingFor(displayName: string | null | undefined): string {
   return words.length ? `Hi ${words[0]},` : FALLBACK_GREETING;
 }
 
-export function esc(value: string): string {
+function esc(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -103,7 +113,7 @@ function link(url: string, label: string): string {
   return `<a href="${esc(url)}" style="color:${WCM_RED};text-decoration:underline;">${esc(label)}</a>`;
 }
 
-export function row(inner: string, style = "", cls = ""): string {
+function row(inner: string, style = "", cls = ""): string {
   return `<tr><td${cls ? ` class="${cls}"` : ""} style="font-family:${FONT};color:${INK};${style}">${inner}</td></tr>`;
 }
 
@@ -131,7 +141,7 @@ function itsLogo(): string {
 
 /** A coloured table cell, which every Outlook draws. The earlier VML shape
  *  clipped a label that wrapped ("Confirm my"); this one cannot wrap. */
-export function buttonHtml(label: string, url: string): string {
+function buttonHtml(label: string, url: string): string {
   const cell =
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
     `<td bgcolor="${WCM_RED}" style="background-color:${WCM_RED};border-radius:6px;padding:13px 24px;">` +
@@ -159,22 +169,16 @@ const STYLE =
   ".its{width:220px !important;}" +
   ".h{font-size:24px !important;line-height:30px !important;}}";
 
-function cardRows(c: EmailContent): string {
-  return (
+function cardHtml(c: EmailContent): string {
+  const inner =
+    // ponytail: a text wordmark until the Scholars wordmark PNG pair exists;
+    // swap for a second CID logo then (same pattern as the ITS one).
+    row("Scholars", `padding:0 0 22px 0;font-size:22px;line-height:26px;font-weight:bold;color:${WCM_RED};`) +
     row(esc(c.headline), "padding:0 0 16px 0;font-size:28px;line-height:34px;font-weight:bold;", "h") +
     row(esc(c.greeting ?? FALLBACK_GREETING), "padding:0 0 14px 0;font-size:15px;line-height:22px;") +
     c.paragraphs.map(paraHtml).join("") +
     (c.cta ? buttonHtml(c.cta.label, c.cta.url) : "") +
-    (c.after ?? []).map(afterHtml).join("")
-  );
-}
-
-/** The white card: the wordmark, then `rows`. */
-function cardHtml(rows: string): string {
-  const inner =
-    // ponytail: a text wordmark until the Scholars wordmark PNG pair exists;
-    // swap for a second CID logo then (same pattern as the ITS one).
-    row("Scholars", `padding:0 0 22px 0;font-size:22px;line-height:26px;font-weight:bold;color:${WCM_RED};`) + rows;
+    (c.after ?? []).map(afterHtml).join("");
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" ` +
     `style="background-color:#ffffff;border:1px solid ${CARD_BORDER};border-top:4px solid ${WCM_RED};border-radius:8px;` +
@@ -185,24 +189,25 @@ function cardHtml(rows: string): string {
 
 /** The HTML part. The logo is referenced as a `cid:` image; send it with `inlineImagesFor(html)`. */
 export function renderHtml(c: EmailContent): string {
-  return pageHtml({ title: c.headline, logo: true, card: cardRows(c), footer: footerHtml(c) });
-}
-
-/** The manila page and its white card. `card` and `footer` are `row()`s, already escaped. `logo`
- *  is a `cid:` image, which needs a raw message: the app's AWS role can't send one. */
-export function pageHtml(p: { title: string; logo?: boolean; card: string; footer: string }): string {
   return (
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">' +
-    `<title>${esc(p.title)}</title><style>${STYLE}</style></head>` +
+    `<title>${esc(c.headline)}</title><style>${STYLE}</style></head>` +
     `<body style="margin:0;padding:0;background-color:${MANILA};">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MANILA};">` +
     `<tr><td class="outer" align="center" style="padding:32px 24px 40px 24px;">` +
     `<table role="presentation" width="${MAX_WIDTH_PX}" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${MAX_WIDTH_PX}px;">` +
-    (p.logo ? `<tr><td style="padding:0 0 16px 0;">${itsLogo()}</td></tr>` : "") +
-    `<tr><td>${cardHtml(p.card)}</td></tr>` +
-    p.footer +
+    `<tr><td style="padding:0 0 16px 0;">${itsLogo()}</td></tr>` +
+    `<tr><td>${cardHtml(c)}</td></tr>` +
+    footerHtml(c) +
     "</table></td></tr></table></body></html>"
   );
+}
+
+/** The CID images `html` references, and only those, read from `lib/mail/assets`. */
+export function inlineImagesFor(html: string): InlineImage[] {
+  return Object.entries(LOGO_FILES)
+    .filter(([cid]) => html.includes(`cid:${cid}"`))
+    .map(([cid, filename]) => ({ cid, filename, content: readFileSync(path.join(ASSET_DIR, filename)) }));
 }

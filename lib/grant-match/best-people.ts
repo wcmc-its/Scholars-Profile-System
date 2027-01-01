@@ -16,6 +16,7 @@ import { htmlToPlainText } from "@/lib/utils";
 export const EVIDENCE_PEOPLE = 5;
 const AREAS_SHOWN = 3;
 const EVIDENCE_SHOWN = 2;
+const WORK_SHOWN = 3;
 
 export type GrantPerson = {
   cwid: string;
@@ -189,16 +190,11 @@ const COMMON = new Set(
 const words = (text: string) =>
   new Set((text.toLowerCase().match(/[a-z]{4,}|hiv/g) ?? []).map(stem).filter((w) => !COMMON.has(w)));
 
-/** Up to two of a person's own grants, trials and papers that share words with the grant: the
- *  best grant or trial they lead, then whatever shares the most. Paper titles are longer and share
- *  more words, so they would push out the work that says most. No AI. Empty means no word matched, not that they have nothing. */
-export function evidenceFor(
-  grantText: string,
-  p: Pick<ProfilePayload, "grants" | "clinicalTrials" | "publications">,
-  today = new Date().toISOString().slice(0, 10),
-): Evidence[] {
-  const wanted = words(grantText);
-  const items = [
+type Works = Pick<ProfilePayload, "grants" | "clinicalTrials" | "publications">;
+
+/** The grants and trials they lead, then their papers. */
+const ownWork = (p: Works, today: string): Evidence[] =>
+  [
     ...p.grants
       .filter((g) => LEAD_ROLE.test(g.role))
       .map((g) => ({ kind: g.endDate >= today ? "Leads grant" : "Led grant", title: g.title })),
@@ -206,11 +202,19 @@ export function evidenceFor(
       .filter((t) => t.role === "Principal Investigator")
       .map((t) => ({ kind: t.isActive ? "Leads trial" : "Led trial", title: t.title })),
     ...p.publications.map((q) => ({ kind: "Paper", title: q.title })),
-  ]
-    .map(({ kind, title }) => {
-      const plain = htmlToPlainText(title, Infinity).replace(/\.$/, "");
-      return { kind, title: plain, shared: [...words(plain)].filter((w) => wanted.has(w)).length };
-    })
+  ].map(({ kind, title }) => ({ kind, title: htmlToPlainText(title, Infinity).replace(/\.$/, "") }));
+
+/** Up to two of a person's own grants, trials and papers that share words with the grant: the
+ *  best grant or trial they lead, then whatever shares the most. Paper titles are longer and share
+ *  more words, so they would push out the work that says most. No AI. Empty means no word matched, not that they have nothing. */
+export function evidenceFor(
+  grantText: string,
+  p: Works,
+  today = new Date().toISOString().slice(0, 10),
+): Evidence[] {
+  const wanted = words(grantText);
+  const items = ownWork(p, today)
+    .map((i) => ({ ...i, shared: [...words(i.title)].filter((w) => wanted.has(w)).length }))
     .filter((i) => i.shared > 0)
     .sort((a, b) => b.shared - a.shared);
   const lead = items.findIndex((i) => i.kind !== "Paper");
@@ -226,13 +230,43 @@ export function evidenceFor(
     .map(({ kind, title }) => ({ kind, title }));
 }
 
+/** Words that say how work was done, not what it was on. Too common to tie a title to a reason. */
+const METHOD = words("design matching model models modeling method methods learning large using first");
+
+/** The work our written reason came from: for the grant's subject, then for each part of the reason,
+ *  the title that shares the most with it. A title must share two words, or all a part has, so a
+ *  part with nothing behind it shows nothing. No AI. */
+export function workBehind(
+  reason: string,
+  subject: string | null,
+  p: Works,
+  today = new Date().toISOString().slice(0, 10),
+): Evidence[] {
+  const own = ownWork(p, today).filter((i) => !/^(correction|erratum|retraction|author correction)\b/i.test(i.title));
+  const found: Evidence[] = [];
+  for (const part of [subject ?? "", ...reason.split(/[,;]\s*(?:and\s+)?|\s+and\s+/)]) {
+    const wanted = [...words(part)].filter((w) => !METHOD.has(w));
+    const [best] = own
+      .map((i) => ({ ...i, shared: wanted.filter((w) => words(i.title).has(w)).length }))
+      .filter((i) => i.shared > 0 && i.shared >= Math.min(2, wanted.length))
+      .sort((a, b) => b.shared - a.shared);
+    if (best && !found.some((f) => f.title.toLowerCase() === best.title.toLowerCase()))
+      found.push({ kind: best.kind, title: best.title });
+  }
+  return found.slice(0, WORK_SHOWN);
+}
+
 /** Evidence by CWID, only for people shown for this grant. It reads the public profile, so work
- *  a person hid stays hidden. */
-export async function loadEvidence(opportunityId: string, cwids: string[]): Promise<Record<string, Evidence[]>> {
+ *  a person hid stays hidden. `behindReason`: where we wrote a reason, the work it came from. */
+export async function loadEvidence(
+  opportunityId: string,
+  cwids: string[],
+  behindReason = false,
+): Promise<Record<string, Evidence[]>> {
   const [grant, matches] = await Promise.all([
     db.read.opportunity.findUnique({
       where: { opportunityId },
-      select: { title: true, reading: { select: { about: true, terms: true } } },
+      select: { title: true, subject: true, reading: { select: { about: true, terms: true } } },
     }),
     shownMatches(opportunityId, cwids),
   ]);
@@ -241,7 +275,11 @@ export async function loadEvidence(opportunityId: string, cwids: string[]): Prom
   const found = await Promise.all(
     matches.map(async (m) => {
       const profile = await getScholarFullProfileBySlug(m.scholar.slug);
-      return [m.cwid, profile ? evidenceFor(text, profile) : []] as const;
+      if (!profile) return [m.cwid, []] as const;
+      return [
+        m.cwid,
+        behindReason && m.closeWhy ? workBehind(m.closeWhy, grant.subject, profile) : evidenceFor(text, profile),
+      ] as const;
     }),
   );
   return Object.fromEntries(found);

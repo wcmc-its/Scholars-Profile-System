@@ -402,6 +402,7 @@ describe("activity redesign — KPIs, day buckets, entity names", () => {
       [
         { target_entity_type: "center", target_entity_id: "ctr_one", edits: 1 },
         { target_entity_type: "core", target_entity_id: "7", edits: 1 },
+        { target_entity_type: "funding_match", target_entity_id: "export", edits: 1 },
       ],
       [],
       [{ editors: 1, automated_editors: 0, automated_edits: 0 }],
@@ -422,7 +423,11 @@ describe("activity redesign — KPIs, day buckets, entity names", () => {
     expect(params[0]![0]).toBe("-04:00");
     expect(sqls[4]).toContain("COUNT(DISTINCT CASE WHEN request_id LIKE");
     expect(summary.editorStats.editors).toBe(1);
-    expect(summary.entityNames).toEqual({ "center:ctr_one": "Center One", "core:7": "Core Seven" });
+    expect(summary.entityNames).toEqual({
+      "center:ctr_one": "Center One",
+      "core:7": "Core Seven",
+      "funding_match:export": "Funding matches",
+    });
   });
 });
 

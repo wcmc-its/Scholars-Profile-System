@@ -55,6 +55,8 @@ export type GrantRecordInput = {
   wcm_application_limit?: string | null;
   wcm_shared_with_ithaca?: boolean | null;
   due_date_kind?: unknown; // { date, kind }: what the deadline `date` is
+  first_step?: unknown; // { date, kind, name, time, required }: the same, read more closely from the grant's own page
+  subject?: string; // what it pays to study, for a headline; "" = the page doesn't say
   last_confirmed?: string; // ISO
   is_biomedical_relevant?: boolean;
   [key: string]: unknown;
@@ -97,6 +99,10 @@ export type OpportunityWrite = {
   wcmApplicationLimit: string | null;
   wcmSharedWithIthaca: boolean | null;
   dueDateKind: string | null;
+  dueStepName: string | null;
+  dueTime: string | null;
+  dueStepRequired: boolean | null;
+  subject: string | null;
   lastConfirmed: Date | null;
   isBiomedicalRelevant: boolean | null;
 };
@@ -154,7 +160,7 @@ function parseJsonAttr(raw: unknown): Prisma.InputJsonValue | typeof Prisma.Json
   }
 }
 
-const DUE_DATE_KINDS = new Set(["letter of intent", "application", "nomination"]);
+const DUE_DATE_KINDS = new Set(["letter of intent", "pre-proposal", "application", "nomination"]);
 
 /** The kind is stored with the date it describes. Several jobs move `due_date`; a kind left
  *  behind by one of them no longer applies, so it counts only while the two dates agree. */
@@ -164,6 +170,19 @@ function dueDateKindOf(raw: unknown, dueDate: string | undefined): string | null
   const due = trimStr(dueDate).slice(0, 10);
   if (!due || trimStr(date).slice(0, 10) !== due) return null;
   return typeof kind === "string" && DUE_DATE_KINDS.has(kind) ? kind : null;
+}
+
+/** What is due. `first_step` wins: it was read for this question alone. */
+function dueStepOf(it: GrantRecordInput) {
+  const kind = dueDateKindOf(it.first_step, it.due_date);
+  const step = (kind ? it.first_step : {}) as Record<string, unknown>;
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "") || null;
+  return {
+    dueDateKind: kind ?? dueDateKindOf(it.due_date_kind, it.due_date),
+    dueStepName: text(step.name, 40),
+    dueTime: text(step.time, 20),
+    dueStepRequired: step.required === "yes" ? true : step.required === "no" ? false : null,
+  };
 }
 
 const FACULTY_STAGES = new Set([
@@ -338,7 +357,8 @@ export function buildOpportunityWrites(items: GrantRecordInput[]): BuildOpportun
       wcmApplicationLimit: trimStr(it.wcm_application_limit) || null,
       wcmSharedWithIthaca:
         typeof it.wcm_shared_with_ithaca === "boolean" ? it.wcm_shared_with_ithaca : null,
-      dueDateKind: dueDateKindOf(it.due_date_kind, it.due_date),
+      ...dueStepOf(it),
+      subject: trimStr(it.subject).slice(0, 60) || null,
       lastConfirmed: parseIsoDate(it.last_confirmed),
       isBiomedicalRelevant:
         typeof it.is_biomedical_relevant === "boolean" ? it.is_biomedical_relevant : null,

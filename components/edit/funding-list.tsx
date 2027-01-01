@@ -22,6 +22,7 @@ const CHIP = "rounded-md border px-1.5 py-px text-xs";
 
 const DUE_LABEL: Record<string, string> = {
   "letter of intent": "Letter of intent due",
+  "pre-proposal": "Pre-proposal due",
   application: "Application due",
   nomination: "Nomination due",
   closing: "Listing closes",
@@ -49,7 +50,7 @@ const GROUPS: ReadonlyArray<{
   },
   {
     title: "Funder type",
-    values: (g) => [g.federal ? "Federal (Grants.gov)" : "Foundations, societies"],
+    values: (g) => [g.federal ? "Federal" : "Foundations, societies"],
   },
   {
     title: "Who can apply",

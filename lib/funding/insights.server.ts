@@ -103,6 +103,7 @@ export async function loadInsightGrants(now: Date, pipeline: boolean): Promise<I
         allYear: g.status === "continuous",
         due: g.due,
         federal: g.federal,
+        grantsGov: g.grantsGov,
         limited: g.limited,
         outsideMedicine: g.outsideMedicine,
         who: g.who,
@@ -113,7 +114,7 @@ export async function loadInsightGrants(now: Date, pipeline: boolean): Promise<I
         state: stateOf({ ...e, prize: g.prize }, n.all),
         strong: n.strong,
         seen: day(e.firstSeen),
-        posted: g.federal ? day(e.openDate) : null,
+        posted: g.grantsGov ? day(e.openDate) : null,
       },
     ];
   });

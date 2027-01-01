@@ -6,7 +6,7 @@
 import ExcelJS from "exceljs";
 
 import { addListSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
-import type { UnitGrant, UnitMatch, UnitView } from "@/lib/funding/unit-view";
+import { stepName, type UnitGrant, type UnitMatch, type UnitView } from "@/lib/funding/unit-view";
 
 export type MatchRow = { g: UnitGrant; m: UnitMatch; fit: "Strong fit" | "Worth a look" };
 
@@ -33,7 +33,7 @@ function dateIsFor(g: UnitGrant): string {
   if (g.allYear) return "Open all year";
   if (!g.due) return "No date: see the call";
   if (g.dueKind === "closing") return "Listing closes: confirm the deadline";
-  return `${g.dueKind === "letter of intent" ? "Letter of intent" : "Application"}${g.forecast ? ", expected" : ""}`;
+  return `${stepName(g) ?? "Application"}${g.forecast ? ", expected" : ""}`;
 }
 
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
@@ -59,14 +59,14 @@ export async function buildMatchesWorkbook(view: UnitView, rows: readonly MatchR
   const wb = new ExcelJS.Workbook();
 
   const head = [
-    "Name", "CWID", "Title", "Division", "Grant", "Funder", "Due", "Date is for", "Top amount", "Fit", "Section",
+    "Name", "CWID", "Title", "Department", "Division", "Grant", "Funder", "Due", "Date is for", "Top amount", "Fit", "Section",
     "Reason", "Career stage", "Who may apply", "Link",
   ];
-  const matches = addListSheet(wb, "Matches", head, [24, 11, 36, 24, 52, 30, 12, 22, 13, 13, 12, 62, 34, 40, 44]);
+  const matches = addListSheet(wb, "Matches", head, [24, 11, 36, 28, 24, 52, 30, 12, 22, 13, 13, 12, 62, 34, 40, 44]);
   for (const { g, m, fit } of rows) {
     const p = view.people[m.cwid];
     matches.addRow([
-      p.name, m.cwid, p.title, p.division, g.title, g.sponsor, day(g.due), dateIsFor(g), g.amount, fit,
+      p.name, m.cwid, p.title, p.department, p.division, g.title, g.sponsor, day(g.due), dateIsFor(g), g.amount, fit,
       g.broad ? "Broad calls" : "Main list", m.why, m.flag, g.who || "Not listed: see the call", link(g.url),
     ]);
   }
