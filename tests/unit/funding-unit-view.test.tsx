@@ -54,8 +54,8 @@ const scholar = (cwid: string, preferredName: string, title = "Assistant Profess
   cwid, slug: cwid, preferredName, primaryTitle: title, division: { name: "Allergy" },
   appointments: [{ title, startDate: new Date("2020-07-01"), endDate: null }],
 });
-const match = (opportunityId: string, cwid: string, mark: number | null, closeMark: number | null = null) => ({
-  opportunityId, cwid, mark, closeMark, closeWhy: null,
+const match = (opportunityId: string, cwid: string, mark: number | null, closeMark: number | null = null, place: number | null = 1) => ({
+  opportunityId, cwid, mark, closeMark, place, closeWhy: null,
 });
 const load = () => loadUnitView([{ name: "Allergy", cwids: ["ann", "bob"] }], NOW);
 
@@ -74,6 +74,15 @@ describe("loadUnitView", () => {
     const v = await load();
     expect(h.matches.mock.calls[0][0].where).toEqual({ cwid: { in: ["ann", "bob"] } });
     expect(v.grants[0].strong.map((m) => m.cwid)).toEqual(["ann", "bob"]);
+  });
+
+  it("lists the closest fits first, those without a place last, and sends no place", async () => {
+    h.matches.mockResolvedValue([match("g1", "ann", 3, null, 4), match("g1", "bob", 3, null, 2)]);
+    const v = await load();
+    expect(v.grants[0].strong.map((m) => m.cwid)).toEqual(["bob", "ann"]);
+    expect(JSON.stringify(v)).not.toContain("place");
+    h.matches.mockResolvedValue([match("g1", "ann", null, 3, null), match("g1", "bob", 3, null, 2)]);
+    expect((await load()).grants[0].strong.map((m) => m.cwid)).toEqual(["bob", "ann"]);
   });
 
   it("an empty scope shows nobody, even if a match came back", async () => {
@@ -264,11 +273,23 @@ describe("the page", () => {
       grant({ title: "Weak", strong: [], look: grant({}).strong }),
     ]);
     const headings = () => screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent);
+    expect(headings()).toEqual(["March 2027"]);
+    fireEvent.click(screen.getByRole("button", { name: /Closing soon 1 grant, due within two weeks/ }));
     expect(headings()).toEqual(["January 2027", "March 2027"]);
     expect(screen.getByText("6 days left")).toBeTruthy();
     expect(screen.queryByText("Weak")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Worth a look only 1 grant/ }));
     expect(screen.getByText("Weak")).toBeTruthy();
+  });
+
+  it("counts our own earlier deadline as closing soon, and opens the fold when nothing else would show", () => {
+    show([grant({ title: "Ours first", wcmDeadline: "2027-01-05" })]);
+    const fold = screen.getByRole("button", { name: /Closing soon/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Jan 5, 2027 at Weill Cornell")).toBeTruthy();
+    fireEvent.click(fold);
+    expect(screen.queryByText("Ours first")).toBeNull();
+    expect(screen.queryByText(/No strong fits/)).toBeNull();
   });
 
   it("shows three strong fits, and opens everyone else with one button", () => {
@@ -373,11 +394,12 @@ describe("the page", () => {
     show([grant({ strong: names.map(noReason) })], { people: Object.fromEntries(names.map((n) => [n, person(`Person ${n}`)])) });
     fireEvent.click(screen.getByRole("button", { name: /^Show 9 more/ }));
     await waitFor(() => expect(screen.getAllByText("Related work not loaded")).toHaveLength(12));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // The card hears from its rows one render later.
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getAllByText(/^Paper: Work by/)).toHaveLength(12));
-    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("leaves out the worth-a-look people with nothing found, and says how many", async () => {

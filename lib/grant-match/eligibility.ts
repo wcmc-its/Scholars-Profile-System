@@ -124,6 +124,21 @@ export function timeLimit(window: string): "most" | number | null {
   return least.length > 0 ? Math.max(...least) : null;
 }
 
+const AGE = /\baged?\b|\byears old\b|\band (?:younger|under)\b/i;
+/** Words for a limit that many faculty won't meet. Every faculty member has a degree and a job, so
+ *  "holding a PhD" and "faculty members" are not limits. */
+const LIMIT_WORDS =
+  /\b(?:current(?:ly)?|active|award holders?)\b|(?<!\b(?:faculty |non-))\bmembers?\b(?! excluded)|\bholding\b(?! an? (?:M\.?D|Ph\.?D|terminal|doctoral|faculty)\b)/i;
+
+/** True when `who` names something many faculty won't meet, so it is worth checking: a membership,
+ *  an age, a time limit, or one career stage. Pass answers from `withNihCodes`. */
+export function needsCheck(e: Eligibility, who: string): boolean {
+  if (!who) return false;
+  // Early career only, senior only, or neither: some calls are for associate professors alone.
+  const oneStage = e.early !== "?" && e.senior !== "?" && (e.early === "no" || e.senior === "no");
+  return Boolean(e.member) || timeLimit(e.window) !== null || AGE.test(e.window) || oneStage || LIMIT_WORDS.test(who);
+}
+
 /** True when a call's career-stage rule clearly shuts this person out, from their appointments
  *  here. Work elsewhere isn't in our data, so a doubtful case stays in: the page shows the limit.
  *  Training ends before a first faculty job, so that job's date also settles "since training". */

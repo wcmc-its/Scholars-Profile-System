@@ -15,6 +15,7 @@ import {
   type AppointmentFacts,
   closedToFaculty,
   MS_PER_YEAR,
+  needsCheck,
   openToAnyField,
   timeLimit,
   tooSenior,
@@ -27,9 +28,6 @@ import { extractLastNameSort } from "@/lib/name-sort";
 /** Only someone who already holds the award can apply, which no match can tell. */
 const HOLDERS_ONLY =
   /\b(Competitive Revision|Administrative Supplement|Continuation or Revision|Award Extension Request)/i;
-/** Limits that many faculty won't meet. */
-const HARD_LIMIT = /\bat least two\b|\bcurrent(ly)?\b|\bmembers?\b|\bholding\b/i;
-const AGE = /\baged?\b|\byears old\b|\band (?:younger|under)\b/i;
 
 const PAID_RANK = /\b(?:(Assistant|Associate) )?Professor\b|\bInstructor\b/;
 const UNPAID = /\b(Adjunct|Visiting|Voluntary|Courtesy)\b/i;
@@ -149,7 +147,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
     }),
     db.read.opportunityMatch.findMany({
       where: { cwid: { in: members } },
-      select: { opportunityId: true, cwid: true, mark: true, closeMark: true, closeWhy: true },
+      select: { opportunityId: true, cwid: true, mark: true, place: true, closeMark: true, closeWhy: true },
     }),
   ]);
   const person = new Map(faculty.map((p) => [p.cwid, p]));
@@ -189,9 +187,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
     }
     if (strong.length + look.length === 0) continue;
     const { about, who } = r.reading;
-    const oneStage = (e.early === "yes") !== (e.senior === "yes") && (e.early === "no" || e.senior === "no");
-    const check = Boolean(e.member) || timeLimit(e.window) !== null || AGE.test(e.window) || oneStage || HARD_LIMIT.test(who);
-    rows.push({ g, mechanism: r.mechanism, about, who, check, strong, look });
+    rows.push({ g, mechanism: r.mechanism, about, who, check: needsCheck(e, who), strong, look });
   }
 
   // How many people fit across the whole school, for "broad" only: never sent.
@@ -202,7 +198,13 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
   });
   const strongCount = new Map(everywhere.map((c) => [c.opportunityId, c._count._all]));
 
-  const byName = (a: UnitMatch, b: UnitMatch) =>
+  // Best first within each block of people the AI compared, so the first names suit a grant better
+  // than an alphabetical start does (blind check, 2027-01-01: 22 of 24 grants). Blocks tie, so it is
+  // no ranking: the place is never sent to the page. People the search found have none and come last.
+  const place = new Map(matches.map((m) => [`${m.opportunityId}|${m.cwid}`, m.place ?? 9999]));
+  const placeOf = (m: UnitMatch) => place.get(`${m.opp}|${m.cwid}`)!;
+  const byPlace = (a: UnitMatch, b: UnitMatch) =>
+    placeOf(a) - placeOf(b) ||
     extractLastNameSort(person.get(a.cwid)!.preferredName).localeCompare(
       extractLastNameSort(person.get(b.cwid)!.preferredName),
     );
@@ -219,7 +221,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
       const [first, ...rest] = versions.sort((a, b) => soonest(a.g, b.g));
       const once = (found: UnitMatch[], not = new Set<string>()) => {
         const seen = new Set(not);
-        return found.filter((m) => !seen.has(m.cwid) && seen.add(m.cwid)).sort(byName);
+        return found.filter((m) => !seen.has(m.cwid) && seen.add(m.cwid)).sort(byPlace);
       };
       const strong = once(versions.flatMap((v) => v.strong));
       const { g } = first;

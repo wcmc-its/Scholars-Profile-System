@@ -10,7 +10,7 @@ import { getScholarFullProfileBySlug } from "@/lib/api/profile";
 import { db } from "@/lib/db";
 import { clean, dueKindOf, webUrl } from "@/lib/funding/list";
 import { type Evidence, evidenceFor } from "@/lib/grant-match/best-people";
-import { closedToFaculty, openToAnyField, tooSenior, withNihCodes } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, needsCheck, openToAnyField, tooSenior, withNihCodes } from "@/lib/grant-match/eligibility";
 import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 
 /** A grant this many people fit says little about any one of them, so it gets its own section.
@@ -46,7 +46,7 @@ export type MyGrant = {
   about: string;
   /** Limits on who may apply; empty when none are stated. */
   who: string;
-  /** The limit is on career stage, time since training or membership, which many people miss. */
+  /** `who` names something many faculty won't meet, such as a membership or a time limit. */
   checkWho: boolean;
   /** Which of their work it would pay for. Null until the closer read has run. */
   why: string | null;
@@ -143,7 +143,7 @@ export async function loadMyGrants(cwid: string, now = new Date()): Promise<MyGr
       awardCeiling: g.awardCeiling !== null && g.awardCeiling >= 1000n ? Number(g.awardCeiling) : null,
       about: reading.about,
       who: reading.who,
-      checkWho: Boolean(reading.who) && (Boolean(eligibility.window || eligibility.member) || eligibility.senior === "no"),
+      checkWho: needsCheck(eligibility, reading.who),
       why: match.closeWhy,
       stretch: match.closeMark === 2,
       broad: isBroadCall(strongCount.get(g.opportunityId) ?? 0, g.title, g.mechanism),
