@@ -20,7 +20,7 @@
  * one, fails.
  *
  * Then the mechanically checkable items of the "Adding a report" checklist
- * (`lib/edit/report-registry.ts` header): an export built on `parsePersonFilter`
+ * (`components/edit/reports/report-registry.ts` header): an export built on `parsePersonFilter`
  * states its who-filter via `personFilterCriteria`; a `"use client"` file under
  * `components/edit` never value-imports `@/lib/db`, `@/lib/edit/person-filter`
  * or the generated Prisma client, directly or one hop away; an export that

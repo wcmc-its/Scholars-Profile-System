@@ -13,7 +13,7 @@ vi.mock("@/lib/edit/manageable-units", () => ({ loadManageableUnits: h.manageabl
 import { parseReachParams, reachLanding } from "@/lib/edit/downstream-reach-report";
 import { parsePatentCitationParams, patentCitationLanding } from "@/lib/edit/patent-citations-report";
 import { parsePolicyCitationParams, policyCitationLanding } from "@/lib/edit/policy-citations-report";
-import { MAX_LANDING_QUERY_LENGTH, REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
+import { MAX_LANDING_QUERY_LENGTH, REPORTS, reportLandingHref } from "@/components/edit/reports/report-registry";
 import {
   defaultYears,
   parsePortfolioReportParams,

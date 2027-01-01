@@ -7,7 +7,7 @@
  * Not found while REPORT_CANCER_TRIALS is off, and for a "View as" session a
  * non-superuser started (`sensitiveDashboardsBlocked`, as the Research
  * security dashboard). Unit-gated (center, department, division); the frame
- * is the dynamic page's (`lib/edit/report-registry.ts`).
+ * is the dynamic page's (`components/edit/reports/report-registry.ts`).
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -43,7 +43,7 @@ import {
   parsePhysiciansParams,
 } from "@/lib/edit/cancer-trials-accrual";
 import { phaseLabel, sponsorTypeLabel, trialStatusLabel } from "@/lib/edit/clinical-trials-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 
 const PANEL = "cancer-trials-panel";
 const LIST = "cancer-trials-list";

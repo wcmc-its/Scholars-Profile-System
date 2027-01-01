@@ -81,7 +81,7 @@ import type {
   PatentPersonRow,
   PatentPubRow,
 } from "@/lib/edit/patent-citations-report";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 
 afterEach(() => {
   cleanup();

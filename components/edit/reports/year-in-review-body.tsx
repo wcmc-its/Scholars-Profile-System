@@ -10,7 +10,7 @@ import Link from "next/link";
 
 import { CopyButton } from "@/components/publication/copy-button";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import {
   fiscalYearLabel,
   loadYearInReview,

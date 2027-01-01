@@ -38,7 +38,7 @@ vi.mock("@/lib/edit/bibliometrics-access", () => ({ loadBibliometricsAccess: h.a
 import { renderTranslationalPortfolioReport } from "@/components/edit/reports/translational-portfolio-body";
 import { PaperAreas } from "@/components/edit/reports/translational-portfolio-parts";
 import type { PortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 import { parsePortfolioParams, type PortfolioData } from "@/lib/edit/translational-portfolio-report";
 
 const SESSION = { cwid: "sup0001", isSuperuser: true, isCommsSteward: false } as AdminReportProps["session"];

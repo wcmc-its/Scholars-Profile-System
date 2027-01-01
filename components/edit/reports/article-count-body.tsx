@@ -44,8 +44,8 @@ import {
   ReportRail,
   ReportDownload,
   ReportStats,
-  type FilterChip,
 } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { Button } from "@/components/ui/button";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
@@ -78,7 +78,7 @@ import {
   type ArticleRow,
 } from "@/lib/edit/article-count-report";
 import { PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
-import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { AdminReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translational-stage";
 import { cn } from "@/lib/utils";
 

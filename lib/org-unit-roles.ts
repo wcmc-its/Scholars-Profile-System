@@ -506,3 +506,20 @@ export function orgUnitRoleSeedRows(entityType: OrgUnitRoleEntityType): {
     source: "seed",
   }));
 }
+
+/** The role label on a unit page's `LeaderCard`. */
+export type LeaderRole =
+  | "Chair"
+  | "Chief"
+  | "Director"
+  // #1105 — center program leader (and its interim qualifier). The card renders
+  // the role string verbatim in the eyebrow.
+  | "Leader"
+  | "Interim Leader"
+  // #1570 — Community Outreach & Engagement liaison for a Meyer Cancer Center
+  // program (rendered as a separate card after the Leaders).
+  | "COE Liaison"
+  // #2542 Phase B — center-vocabulary labels ("Co-Director", "Associate
+  // Director", …) are curator-editable data, not a closed set. The literals
+  // above stay for autocomplete/docs; any string is accepted.
+  | (string & {});

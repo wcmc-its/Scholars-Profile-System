@@ -20,7 +20,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 
 export function PersonFilterFacets({

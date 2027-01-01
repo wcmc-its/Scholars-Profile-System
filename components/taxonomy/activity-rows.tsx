@@ -18,8 +18,8 @@ import { expandLabel } from "@/components/funding/expanded-grant";
 import {
   studyTypeLabel,
   trialDatesLabel,
-  TRIAL_STATUS_LABEL,
 } from "@/components/search/trial-result-row";
+import { TRIAL_STATUS_LABEL } from "@/lib/clinical-trial-status";
 import {
   phaseLabel,
   sponsorTypeLabel,

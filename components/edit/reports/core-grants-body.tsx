@@ -48,7 +48,7 @@ import {
   type CoreGrantsResult,
   type GrantStatusFilter,
 } from "@/lib/edit/core-grants-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 
 function summarize(xs: string[]): string {
   if (xs.length === 0) return "Any";

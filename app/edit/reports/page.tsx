@@ -74,9 +74,9 @@ import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { ForbiddenEditPage } from "@/components/edit/forbidden-edit-page";
 import type {
-  ReportAccessPopoverPersonProps,
   ReportAccessPopoverProps,
 } from "@/components/edit/report-access-popover";
+import type { ReportAccessPopoverPersonProps } from "@/lib/edit/report-access-summary";
 import {
   ReportsIndex,
   type ReportsIndexUnitOption,

@@ -34,7 +34,7 @@ import * as React from "react";
 import { Eye, EyeOff } from "lucide-react";
 
 import { EditPanel } from "@/components/edit/edit-panel";
-import { resolveDatasetUrl } from "@/components/profile/datasets-section";
+import { resolveDatasetUrl } from "@/lib/dataset-url";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

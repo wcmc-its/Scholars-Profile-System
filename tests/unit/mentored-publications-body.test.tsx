@@ -30,7 +30,7 @@ vi.mock("@/lib/edit/mentored-publications-report", async (orig) => ({
 }));
 
 import { renderMentoredPublicationsReport } from "@/components/edit/reports/mentored-publications-body";
-import type { PersonReportProps } from "@/lib/edit/report-registry";
+import type { PersonReportProps } from "@/components/edit/reports/report-registry";
 
 afterEach(cleanup);
 

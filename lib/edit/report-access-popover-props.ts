@@ -3,7 +3,7 @@
  * `listReportAccess` through the module boundary (and tests can mock it).
  * Server-only.
  */
-import type { ReportAccessPopoverPersonProps } from "@/components/edit/report-access-popover";
+import type { ReportAccessPopoverPersonProps } from "@/lib/edit/report-access-summary";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";

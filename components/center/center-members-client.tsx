@@ -10,8 +10,8 @@ import {
 import { PersonRow } from "@/components/department/person-row";
 import {
   RosterFacet,
-  type FacetOption,
 } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import {
   DiseaseFocusFacet,
   type DiseaseFocusMode,

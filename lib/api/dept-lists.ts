@@ -22,7 +22,7 @@ import {
   loadUnitGrantProjects,
 } from "@/lib/api/unit-grant-projects";
 import type { GrantSort } from "@/lib/api/unit-grant-projects";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 import type {
   DeptPublicationCard,
   DeptGrantCard,

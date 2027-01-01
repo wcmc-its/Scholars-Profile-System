@@ -22,7 +22,7 @@ import {
 } from "@/lib/edit/fk-awards";
 import { loadFkAwards } from "@/lib/edit/fk-awards.server";
 import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { cn } from "@/lib/utils";
 
 const TH =

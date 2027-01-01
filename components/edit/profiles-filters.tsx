@@ -25,7 +25,8 @@ import { useEffect, useId, useMemo, useRef, useState, useTransition } from "reac
 import { useRouter, useSearchParams } from "next/navigation";
 import { Info, Search } from "lucide-react";
 
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";

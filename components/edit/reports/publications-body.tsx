@@ -20,7 +20,7 @@
  * rail — no fetch, filters the already-loaded rows in memory.
  *
  * The body of what was `app/edit/reports/3/page.tsx`, moved verbatim into the
- * registry shape (`lib/edit/report-registry.ts`): the session / gate / shell /
+ * registry shape (`components/edit/reports/report-registry.ts`): the session / gate / shell /
  * header frame is the dynamic page's; this owns only the report. The kind-
  * aware subtitle `<p>` is returned as `subtitle` (the header's children).
  */
@@ -31,7 +31,7 @@ import {
   type PublicationsReport,
 } from "@/lib/edit/cancer-center-publications-report";
 import type { ReportableUnitKind } from "@/lib/edit/cancer-center-reports";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
 import { TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
 import { toSearchParams } from "@/lib/edit/core-report-common";

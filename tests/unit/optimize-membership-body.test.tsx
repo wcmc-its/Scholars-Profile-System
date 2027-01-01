@@ -19,7 +19,7 @@ vi.mock("@/components/edit/cancer-center-collab-report-card", () => ({
 }));
 
 import { renderOptimizeMembershipReport } from "@/components/edit/reports/optimize-membership-body";
-import type { UnitReportProps } from "@/lib/edit/report-registry";
+import type { UnitReportProps } from "@/components/edit/reports/report-registry";
 
 function props(searchParams: UnitReportProps["searchParams"]): UnitReportProps {
   return {

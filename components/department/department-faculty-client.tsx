@@ -10,8 +10,8 @@ import {
 import { PersonRow } from "@/components/department/person-row";
 import {
   RosterFacet,
-  type FacetOption,
 } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import { RosterToolbar } from "@/components/shared/roster-toolbar";
 import { normalizeRosterQuery, type RosterSort } from "@/lib/roster-sort";
 import {

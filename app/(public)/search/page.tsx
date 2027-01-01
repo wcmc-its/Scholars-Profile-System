@@ -87,7 +87,8 @@ import {
 } from "@/lib/api/search-funding";
 import { FUNDING_ROLE_BUCKET_LABEL } from "@/lib/funding-roles";
 import { FundingResultsList } from "@/components/search/funding-results-list";
-import { TRIAL_STATUS_LABEL, TrialResultRow, studyTypeLabel } from "@/components/search/trial-result-row";
+import { TrialResultRow, studyTypeLabel } from "@/components/search/trial-result-row";
+import { TRIAL_STATUS_LABEL } from "@/lib/clinical-trial-status";
 import { ScrollActiveTab } from "@/components/search/scroll-active-tab";
 import {
   resolveTrialsTab,

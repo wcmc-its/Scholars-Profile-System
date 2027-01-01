@@ -114,7 +114,7 @@ import {
   type ReachPubRow,
 } from "@/lib/edit/downstream-reach-report";
 import { bibliometricsHref } from "@/lib/edit/bibliometrics-access";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 
 afterEach(() => {
   cleanup();

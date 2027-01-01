@@ -22,7 +22,7 @@ import {
   type PubRelevanceStatusFilter,
 } from "@/lib/edit/pub-relevance-report";
 import { loadPubRelevanceReport } from "@/lib/edit/pub-relevance-report.server";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { cn } from "@/lib/utils";
 
 const SEGMENTS: PubRelevanceStatusFilter[] = ["all", "ai", "rule", "confirmed", "not-scored"];

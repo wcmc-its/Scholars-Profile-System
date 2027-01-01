@@ -19,7 +19,7 @@ import {
   pubCitationQueryString,
 } from "@/lib/edit/pub-citation-report";
 import { loadPubCitationReport } from "@/lib/edit/pub-citation-report.server";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 
 const CONTROL =

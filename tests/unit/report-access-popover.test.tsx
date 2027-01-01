@@ -17,8 +17,8 @@ import {
   accessSummary,
   ReportAccessPopover,
   useReportAccessRows,
-  type ReportAccessPopoverRow,
 } from "@/components/edit/report-access-popover";
+import type { ReportAccessPopoverRow } from "@/lib/edit/report-access-summary";
 
 const ROW: ReportAccessPopoverRow = {
   reportKey: "mentored-publications",

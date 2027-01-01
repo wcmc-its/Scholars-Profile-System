@@ -46,7 +46,8 @@ import {
 } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { type FilterChip, RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
+import { RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   BASIS_LABEL,

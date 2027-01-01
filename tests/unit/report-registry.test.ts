@@ -1,5 +1,5 @@
 /**
- * `lib/edit/report-registry.ts` — the registry the dynamic report page
+ * `components/edit/reports/report-registry.ts` — the registry the dynamic report page
  * dispatches on. Protects: every `REPORT_KEYS` entry has a def whose `n` is
  * its own key (a copy-pasted entry with the wrong `n` would render the wrong
  * header over the right body); `unitKindsFor` is exactly what
@@ -31,7 +31,7 @@ import {
   REPORT_ACCESS_SCOPE_OPTIONS,
 } from "@/lib/edit/report-access";
 import { isReportKey, REPORT_KEYS, REPORT_META_DEFAULTS, type ReportKey } from "@/lib/edit/report-meta";
-import { REPORTS, unitKindsFor } from "@/lib/edit/report-registry";
+import { REPORTS, unitKindsFor } from "@/components/edit/reports/report-registry";
 
 describe("REPORTS", () => {
   it("has a def for every REPORT_KEYS entry, each with its own key as `n`, and nothing else", () => {

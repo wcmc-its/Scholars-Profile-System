@@ -41,7 +41,7 @@ vi.mock("@/lib/api/data-quality", () => ({
 import { GET } from "@/app/api/edit/reports/policy-citations/route";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
+import { REPORTS, reportLandingHref } from "@/components/edit/reports/report-registry";
 import {
   bodyPaperCounts,
   buildPolicyCitationWorkbook,

@@ -31,8 +31,8 @@ import type {
   GrantSort,
 } from "@/lib/api/dept-lists";
 import { unitPublicationWhere } from "@/lib/api/unit-publication-where";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
-import type { LeaderRole } from "@/components/scholar/leader-card";
+import type { AuthorChip } from "@/lib/author-chip";
+import type { LeaderRole } from "@/lib/org-unit-roles";
 import { formatRoleCategory } from "@/lib/role-display";
 import { isPublicLeader, publicRoleWhere } from "@/lib/eligibility";
 import { DIVISION_CHIEF_ROLE_KEY } from "@/lib/org-unit-roles";
@@ -51,7 +51,7 @@ import {
   ROSTER_ROW_METHODS_CAP,
   type MemberMethodFamily,
 } from "@/lib/api/methods-roster";
-import type { FacetOption } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import {
   isOrgUnitMethodsChipsEnabled,
   isOrgUnitMethodsFacetEnabled,

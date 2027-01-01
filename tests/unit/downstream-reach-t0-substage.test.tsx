@@ -60,7 +60,7 @@ import {
   reachQueryString,
   reachStageParams,
 } from "@/lib/edit/downstream-reach-report";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 const WCM = { cwid: "sup0001", isSuperuser: true, isCommsSteward: false };

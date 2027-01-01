@@ -9,7 +9,7 @@
  * surfaces and by the shared card components (publication-card / grant-card).
  */
 import type { TranslationalStage } from "@/lib/translational-stage";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 
 export type DeptPublicationCard = {
   pmid: string;

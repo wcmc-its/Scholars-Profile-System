@@ -22,7 +22,7 @@ import {
 import { loadCollabPubMatrix } from "@/lib/edit/collab-pub-matrix.server";
 import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
 import { pubRelevanceYears } from "@/lib/edit/pub-relevance-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { cn } from "@/lib/utils";
 
 const TH =

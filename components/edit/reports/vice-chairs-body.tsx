@@ -15,7 +15,7 @@ import {
 } from "@/components/edit/reports/report-ui";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { db } from "@/lib/db";
-import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, SuperuserReportProps } from "@/components/edit/reports/report-registry";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
 import {
   loadViceChairReport,

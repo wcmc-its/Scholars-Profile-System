@@ -30,7 +30,7 @@ import {
   type NihBiosketchScholar,
 } from "@/lib/edit/nih-biosketch-report";
 import { isDefaultPersonTypes, PERSON_TYPE_SENT, unitLabels } from "@/lib/edit/person-filter";
-import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, SuperuserReportProps } from "@/components/edit/reports/report-registry";
 
 const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
 const RADIO_INPUT = "accent-apollo-maroon size-4";
