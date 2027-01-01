@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   aggregatePreferred,
   dropRuledOut,
-  namesMatch,
   resolveByNameFallback,
   resolveByPiNameQuery,
   resolveProjectGrantJoin,
@@ -12,6 +11,7 @@ import {
   type PoolGrantRow,
   type ResolvedObservation,
 } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
 import type { ReporterPI, ReporterProject } from "@/etl/nih-profile/fetcher";
 
 function pi(opts: Partial<ReporterPI> & { profile_id: number }): ReporterPI {

@@ -4,7 +4,8 @@
  * verbatim, and no guessing at a job it does not know.
  */
 import { describe, expect, it } from "vitest";
-import { JOB_SOURCES, type JobRunRow, buildJobRunWrites } from "../../etl/reciter/job-run-mapper";
+import { JOB_SOURCES } from "@/lib/etl/job-sources";
+import { type JobRunRow, buildJobRunWrites } from "../../etl/reciter/job-run-mapper";
 import { TRACKED } from "../../lib/etl/freshness-policy";
 import { SOURCE_COPY } from "../../lib/edit/etl-source-copy";
 import { toSourceRow } from "../../lib/api/etl-status";

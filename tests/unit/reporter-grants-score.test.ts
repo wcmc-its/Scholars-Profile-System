@@ -30,7 +30,7 @@ import {
 } from "@/etl/reporter-grants/score";
 import { affiliateOrgMatch, isWcmOrg } from "@/etl/reporter-grants/transform";
 import { profileProof } from "@/etl/reporter-grants/evidence";
-import { namesMatch } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
 
 /** An award with no evidence either way, under the name-only policy. */
 const ev = (over: Partial<AttributionEvidence> = {}): AttributionEvidence => ({

@@ -23,16 +23,13 @@
  * The others stay in the tie table, which no screen reads.
  */
 import { fold } from "@/etl/orcid-registry/index";
-import {
-  fetchRecord,
-  OrcidDeprecatedError,
-  OrcidHttpError,
-} from "@/etl/orcid-registry/orcid-api";
-import { indexScholarWorks, sharedPapers } from "@/etl/orcid-registry/pure";
+import { fetchRecord } from "@/etl/orcid-registry/orcid-api";
+import { OrcidDeprecatedError, OrcidHttpError } from "@/lib/orcid/api-types";
+import { indexScholarWorks, sharedPapers } from "@/lib/orcid/registry-rules";
 import { db } from "@/lib/db";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 
-import type { OrcidAffiliation } from "./institution-match";
+import type { OrcidAffiliation } from "@/lib/orcid/institution-match";
 import { normalizeDoi } from "./pubmed-resolve";
 import {
   instMatchFacts,
@@ -40,7 +37,13 @@ import {
   MIN_SHARED,
   recordFacts,
   type RecordFacts,
-} from "./pure";
+} from "@/lib/orcid/evidence-rules";
+import type {
+  PersonBand,
+  PersonPaper,
+  WcmLine,
+  PersonEvidenceDetail,
+} from "@/lib/edit/orcid-not-in-scholars";
 
 export { isWeillCornellOrg };
 
@@ -52,28 +55,8 @@ const PAPER_CAP = 100;
 const FAIL_SHARE = 0.02;
 const FAIL_FLOOR = 2;
 
-export type PersonBand = "strong" | "moderate" | "weak";
 /** A time at WCM as our tables hold it: an appointment, or a program. */
 export type Stint = { unit: string; start: number | null; end: number | null };
-export type PersonPaper = { pmid: string; title: string | null; year: number | null; journal: string | null };
-export type WcmLine = {
-  org: string | null;
-  department: string | null;
-  title: string | null;
-  start: number | null;
-  end: number | null;
-  unitMatches: boolean;
-  datesMatch: boolean;
-  /** The line names Weill Cornell (or carries its ROR id), not only "Cornell". */
-  weill?: boolean;
-};
-export type PersonEvidenceDetail = {
-  papers: PersonPaper[];
-  /** The record's WCM line that agrees best with ours; null when it lists none. */
-  line: WcmLine | null;
-  /** Why a pair with strong facts is not strong. */
-  heldBack: "initial_only" | "rival" | "namesake" | null;
-};
 export type PersonPair = {
   cwid: string;
   orcid: string;

@@ -29,7 +29,7 @@ import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import Ajv from "ajv/dist/2020"; // ajv v8+ with JSON Schema 2020-12 support
 import { db } from "../../lib/db";
 import { processStartedAt } from "../../lib/etl-run";
-import { parseManifestGeneratedAt } from "../freshness/anchor";
+import { parseManifestGeneratedAt } from "@/lib/etl/freshness-anchor";
 
 // ---------------------------------------------------------------------------
 // Module-level env constants — use AWS SDK default credential chain; do NOT

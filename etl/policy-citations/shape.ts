@@ -3,7 +3,7 @@
  * directly (tests/unit/policy-citations.test.ts).
  */
 import { isMeetingRecord, issuingBody } from "@/lib/citations/issuing-bodies";
-import type { PatentDetails } from "../patent-citations/shape";
+import type { PatentDetails } from "@/lib/citations/patent-id";
 
 export type Level = "authority" | "guideline" | "consensus" | "review";
 

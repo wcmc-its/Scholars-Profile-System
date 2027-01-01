@@ -60,11 +60,11 @@ import {
   decideSharedId,
   familyKey,
   linkEvidence,
-  parsePatentId,
   patentDoc,
   stable,
   type SharedIdFacts,
 } from "@/etl/patent-citations/shape";
+import { parsePatentId } from "@/lib/citations/patent-id";
 import { EtlGuardError } from "@/lib/etl-guard";
 
 describe("patent ids", () => {

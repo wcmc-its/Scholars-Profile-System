@@ -33,7 +33,7 @@ import {
   type BandInput,
 } from "@/etl/orcid-evidence/index";
 import { indexScholarWorks } from "@/etl/orcid-registry/index";
-import type { RecordResponse } from "@/etl/orcid-registry/orcid-api";
+import type { RecordResponse } from "@/lib/orcid/api-types";
 import { bylineBandPapers } from "@/lib/edit/orcid-queue";
 
 const ORCID = "0000-0002-1825-0097";

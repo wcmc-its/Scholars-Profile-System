@@ -40,7 +40,7 @@
  */
 import { db } from "../../lib/db";
 import { lastNameKey } from "@/lib/last-name-key";
-import { namesMatch } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
 import {
   candidateNames,
   doiKey,
@@ -51,14 +51,13 @@ import {
   sharedPapers,
   type SourceRow,
 } from "./index";
+import { expandedSearchAll, fetchWorks } from "./orcid-api";
 import {
-  expandedSearchAll,
-  fetchWorks,
   OrcidDeprecatedError,
   OrcidHttpError,
   type ExpandedResult,
   type WorksResponse,
-} from "./orcid-api";
+} from "@/lib/orcid/api-types";
 
 export const DOI_SEARCH_SOURCE = "orcid_doi_search";
 const BATCH = 500;

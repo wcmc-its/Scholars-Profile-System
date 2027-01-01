@@ -20,12 +20,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildNameIndex,
   detectMentions,
-  foldToken,
   honorificNamePhrases,
-  tokenize,
   type MentionSources,
   type ScholarNameInput,
 } from "@/etl/news/names";
+import { foldToken, tokenize } from "@/lib/names/tokenize";
 
 const scholar = (over: Partial<ScholarNameInput> & { cwid: string; fullName: string }): ScholarNameInput => ({
   preferredName: over.fullName,

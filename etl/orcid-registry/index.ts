@@ -85,16 +85,10 @@
 import { db } from "../../lib/db";
 import { withEtlRun } from "@/lib/etl-run";
 import { lastNameKey } from "@/lib/last-name-key";
-import { namesMatch } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
 import { crossrefAuthors, CrossrefHttpError, DOIS_PER_REQUEST, type CrossrefAuthor } from "./crossref-api";
-import {
-  expandedSearchAll,
-  fetchWorks,
-  initOrcidAuth,
-  OrcidDeprecatedError,
-  OrcidHttpError,
-  type ExpandedResult,
-} from "./orcid-api";
+import { expandedSearchAll, fetchWorks, initOrcidAuth } from "./orcid-api";
+import { OrcidDeprecatedError, OrcidHttpError, type ExpandedResult } from "@/lib/orcid/api-types";
 import {
   candidateNames,
   extractWorkIds,
@@ -108,7 +102,7 @@ import {
   WCM_FORMER_NAMES,
   type Institution,
   type ScholarWorkIndex,
-} from "./pure";
+} from "@/lib/orcid/registry-rules";
 
 const BATCH = 500;
 const MIN_SHARED_WORKS = 3;
@@ -154,7 +148,7 @@ export {
   WCM_FORMER_NAMES,
   type Institution,
   type ScholarWorkIndex,
-} from "./pure";
+} from "@/lib/orcid/registry-rules";
 
 export function institutionQueries(inst: Institution): string[] {
   return [

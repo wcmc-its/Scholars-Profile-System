@@ -2,7 +2,7 @@
  * Reads for the Funding Opportunities dashboard. 🔴 Named use and WCM's own limits: only the gated
  * page (`/edit/funding-insights`) may return any of it.
  */
-import { EligibilitySchema } from "@/etl/grant-readings/reading";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
 import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { db } from "@/lib/db";
 import { resolvePersonNames } from "@/lib/edit/person-names";

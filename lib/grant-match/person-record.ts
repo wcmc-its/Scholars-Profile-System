@@ -5,7 +5,7 @@
  * down, never reach the AI. No name field, CWID or email is in it. The layout is the one tested
  * on 2026-12-28: whole items only, oldest dropped first, and the number dropped is stated.
  */
-import { withoutName } from "@/etl/grant-roster-read/roster";
+import { withoutName } from "@/lib/grant-match/person-facts";
 import { db } from "@/lib/db";
 import { getScholarFullProfileBySlug, type ProfilePayload } from "@/lib/api/profile";
 

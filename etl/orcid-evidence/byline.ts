@@ -41,9 +41,6 @@ export type BylineFacts = {
   otherIds: string[];
 };
 
-/** Accepted byline papers that make a match Strong on their own. */
-export const MIN_BYLINE_STRONG = 2;
-
 // The rejection is kept: an old ACCEPTED row must not hide it.
 const RANK = { REJECTED: 0, ACCEPTED: 1, PENDING: 2 } as const;
 

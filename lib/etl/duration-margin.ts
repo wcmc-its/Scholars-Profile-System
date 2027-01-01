@@ -11,7 +11,7 @@
  * still headroom.
  *
  * Pure. Its only imports are `lib/etl/freshness-policy.ts` and the source map
- * in `etl/reciter/job-run-mapper.ts`, which import nothing — keep it that way (no `@/lib/db` edge), so the heartbeat
+ * in `lib/etl/job-sources.ts`, which import nothing — keep it that way (no `@/lib/db` edge), so the heartbeat
  * (`etl/freshness/index.ts`) and any console page can share it.
  *
  * 🔴 The timeouts below MIRROR values that live in `cdk/lib/etl-stack.ts` and
@@ -21,7 +21,7 @@
  * reads those files as TEXT and fails when a mirrored number drifts.
  */
 
-import { JOB_SOURCES } from "@/etl/reciter/job-run-mapper";
+import { JOB_SOURCES } from "@/lib/etl/job-sources";
 import { HOUR_MS, SLA_HOURS, type Cadence } from "@/lib/etl/freshness-policy";
 
 /** `buildStep` taskTimeout — every nightly/weekly/annual cadence step (etl-stack.ts). */

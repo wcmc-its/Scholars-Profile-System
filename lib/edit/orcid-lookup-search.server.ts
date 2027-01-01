@@ -12,7 +12,7 @@
  * affiliated first, then those whose name agrees, and cut to
  * `ORCID_SEARCH_LIST_CAP`; the first `ORCID_SEARCH_READ_CAP` are read in full.
  *
- * FIRST LOOK. The weekly run's own pure rules (`etl/orcid-evidence/pure.ts`)
+ * FIRST LOOK. The weekly run's own pure rules (`lib/orcid/evidence-rules.ts`)
  * on what one request can reach: name agreement and the surname rule, a
  * verified email equal to the scholar's, a Cornell or WCM affiliation, the
  * scholar's degrees and outside appointments, and shared works by PMID and DOI
@@ -39,8 +39,8 @@
  * from the database, so no viewer's scope is ever served to another. Failed
  * calls are not kept.
  */
-import { nameTokens } from "@/etl/nih-profile/resolver";
-import { historyMatches, type HistoryInstitution } from "@/etl/orcid-evidence/institution-match";
+import { nameTokens } from "@/lib/names/name-tokens";
+import { historyMatches, type HistoryInstitution } from "@/lib/orcid/institution-match";
 import {
   bandOf,
   instMatchFacts,
@@ -52,8 +52,8 @@ import {
   surnameRule,
   verifiedEmailOf,
   type RecordFacts,
-} from "@/etl/orcid-evidence/pure";
-import { OrcidDeprecatedError, OrcidHttpError } from "@/etl/orcid-registry/orcid-api";
+} from "@/lib/orcid/evidence-rules";
+import { OrcidDeprecatedError, OrcidHttpError } from "@/lib/orcid/api-types";
 import {
   candidateNames,
   doiKey,
@@ -62,7 +62,7 @@ import {
   INSTITUTIONS,
   pmidKey,
   sharedPapers,
-} from "@/etl/orcid-registry/pure";
+} from "@/lib/orcid/registry-rules";
 
 import {
   firstLookRivals,

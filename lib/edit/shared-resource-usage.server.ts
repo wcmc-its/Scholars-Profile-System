@@ -5,7 +5,7 @@
  * `computeSrPaperCandidates`. The caller has passed the unit gate.
  * Server-only (reads `@/lib/db`).
  */
-import { wbsFinAccount } from "@/etl/ilab/parse";
+import { wbsFinAccount } from "@/lib/cores/wbs-account";
 import { db } from "@/lib/db";
 import { parseExternalId } from "@/lib/funding-projection";
 import {

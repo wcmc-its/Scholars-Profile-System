@@ -33,12 +33,8 @@ import {
   type DoiSearchStore,
 } from "@/etl/orcid-registry/doi-search";
 import { extractWorkIds, mergeForScholars, ORCID_SOURCES, ownedSources, type SourceRow } from "@/etl/orcid-registry/index";
-import {
-  expandedSearchAll,
-  OrcidHttpError,
-  type ExpandedResult,
-  type WorksResponse,
-} from "@/etl/orcid-registry/orcid-api";
+import { expandedSearchAll } from "@/etl/orcid-registry/orcid-api";
+import { OrcidHttpError, type ExpandedResult, type WorksResponse } from "@/lib/orcid/api-types";
 import { inferenceSourceCounts, orcidVerdict } from "@/lib/edit/orcid-coverage";
 import { orcidEvidenceLine } from "@/lib/edit/orcid";
 import { isOrcidCandidateSource, ORCID_CANDIDATE_SOURCES, ORCID_SOURCE_LABEL } from "@/lib/edit/orcid-queue";

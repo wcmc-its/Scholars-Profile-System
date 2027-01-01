@@ -5,7 +5,7 @@
  * and none checks authorization: the page and routes gate first.
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { isWcmOrg } from "@/etl/reporter-grants/transform";
+import { isWcmOrg } from "@/lib/edit/reporter-grants";
 import { formatPublishedName } from "@/lib/postnominal";
 
 import {

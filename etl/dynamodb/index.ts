@@ -96,7 +96,7 @@ import {
   buildRecencyWrite,
   latestCoreScoredAt,
 } from "./producer-run-mapper";
-import { parseManifestGeneratedAt } from "../freshness/anchor";
+import { parseManifestGeneratedAt } from "@/lib/etl/freshness-anchor";
 import { fetchExcludedTopicIds } from "./excluded-topics";
 import { planTopicPrune } from "./topic-prune";
 

@@ -10,7 +10,30 @@
  * client here. The loader is in `orcid-not-in-scholars.server.ts`.
  */
 
-import type { PersonBand, PersonEvidenceDetail } from "@/etl/orcid-evidence/former";
+
+export type PersonBand = "strong" | "moderate" | "weak";
+
+export type PersonPaper = { pmid: string; title: string | null; year: number | null; journal: string | null };
+
+export type WcmLine = {
+  org: string | null;
+  department: string | null;
+  title: string | null;
+  start: number | null;
+  end: number | null;
+  unitMatches: boolean;
+  datesMatch: boolean;
+  /** The line names Weill Cornell (or carries its ROR id), not only "Cornell". */
+  weill?: boolean;
+};
+
+export type PersonEvidenceDetail = {
+  papers: PersonPaper[];
+  /** The record's WCM line that agrees best with ours; null when it lists none. */
+  line: WcmLine | null;
+  /** Why a pair with strong facts is not strong. */
+  heldBack: "initial_only" | "rival" | "namesake" | null;
+};
 
 /** `ORCID_NOT_IN_SCHOLARS_VIEW`: exactly "on" shows the mode and opens its route. */
 export function isOrcidNotInScholarsViewEnabled(): boolean {

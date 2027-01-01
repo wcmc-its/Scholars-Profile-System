@@ -71,7 +71,8 @@ import {
   sleepBetweenRequests,
   type ReporterPI,
 } from "@/etl/nih-profile/fetcher";
-import { namesMatch, reporterPiName } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
+import { reporterPiName } from "@/etl/nih-profile/resolver";
 import { piSurnameMatches } from "@/etl/reporter-grants/score";
 import { NAME_ONLY_RESOLUTION_SOURCES } from "@/etl/reporter-grants/transform";
 

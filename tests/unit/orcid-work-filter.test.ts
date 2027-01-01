@@ -1,5 +1,5 @@
 /**
- * `etl/orcid-evidence/work-filter` — which ORCID works are publications (ORCID
+ * `lib/orcid/work-filter` — which ORCID works are publications (ORCID
  * queue v2 spec, item 3): the dropped types, figure / supplement titles on
  * `other` works, Figshare / Zenodo DOIs unless typed journal-article, and
  * preprint versions collapsed onto the published work. Reused by the Phase 2
@@ -15,7 +15,7 @@ import {
   NON_PUBLICATION_TYPES,
   titleKey,
   type FilterableWork,
-} from "@/etl/orcid-evidence/work-filter";
+} from "@/lib/orcid/work-filter";
 
 const w = (
   title: string | null,

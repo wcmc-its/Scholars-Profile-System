@@ -27,7 +27,7 @@
  * `isPubliclyDisplayed` from it), which is why it is deliberately NOT typed against
  * generated Prisma — see its `publicRoleWhere` docblock.
  */
-import { tokenizeWithSpans } from "@/etl/news/names";
+import { tokenizeWithSpans } from "@/lib/names/tokenize";
 import { LEADERSHIP_TIER, computeProminence } from "@/lib/api/prominence";
 import { formatPublishedName } from "@/lib/postnominal";
 import { FLAG_REPEAT_DAYS, GROUP_WINDOW_DAYS, findPossibleRepeat } from "@/lib/edit/clip-repeats";

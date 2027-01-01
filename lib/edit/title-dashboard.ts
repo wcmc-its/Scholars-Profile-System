@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { loadTitleCandidates, type TitleResolutionClient, type TitleCandidates } from "@/etl/ed/title-resolution";
+import { loadTitleCandidates, type TitleResolutionClient, type TitleCandidates } from "@/lib/title-resolution";
 import { isTitleResolutionEnabled, loadChairedDepartments } from "@/lib/edit/title-picker";
 import { NON_ACADEMIC_DEPT_NAMES } from "@/lib/non-academic-units";
 import {
