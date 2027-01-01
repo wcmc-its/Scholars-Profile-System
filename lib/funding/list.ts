@@ -21,7 +21,10 @@ export type FundingListItem = {
   /** YYYY-MM-DD; null when open all year or not given. */
   due: string | null;
   dueKind: string | null;
+  /** A federal agency, wherever we found the grant. */
   federal: boolean;
+  /** From Grants.gov, which gives a posting date and is read again every night. */
+  grantsGov: boolean;
   prize: boolean;
   limited: boolean;
   /** Federal, and not about medicine. Hidden until asked for. */
@@ -87,6 +90,16 @@ function humanize(slug: string): string {
 export const dueKindOf = (r: { source: string; status: string; dueDateKind: string | null }): string | null =>
   r.dueDateKind ?? (r.source === "grants_gov" && r.status !== "forecasted" ? "closing" : null);
 
+/** A date this many years off stands for "no set deadline": the NSF enters 2076 in Grants.gov, others 2099. */
+const PLACEHOLDER_YEARS = 10;
+
+/** Federal agencies whose grants we also find on their own sites. Checked against the live list on
+ *  2027-01-01, which held no state agency. Not every .gov: ny.gov and nyc.gov aren't federal. */
+const FEDERAL_SITE = /^https?:\/\/([\w-]+\.)*(grants|nih|nsf|arpa-h|cdc|hhs|ahrq|va|energy)\.gov(?=[/:?#]|$)/i;
+
+export const isFederal = (r: { source: string; sourceUrl: string }): boolean =>
+  r.source === "grants_gov" || FEDERAL_SITE.test(r.sourceUrl);
+
 /** Null unless it is a web address. */
 export const webUrl = (url: string): string | null => (/^https?:\/\//i.test(url) ? url : null);
 
@@ -124,10 +137,12 @@ export async function loadFundingList(
     }),
     db.read.topic.findMany({ select: { id: true, label: true } }),
   ]);
+  const placeholder = new Date(now);
+  placeholder.setFullYear(now.getFullYear() + PLACEHOLDER_YEARS);
   const topicLabel = new Map(topics.map((t) => [t.id, t.label]));
 
   return rows.map((r) => {
-    const federal = r.source === "grants_gov";
+    const grantsGov = r.source === "grants_gov";
     const stages = careerStagesOf(r.eligibility);
     const flags = Array.isArray(r.eligibilityFlags) ? r.eligibilityFlags : [];
     const eligibility = clean(r.eligibilityRaw);
@@ -137,14 +152,15 @@ export async function loadFundingList(
       sponsor: clean(r.sponsor) || "Sponsor not recorded",
       url: webUrl(r.sourceUrl),
       status: r.status,
-      due: r.status === "continuous" ? null : day(r.dueDate),
+      due: r.status === "continuous" || (r.dueDate && r.dueDate > placeholder) ? null : day(r.dueDate),
       dueKind: dueKindOf(r),
-      federal,
+      federal: isFederal(r),
+      grantsGov,
       // Unlabelled rows are nearly all prizes (see `app/api/opportunities/route.ts`).
       prize: r.isHonorific !== false,
       limited: flags.includes("internal_limited_submission") || r.wcmApplicationLimit !== null,
       outsideMedicine:
-        federal && r.isBiomedicalRelevant === false && !HEALTH_AGENCY.test(r.sponsor),
+        grantsGov && r.isBiomedicalRelevant === false && !HEALTH_AGENCY.test(r.sponsor),
       who: WHO.filter(([, keys]) => stages.some((s) => keys.has(s))).map(([label]) => label),
       area: r.primaryTopicId
         ? (topicLabel.get(r.primaryTopicId) ?? humanize(r.primaryTopicId))
@@ -157,9 +173,9 @@ export async function loadFundingList(
         eligibility.length > 500 ? `${eligibility.slice(0, 500).trimEnd()} …` : eligibility,
       wcmLimit: limitText(r.wcmApplicationLimit),
       wcmDeadline: day(r.wcmInternalDeadline),
-      confirmed: day(r.lastConfirmed ?? (federal ? r.ingestedAt : null)),
+      confirmed: day(r.lastConfirmed ?? (grantsGov ? r.ingestedAt : null)),
       // `ingestedAt` is renewed nightly for Grants.gov, so it can't say what is new there.
-      added: day(federal ? r.openDate : r.ingestedAt),
+      added: day(grantsGov ? r.openDate : r.ingestedAt),
     };
   });
 }

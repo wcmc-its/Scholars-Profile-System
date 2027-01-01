@@ -13,12 +13,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import {
-  MatchaPanel,
-  conceptMarks,
-  gridColumnCount,
-  peopleSummary,
-} from "@/components/edit/matcha-panel";
+import { MatchaPanel, peopleSummary } from "@/components/edit/matcha-panel";
+import { conceptMarks, gridColumnCount } from "@/components/edit/matcha/shared";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import { NO_LAB_ANGLE, type BriefRecords, type BriefWire } from "@/lib/edit/matcha-brief-types";
 import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";

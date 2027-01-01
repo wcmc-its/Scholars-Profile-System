@@ -59,14 +59,14 @@ export async function buildMatchesWorkbook(view: UnitView, rows: readonly MatchR
   const wb = new ExcelJS.Workbook();
 
   const head = [
-    "Name", "CWID", "Title", "Division", "Grant", "Funder", "Due", "Date is for", "Top amount", "Fit", "Section",
+    "Name", "CWID", "Title", "Department", "Division", "Grant", "Funder", "Due", "Date is for", "Top amount", "Fit", "Section",
     "Reason", "Career stage", "Who may apply", "Link",
   ];
-  const matches = addListSheet(wb, "Matches", head, [24, 11, 36, 24, 52, 30, 12, 22, 13, 13, 12, 62, 34, 40, 44]);
+  const matches = addListSheet(wb, "Matches", head, [24, 11, 36, 28, 24, 52, 30, 12, 22, 13, 13, 12, 62, 34, 40, 44]);
   for (const { g, m, fit } of rows) {
     const p = view.people[m.cwid];
     matches.addRow([
-      p.name, m.cwid, p.title, p.division, g.title, g.sponsor, day(g.due), dateIsFor(g), g.amount, fit,
+      p.name, m.cwid, p.title, p.department, p.division, g.title, g.sponsor, day(g.due), dateIsFor(g), g.amount, fit,
       g.broad ? "Broad calls" : "Main list", m.why, m.flag, g.who || "Not listed: see the call", link(g.url),
     ]);
   }

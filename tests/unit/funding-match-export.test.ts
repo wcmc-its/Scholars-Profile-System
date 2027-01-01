@@ -33,7 +33,7 @@ const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   also: [], strong: [], look: [], ...o,
 });
 const person = (name: string, sort: string) => ({
-  name, sort, slug: "x", title: "Professor of Medicine", division: "Allergy", units: [0],
+  name, sort, slug: "x", title: "Professor of Medicine", department: "Medicine", division: "Allergy", units: [0],
 });
 const VIEW: UnitView = {
   units: ["Allergy"],
@@ -131,7 +131,7 @@ describe("the file", () => {
       ["Bob Ray", "Main list", "Strong fit", "Leads an asthma trial"],
     ]);
     expect(rows[2]).toMatchObject({
-      CWID: "bob", Title: "Professor of Medicine", "Career stage": "Professor: check the time limit",
+      CWID: "bob", Title: "Professor of Medicine", Department: "Medicine", Division: "Allergy", "Career stage": "Professor: check the time limit",
       "Top amount": 50_000, "Date is for": "Application", Due: new Date("2027-03-01T00:00:00Z"),
       Link: { text: "https://example.org/call", hyperlink: "https://example.org/call" },
     });

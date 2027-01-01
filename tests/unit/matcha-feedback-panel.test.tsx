@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { MatchaPanel, TIER_LABEL } from "@/components/edit/matcha-panel";
+import { MatchaPanel } from "@/components/edit/matcha-panel";
+import { TIER_LABEL } from "@/components/edit/matcha/shared";
 import { feedbackKey } from "@/components/edit/matcha/feedback";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import { FEEDBACK_TIERS_SHOWN } from "@/lib/edit/matcha-feedback";

@@ -1278,8 +1278,8 @@ model GrantRecFeedback {
   opportunityId String   @map("opportunity_id") @db.VarChar(128)
   /// `GrantRecFeedbackStatus`: saved | not_relevant — lib/grant-recs/feedback.ts.
   status        String   @db.VarChar(16)
-  /// Optional `NotRelevantReason` (off_topic | not_eligible | wrong_stage | other),
-  /// only with `not_relevant`; null otherwise.
+  /// Optional `NotRelevantReason` (off_topic | not_eligible | wrong_stage |
+  /// bad_reason | already_have | other), only with `not_relevant`; null otherwise.
   reason        String?  @db.VarChar(24)
   /// The REAL signed-in human who set it: the scholar, or a superuser acting on
   /// their behalf (QA / "View as"). The calibration set filters on actor = cwid.
@@ -1328,6 +1328,38 @@ model FundingSent {
   @@index([cwid])
   @@index([sentAt])
   @@map("funding_sent")
+}
+
+/// Whether someone who runs a unit thinks an AI grant match is right, from Funding Opportunities and
+/// "Best people for a grant". One row per grant, person and who answered; taking the answer back
+/// deletes it. 🔴 Only the person who answered and superusers may see a row: never the faculty
+/// member, and never another administrator. Answers don't change the matching.
+model GrantMatchFeedback {
+  id            BigInt   @id @default(autoincrement())
+  /// Not an FK, and the title is kept too, so an answer outlives a grant the import removes.
+  opportunityId String   @map("opportunity_id") @db.VarChar(128)
+  title         String   @db.Text
+  /// Who was matched.
+  cwid          String   @db.VarChar(32)
+  /// The signed-in person. Nothing is saved under "View as".
+  answeredBy    String   @map("answered_by") @db.VarChar(32)
+  /// `MatchAnswer`: good | bad (lib/grant-match/feedback.ts).
+  answer        String   @db.VarChar(16)
+  /// Optional `BadMatchReason`, only with `bad`.
+  reason        String?  @db.VarChar(24)
+  note          String?  @db.VarChar(500)
+  /// What they were shown, copied from `opportunity_match` when they answered, so a reread doesn't
+  /// change what the answer was about. `why` is null when the page showed related work instead.
+  mark          Int?     @db.TinyInt
+  closeMark     Int?     @map("close_mark") @db.TinyInt
+  why           String?  @db.Text
+  model         String?  @db.VarChar(128)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([opportunityId, cwid, answeredBy])
+  @@index([answeredBy])
+  @@map("grant_match_feedback")
 }
 
 /// Issue #195 — Per-CWID PhD program record sourced from ED's

@@ -24,6 +24,8 @@ export type InsightGrant = {
   allYear: boolean;
   due: string | null;
   federal: boolean;
+  /** From Grants.gov, the only source that gives a posting date. */
+  grantsGov: boolean;
   limited: boolean;
   outsideMedicine: boolean;
   who: string[];

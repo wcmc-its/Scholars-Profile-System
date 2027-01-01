@@ -49,7 +49,7 @@ const GROUPS: ReadonlyArray<{
   },
   {
     title: "Funder type",
-    values: (g) => [g.federal ? "Federal (Grants.gov)" : "Foundations, societies"],
+    values: (g) => [g.federal ? "Federal" : "Foundations, societies"],
   },
   {
     title: "Who can apply",

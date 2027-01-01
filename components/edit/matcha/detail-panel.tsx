@@ -20,21 +20,20 @@ import {
 } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 
+import { BriefNote, BriefPanel, type BriefRowProps } from "@/components/edit/matcha/brief-panel";
 import {
-  BriefNote,
-  BriefPanel,
-  ContactButton,
-  EmailPersonButton,
   EvidenceBlocks,
   EvidenceCountsLine,
   EvidenceExtras,
+} from "@/components/edit/matcha/evidence-blocks";
+import { ContactButton, EmailPersonButton } from "@/components/edit/matcha/researcher-row";
+import {
   PurposeContext,
   TIER_CLASS_REVISED,
   TIER_LABEL,
   candidateTitleLine,
   showsResearcherType,
-  type BriefRowProps,
-} from "@/components/edit/matcha-panel";
+} from "@/components/edit/matcha/shared";
 import { FeedbackLine, type MatchaFeedback } from "@/components/edit/matcha/feedback";
 import {
   DISCLOSURE,

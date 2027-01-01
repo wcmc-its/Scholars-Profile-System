@@ -28,7 +28,8 @@ vi.mock("@/lib/db", () => ({
 
 import { FundingUnitView } from "@/components/edit/funding-unit-view";
 import type { FundingListItem } from "@/lib/funding/list";
-import { groupsOf, type UnitGrant, type UnitView } from "@/lib/funding/unit-view";
+import { byMonth, groupsOf, isUrgent, timeLeft, titleParts, type UnitGrant, type UnitView } from "@/lib/funding/unit-view";
+import type { FeedbackAccess } from "@/lib/grant-match/feedback";
 import { loadUnitView, stageNote } from "@/lib/funding/unit-view.server";
 
 const TODAY = "2026-12-30";
@@ -40,7 +41,7 @@ const ANSWERS = {
 const item = (o: Partial<FundingListItem>) =>
   ({
     id: "g1", title: "A grant", sponsor: "Example Foundation", url: "https://example.org", status: "open",
-    due: "2027-03-01", dueKind: "application", federal: false, limited: false, area: null, amount: null,
+    due: "2027-03-01", dueKind: "application", federal: false, grantsGov: false, limited: false, area: null, amount: null,
     wcmLimit: null, wcmDeadline: null, ...o,
   }) as FundingListItem;
 const reading = (id: string, o: object = {}) => ({
@@ -151,12 +152,13 @@ const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   amount: null, about: "", who: "", checkWho: false, broad: false, also: [],
   strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
 });
-const person = (name: string, o = {}) => ({ name, sort: name, slug: name, title: null, division: null, units: [0], ...o });
-const show = (grants: UnitGrant[], o: Partial<UnitView> = {}) =>
+const person = (name: string, o = {}) => ({ name, sort: name, slug: name, title: null, department: null, division: null, units: [0], ...o });
+const show = (grants: UnitGrant[], o: Partial<UnitView> = {}, feedback: FeedbackAccess = { saved: [], viewAs: false }) =>
   render(
     <FundingUnitView
       today={TODAY}
       viewer="adm1"
+      feedback={feedback}
       view={{
         units: ["Allergy"], people: { ann: person("Ann Abel"), bob: person("Bob Zeal") }, grants,
         read: 6, total: 9, unmatched: false, sent: [], ...o,
@@ -164,28 +166,59 @@ const show = (grants: UnitGrant[], o: Partial<UnitView> = {}) =>
     />,
   );
 
-describe("groupsOf", () => {
-  it("puts every grant in one group, and counts our own deadline", () => {
+describe("the page's rules", () => {
+  it("puts every grant in one group, and the months in order with undated grants last", () => {
     const look = [{ cwid: "bob", opp: "g", why: null, flag: null }];
-    const g = groupsOf(
-      [
-        grant({ title: "later" }),
-        grant({ title: "day 14", due: "2027-01-13" }),
-        grant({ title: "day 15", due: "2027-01-14" }),
-        grant({ title: "ours first", wcmDeadline: "2027-01-05" }),
-        grant({ title: "any time", due: null }),
-        grant({ title: "look", strong: [], look }),
-        grant({ title: "broad", broad: true, due: "2027-01-02" }),
-      ],
-      TODAY,
-    );
-    const names = Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.map((x) => x.title)]));
-    expect(names).toEqual({
-      strong: ["later", "day 15", "any time"],
-      urgent: ["day 14", "ours first"],
-      look: ["look"],
-      broad: ["broad"],
-    });
+    const names = (grants: UnitGrant[]) => grants.map((g) => g.title);
+    const g = groupsOf([
+      grant({ title: "soon", due: "2027-01-02" }),
+      grant({ title: "any time", due: null, allYear: true }),
+      grant({ title: "no date", due: null }),
+      grant({ title: "next year", due: "2028-01-07" }),
+      grant({ title: "later" }),
+      grant({ title: "look", strong: [], look }),
+      grant({ title: "broad", broad: true }),
+    ]);
+    expect(byMonth(g.strong).map((m) => [m.name, names(m.grants)])).toEqual([
+      ["January 2027", ["soon"]],
+      ["March 2027", ["later"]],
+      ["January 2028", ["next year"]],
+      ["No date given", ["no date"]],
+      ["Open all year", ["any time"]],
+    ]);
+    expect([names(g.look), names(g.broad)]).toEqual([["look"], ["broad"]]);
+  });
+
+  it("calls a grant urgent by our own deadline when it comes first", () => {
+    expect(isUrgent(grant({ due: "2027-01-13" }), TODAY)).toBe(true);
+    expect(isUrgent(grant({ due: "2027-01-14" }), TODAY)).toBe(false);
+    expect(isUrgent(grant({ wcmDeadline: "2027-01-05" }), TODAY)).toBe(true);
+    expect(isUrgent(grant({ due: null }), TODAY)).toBe(false);
+  });
+
+  it("counts days, then weeks, then months, and never goes back up", () => {
+    expect([0, 1, 14, 28, 62, 76, 77, 140, 371].map(timeLeft)).toEqual([
+      "Today", "Tomorrow", "14 days left", "4 weeks left", "9 weeks left", "11 weeks left", "3 months left",
+      "5 months left", "12 months left",
+    ]);
+  });
+
+  it("makes chips of known brackets only, and leaves any others in the title", () => {
+    const tags = (inside: string) => {
+      const t = titleParts(`Asthma Pilots (${inside})`);
+      expect(t.title).toBe(t.tags.length > 0 ? "Asthma Pilots" : `Asthma Pilots (${inside})`);
+      return t.tags;
+    };
+    expect(tags("R01 Clinical Trial Optional")).toEqual(["R01", "Clinical trial optional"]);
+    expect(tags("R61/R33 - Clinical Trials Not Allowed")).toEqual(["R61/R33", "No clinical trial"]);
+    expect(tags("Parent K99/R00  Independent Clinical Trial Required")).toEqual(["Parent K99/R00", "Independent clinical trial required"]);
+    expect(tags("U01- Clinical Trials Not Allowed")).toEqual(["U01", "No clinical trial"]);
+    expect(tags("Clinical Trial Optional")).toEqual(["Clinical trial optional"]);
+    expect(tags("U2C")).toEqual(["U2C"]);
+    expect(tags("early career")).toEqual(["Early career"]);
+    for (const other of ["2027", "ALS", "CA2PER", "Collaborative UG3/UH3 Clinical Trial Required", "K9CIN; U01 Clinical Trial Not Allowed", "up to $5,000", "-"])
+      expect(tags(other)).toEqual([]);
+    expect(titleParts("(R01)")).toEqual({ title: "(R01)", tags: [] });
   });
 });
 
@@ -194,17 +227,65 @@ describe("the page", () => {
     show([grant({ dueKind: "closing" }), grant({ title: "B", who: "ACAAI members", checkWho: true })]);
     const [a, b] = screen.getAllByRole("heading", { level: 3 }).map((x) => x.closest("li")!);
     expect(a.textContent).toContain("Confirm date");
-    expect(a.textContent).toContain("amount not listed");
+    expect(a.textContent).toContain("Amount not listed");
     expect(a.textContent).toContain("Eligibility not listed. See the call.");
     expect(b.textContent).toContain("Check eligibility: ACAAI members");
     expect(screen.getByText(/6 of 9 grants compared so far/)).toBeTruthy();
   });
 
-  it("folds the other groups and opens them", () => {
-    show([grant({ title: "Soon", due: "2027-01-05" })]);
-    expect(screen.queryByText("Soon")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Due within two weeks 1 grant, 1 with a strong fit/ }));
-    expect(screen.getByText("Soon")).toBeTruthy();
+  it("groups strong fits by month and folds the rest", () => {
+    show([
+      grant({ title: "Soon", due: "2027-01-05" }),
+      grant({ title: "Later" }),
+      grant({ title: "Weak", strong: [], look: grant({}).strong }),
+    ]);
+    const headings = () => screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent);
+    expect(headings()).toEqual(["January 2027", "March 2027"]);
+    expect(screen.getByText("6 days left")).toBeTruthy();
+    expect(screen.queryByText("Weak")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Worth a look only 1 grant/ }));
+    expect(screen.getByText("Weak")).toBeTruthy();
+  });
+
+  it("shows three strong fits, and opens everyone else with one button", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ evidence: {} })));
+    const names = ["a", "b", "c", "d", "e"];
+    const m = (cwid: string) => ({ cwid, opp: "g", why: "x", flag: null });
+    show([grant({ strong: names.slice(0, 4).map(m), look: [m("e")] })], {
+      people: Object.fromEntries(names.map((n) => [n, person(`Person ${n}`)])),
+    });
+    const shown = () => within(screen.getByRole("list", { name: "People" })).getAllByRole("link").map((x) => x.textContent);
+    expect(shown()).toEqual(["Person a", "Person b", "Person c"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 more strong fit and 1 more worth a look" }));
+    expect(shown()).toEqual(names.map((n) => `Person ${n}`));
+    expect(screen.getAllByText("Worth a look")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(shown()).toHaveLength(3);
+  });
+
+  it("counts the strong fits each funder type would show, and clears filters that leave none", () => {
+    show([
+      grant({ title: "Fed (R01 Clinical Trial Optional)", federal: true }),
+      grant({ title: "Other", strong: [{ cwid: "bob", opp: "g", why: "x", flag: null }] }),
+      grant({ title: "Weak", strong: [], look: grant({}).strong }),
+    ]);
+    const types = within(screen.getByRole("group", { name: "Funder type" }));
+    const counts = () => types.getAllByRole("button").map((b) => b.textContent);
+    const titles = () => screen.queryAllByRole("heading", { level: 3 }).map((x) => x.textContent);
+    expect(counts()).toEqual(["All 2", "Federal 1", "Private 1"]);
+    fireEvent.click(types.getByRole("button", { name: /^Federal/ }));
+    expect(titles()).toEqual(["Fed"]);
+    expect(screen.getByText("Clinical trial optional")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "bob" } });
+    expect(counts()).toEqual(["All 1", "Federal 0", "Private 1"]);
+    expect(screen.getByText("No strong fits from federal funders for Bob Zeal right now.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(titles()).toEqual(["Fed", "Other"]);
+  });
+
+  it("offers no funder types when every grant is of one", () => {
+    show([grant({})]);
+    expect(screen.queryByRole("group", { name: "Funder type" })).toBeNull();
   });
 
   it("loads related work only for people with no written reason, and asks once", async () => {
@@ -239,9 +320,148 @@ describe("the page", () => {
       units: ["Allergy", "Cardiology"],
       people: { ann: person("Ann Abel"), bob: person("Bob Zeal", { units: [1] }) },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "ann" } });
     fireEvent.change(screen.getByLabelText("Unit"), { target: { value: "Cardiology" } });
     expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["For Bob"]);
+    expect(within(screen.getByLabelText("Researcher")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Everyone", "Bob Zeal"]);
+  });
+
+  describe("answers", () => {
+    const saves = (ok: () => boolean = () => true) => {
+      const posts: object[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        posts.push(JSON.parse(String(init.body)));
+        return Response.json({}, { status: ok() ? 200 : 500 });
+      }));
+      return posts;
+    };
+    const about = (name: string) => within(screen.getByRole("group", { name: `Is ${name} a match?` }));
+    const pressed = (name: string) =>
+      about(name).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    const bob = { cwid: "bob", opp: "other version", why: "x", flag: null };
+
+    it("saves on the click, asks why only after Not a match, and a second click takes it back", async () => {
+      const posts = saves();
+      show([grant({})]);
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Good match" }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(screen.queryByText("Wrong topic")).toBeNull();
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts).toHaveLength(2));
+      fireEvent.click(screen.getByRole("button", { name: "The reason shown is wrong" }));
+      await waitFor(() => expect(posts).toHaveLength(3));
+      const note = screen.getByRole("textbox", { name: "Note on Ann Abel, optional" });
+      fireEvent.change(note, { target: { value: " She left the field " } });
+      fireEvent.blur(note);
+      await waitFor(() => expect(posts).toHaveLength(4));
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts).toHaveLength(5));
+      expect(pressed("Ann Abel")).toEqual([]);
+      const row = { opportunityId: "g", cwid: "ann" };
+      expect(posts).toEqual([
+        { ...row, answer: "good", reason: null, note: null },
+        { ...row, answer: "bad", reason: null, note: null },
+        { ...row, answer: "bad", reason: "bad_reason", note: null },
+        { ...row, answer: "bad", reason: "bad_reason", note: "She left the field" },
+        { ...row, answer: null },
+      ]);
+    });
+
+    it("sends one save at a time for a row, and the last click is the one saved", async () => {
+      const posts: { answer: string | null }[] = [];
+      const replies: (() => void)[] = [];
+      vi.stubGlobal("fetch", vi.fn((_u: string, init: RequestInit) => {
+        posts.push(JSON.parse(String(init.body)));
+        return new Promise((done) => replies.push(() => done(Response.json({}))));
+      }));
+      show([grant({})]);
+      for (const name of ["Good match", "Not a match", "Not a match", "Good match"])
+        fireEvent.click(about("Ann Abel").getByRole("button", { name }));
+      expect(posts.map((p) => p.answer)).toEqual(["good"]);
+      replies[0]();
+      await waitFor(() => expect(posts.map((p) => p.answer)).toEqual(["good", "good"]));
+      replies[1]();
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+    });
+
+    it("says on the row that a save failed, keeps the answer, and saves it on a retry", async () => {
+      let ok = false;
+      const posts = saves(() => ok);
+      show([grant({})]);
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Good match" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("didn’t save");
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+      ok = true;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(posts[1]).toEqual(posts[0]);
+    });
+
+    it("counts the strong fits shown, and opens the ones not reviewed, which stay when answered", async () => {
+      saves();
+      show([grant({ title: "One", federal: true }), grant({ title: "Two", id: "g2", strong: [bob] })], {}, {
+        saved: [{ opp: "g", cwid: "ann", answer: "good", reason: null, note: null }],
+        viewAs: false,
+      });
+      const titles = () => screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
+      expect(pressed("Ann Abel")).toEqual(["Good match"]);
+      fireEvent.click(screen.getByRole("button", { name: "1 of 2 strong fits reviewed" }));
+      expect(titles()).toEqual(["Two"]);
+      fireEvent.click(about("Bob Zeal").getByRole("button", { name: "Not a match" }));
+      expect(titles()).toEqual(["Two"]);
+      expect(screen.getByText("2 of 2 strong fits reviewed")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      expect(titles()).toEqual(["One", "Two"]);
+      fireEvent.click(within(screen.getByRole("group", { name: "Funder type" })).getByRole("button", { name: /^Federal/ }));
+      expect(screen.getByText("1 of 1 strong fit reviewed")).toBeTruthy();
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    });
+
+    it("keeps what isn't reviewed when a filter changes, and still sends to everyone matched", async () => {
+      saves();
+      const ann = { cwid: "ann", opp: "g", why: "x", flag: null };
+      show([grant({ title: "One", strong: [ann, { ...bob, opp: "g" }] }), grant({ title: "Two", id: "g2", strong: [bob] })], {}, {
+        saved: [{ opp: "g", cwid: "ann", answer: "good", reason: null, note: null }],
+        viewAs: false,
+      });
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "ann" } });
+      expect(screen.getByText("1 of 1 strong fit reviewed")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "1 of 3 strong fits reviewed" }));
+      expect(screen.queryByRole("group", { name: "Is Ann Abel a match?" })).toBeNull();
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "bob" } });
+      expect(screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent)).toEqual(["One", "Two"]);
+      fireEvent.change(screen.getByLabelText("Researcher"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send One" }));
+      expect(within(await screen.findByRole("dialog")).getAllByText(/Ann Abel/).length).toBeGreaterThan(0);
+    });
+
+    it("saves a typed note when the field goes away, and not after the answer is taken back", async () => {
+      const posts = saves();
+      const first = show([grant({})]);
+      const type = () => {
+        fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Note on Ann Abel, optional" }), { target: { value: "Retired" } });
+      };
+      type();
+      first.unmount();
+      await waitFor(() => expect(posts.at(-1)).toMatchObject({ answer: "bad", note: "Retired" }));
+      show([grant({})]);
+      type();
+      fireEvent.click(about("Ann Abel").getByRole("button", { name: "Not a match" }));
+      await waitFor(() => expect(posts.at(-1)).toMatchObject({ answer: null }));
+      expect(pressed("Ann Abel")).toEqual([]);
+    });
+
+    it("is off under View as, and says why", () => {
+      const posts = saves();
+      show([grant({})], {}, { saved: [], viewAs: true });
+      for (const b of about("Ann Abel").getAllByRole("button")) fireEvent.click(b);
+      expect(posts).toEqual([]);
+      expect(pressed("Ann Abel")).toEqual([]);
+      expect(screen.getByText(/Answers are off while you view as someone else/)).toBeTruthy();
+      expect(screen.queryByText(/reviewed/)).toBeNull();
+    });
   });
 
   /** The page's requests: who is signed in, related work, and Send. */

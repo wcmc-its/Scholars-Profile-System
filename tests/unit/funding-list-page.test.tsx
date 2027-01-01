@@ -26,6 +26,7 @@ const item = (o: Partial<FundingListItem>): FundingListItem => ({
   due: "2027-06-01",
   dueKind: null,
   federal: false,
+  grantsGov: false,
   prize: false,
   limited: false,
   outsideMedicine: false,
