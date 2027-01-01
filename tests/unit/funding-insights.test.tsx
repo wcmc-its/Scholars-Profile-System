@@ -236,6 +236,14 @@ describe("the rules", () => {
 });
 
 describe("FundingInsights", () => {
+  it("offers the whole school's matches to superusers only", () => {
+    const { unmount } = show([]);
+    expect(screen.queryByRole("link", { name: "Download matches" })).toBeNull();
+    unmount();
+    show([], { superuser: true });
+    expect(screen.getByRole("link", { name: "Download matches" })).toBeTruthy();
+  });
+
   it("opens a list with as many grants as the number says", () => {
     show([
       grant({ title: "One" }),

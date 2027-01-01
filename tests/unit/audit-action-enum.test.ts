@@ -44,12 +44,12 @@ describe("audit actions are registered in every SQL enum", () => {
     expect(alter).toEqual(create);
   });
 
-  it("new actions go last: report 22's pair follows the unit administrator's flag", () => {
+  it("new actions go last: the funding match download follows report 22's pair", () => {
     for (const list of actionEnumsInSql())
       expect(list.slice(-3)).toEqual([
-        "orcid_unit_admin_flag",
         "identity_link_dismiss",
         "identity_link_restore",
+        "funding_match_export",
       ]);
   });
 });

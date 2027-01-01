@@ -151,7 +151,7 @@ const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   amount: null, about: "", who: "", checkWho: false, broad: false, also: [],
   strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
 });
-const person = (name: string, o = {}) => ({ name, sort: name, slug: name, division: null, units: [0], ...o });
+const person = (name: string, o = {}) => ({ name, sort: name, slug: name, title: null, division: null, units: [0], ...o });
 const show = (grants: UnitGrant[], o: Partial<UnitView> = {}) =>
   render(
     <FundingUnitView
@@ -222,6 +222,16 @@ describe("the page", () => {
     expect(screen.getByText(/Runs an asthma cohort/)).toBeTruthy();
     expect(screen.getByText("Instructor: check the time limit")).toBeTruthy();
     expect(f.mock.calls.map(([u]) => u)).toEqual(["/api/edit/funding-insights/evidence?opp=g&cwids=bob"]);
+  });
+
+  it("offers the download only when a match has a reason", () => {
+    const { unmount } = show([grant({})]);
+    expect(screen.getByRole("link", { name: "Download matches" }).getAttribute("href")).toBe(
+      "/api/edit/funding-insights/export",
+    );
+    unmount();
+    show([grant({ strong: [{ cwid: "ann", opp: "g", why: null, flag: null }] })]);
+    expect(screen.queryByRole("link", { name: "Download matches" })).toBeNull();
   });
 
   it("filters by unit when the viewer has several", () => {

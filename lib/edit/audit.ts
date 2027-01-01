@@ -439,7 +439,13 @@ export type AuditAction =
   /** a program roster editor added / edited or removed one person's entry
    *  (`roster_entry` + its mentors); `targetEntityId` its id. before/after carry
    *  CWIDs, never names. ENUM extended in scripts/sql/audit-log.sql. */
-  | "roster_entry_change";
+  | "roster_entry_change"
+  /** someone downloaded the funding matches of their own units' people, or a
+   *  superuser the whole school's (`GET /api/edit/funding-insights/export`).
+   *  `targetEntityType='funding_match'`, `targetEntityId='export'`;
+   *  `afterValues` = `{ units, rows }`, never who is in the file. ENUM extended
+   *  in scripts/sql/audit-log.sql. */
+  | "funding_match_export";
 
 /** The target type — mirrors the table ENUM. */
 export type AuditEntityType =
@@ -575,7 +581,10 @@ export type AuditEntityType =
   /** a `unit_admin` grant/revoke on a Cornell college; `targetEntityId` is the
    *  college code (`CORNELL_COLLEGES`). Requires `college` in the scholars_audit
    *  target_entity_type ENUM (scripts/sql/audit-log.sql, both sites). */
-  | "college";
+  | "college"
+  /** the AI funding matches as a whole; `targetEntityId` is `export`. Only
+   *  `funding_match_export` uses it. ENUM extended in scripts/sql/audit-log.sql. */
+  | "funding_match";
 
 /** One audit row, before the DB assigns its `id`. */
 export interface AuditRow {
