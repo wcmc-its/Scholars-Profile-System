@@ -40,7 +40,14 @@ export type GrantPeople =
   | { state: "closed"; why: string }
   | { state: "read"; who: string; people: GrantPerson[] };
 
-export type Evidence = { kind: string; title: string };
+export type Evidence = {
+  kind: string;
+  title: string;
+  /** What to look it up by: "PMID 123", a grant number, an NCT number. */
+  ref?: string;
+  /** Its public record. Absent when it has none. */
+  href?: string;
+};
 
 type Mark = { mark: number | null; closeMark: number | null };
 
@@ -192,17 +199,34 @@ const words = (text: string) =>
 
 type Works = Pick<ProfilePayload, "grants" | "clinicalTrials" | "publications">;
 
+function grantRef(g: Works["grants"][number]): Pick<Evidence, "ref" | "href"> {
+  // `coreProjectNum` also reads CDC and HRSA numbers, so the institute says what is NIH.
+  const ref = g.coreProjectNum && g.nihIc ? `NIH ${g.coreProjectNum}` : [g.funder, g.awardNumber].filter(Boolean).join(", ");
+  return { ref: ref || undefined, href: g.applId ? `https://reporter.nih.gov/project-details/${g.applId}` : undefined };
+}
+
+function trialRef(t: Works["clinicalTrials"][number]): Pick<Evidence, "ref" | "href"> {
+  if (t.nctNumber) return { ref: t.nctNumber, href: `https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}` };
+  return { ref: t.protocolNumber ? `Protocol ${t.protocolNumber}` : undefined };
+}
+
+/** A paper that isn't in PubMed has a made-up `pmid`, such as "OPENALEX:…". */
+function paperRef(q: Works["publications"][number]): Pick<Evidence, "ref" | "href"> {
+  if (/^\d+$/.test(q.pmid)) return { ref: `PMID ${q.pmid}`, href: `https://pubmed.ncbi.nlm.nih.gov/${q.pmid}/` };
+  return q.doi ? { ref: `DOI ${q.doi}`, href: `https://doi.org/${encodeURIComponent(q.doi).replaceAll("%2F", "/")}` } : {};
+}
+
 /** The grants and trials they lead, then their papers. */
 const ownWork = (p: Works, today: string): Evidence[] =>
   [
     ...p.grants
       .filter((g) => LEAD_ROLE.test(g.role))
-      .map((g) => ({ kind: g.endDate >= today ? "Leads grant" : "Led grant", title: g.title })),
+      .map((g) => ({ kind: g.endDate >= today ? "Leads grant" : "Led grant", title: g.title, ...grantRef(g) })),
     ...p.clinicalTrials
       .filter((t) => t.role === "Principal Investigator")
-      .map((t) => ({ kind: t.isActive ? "Leads trial" : "Led trial", title: t.title })),
-    ...p.publications.map((q) => ({ kind: "Paper", title: q.title })),
-  ].map(({ kind, title }) => ({ kind, title: htmlToPlainText(title, Infinity).replace(/\.$/, "") }));
+      .map((t) => ({ kind: t.isActive ? "Leads trial" : "Led trial", title: t.title, ...trialRef(t) })),
+    ...p.publications.map((q) => ({ kind: "Paper", title: q.title, ...paperRef(q) })),
+  ].map(({ title, ...rest }) => ({ ...rest, title: htmlToPlainText(title, Infinity).replace(/\.$/, "") }));
 
 /** Up to two of a person's own grants, trials and papers that share words with the grant: the
  *  best grant or trial they lead, then whatever shares the most. Paper titles are longer and share
@@ -227,7 +251,7 @@ export function evidenceFor(
       return !seen.has(key) && seen.add(key);
     })
     .slice(0, EVIDENCE_SHOWN)
-    .map(({ kind, title }) => ({ kind, title }));
+    .map(({ kind, title, ref, href }) => ({ kind, title, ref, href }));
 }
 
 /** Words that say how work was done, not what it was on. Too common to tie a title to a reason. */
@@ -251,7 +275,7 @@ export function workBehind(
       .filter((i) => i.shared > 0 && i.shared >= Math.min(2, wanted.length))
       .sort((a, b) => b.shared - a.shared);
     if (best && !found.some((f) => f.title.toLowerCase() === best.title.toLowerCase()))
-      found.push({ kind: best.kind, title: best.title });
+      found.push({ kind: best.kind, title: best.title, ref: best.ref, href: best.href });
   }
   return found.slice(0, WORK_SHOWN);
 }

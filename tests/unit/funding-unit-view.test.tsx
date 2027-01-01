@@ -380,6 +380,51 @@ describe("the page", () => {
     expect(await screen.findByText(/Paper: Asthma in children/)).toBeTruthy();
   });
 
+  it("opens a grant's details: everyone's related work with links, and the funder's text", async () => {
+    let down = true;
+    const f = vi.fn(async (url: string) => {
+      if (!url.startsWith("/api/opportunities/")) {
+        const cwids = new URL(url, "http://x").searchParams.get("cwids")!.split(",");
+        const work = [
+          { kind: "Paper", title: "Asthma in children", ref: "PMID 12", href: "https://pubmed.ncbi.nlm.nih.gov/12/" },
+          { kind: "Led trial", title: "An inhaler", ref: "Protocol 19-01" },
+        ];
+        return Response.json({ evidence: Object.fromEntries(cwids.map((c) => [c, work])) });
+      }
+      if (down) return new Response("{}", { status: 500 });
+      return Response.json({ synopsis: "We fund asthma.", eligibilityRaw: "Faculty may apply.", numberOfAwards: 3, estimatedFunding: null, awardCeiling: 50000, awardFloor: null, openDate: null, lastConfirmed: null });
+    });
+    vi.stubGlobal("fetch", f);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const names = ["p0", "p1", "p2", "p3"];
+    show(
+      [grant({ id: "a:1", url: "https://example.org/call", wcmDeadline: "2027-02-01", strong: names.map((cwid) => ({ cwid, opp: "a:1", why: "Runs an asthma cohort", flag: null })) })],
+      { people: Object.fromEntries(names.map((n) => [n, person(`Person ${n}`)])) },
+    );
+    expect(f).not.toHaveBeenCalled(); // Nothing extra loads until it is opened.
+    fireEvent.click(screen.getByRole("button", { name: "Details of A grant" }));
+    const box = within(await screen.findByRole("dialog"));
+    expect(box.getByText(/Feb 1, 2027 at Weill Cornell/)).toBeTruthy();
+    const [paper] = await box.findAllByRole("link", { name: /Asthma in children/ });
+    expect(paper.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/12/");
+    expect(box.getAllByText("PMID 12")).toHaveLength(3);
+    expect(box.queryByRole("link", { name: /An inhaler/ })).toBeNull();
+    expect(box.getAllByText("Protocol 19-01")).toHaveLength(3);
+    fireEvent.click(box.getByRole("button", { name: "Show 1 more strong fit" }));
+    await waitFor(() => expect(box.getAllByText("PMID 12")).toHaveLength(4));
+
+    down = false;
+    fireEvent.click(await box.findByRole("button", { name: "Try again" }));
+    expect(await box.findByText("We fund asthma.")).toBeTruthy();
+    expect(box.getByText("Faculty may apply.")).toBeTruthy();
+    expect(box.getByText("Largest award")).toBeTruthy();
+    expect(box.queryByText("Smallest award")).toBeNull();
+    expect(box.getByRole("link", { name: /Open the funder’s page/ }).getAttribute("href")).toBe("https://example.org/call");
+    expect(f.mock.calls.filter(([u]) => u === "/api/opportunities/a%3A1")).toHaveLength(2);
+    fireEvent.click(box.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details of A grant" })));
+  });
+
   it("says it once for a long card, and one Try again reloads everyone", async () => {
     let down = true;
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
