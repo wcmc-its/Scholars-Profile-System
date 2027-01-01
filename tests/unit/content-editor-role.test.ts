@@ -238,6 +238,8 @@ const VERDICT: Record<string, "allow" | "deny"> = {
   "funding/event": "deny",
   // Only someone who administers or leads a unit, for that unit's own people.
   "funding-insights/send": "deny",
+  // The answer is the signed-in person's own, about their own unit's people.
+  "funding-insights/feedback": "deny",
   grant: "deny",
   // #3071 — a content editor reads the grant attribution queue, never decides it.
   "grant-attribution/decision": "deny",

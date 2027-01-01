@@ -44,12 +44,11 @@ describe("audit actions are registered in every SQL enum", () => {
     expect(alter).toEqual(create);
   });
 
-  it("new actions go last: the funding match download follows report 22's pair", () => {
+  it("new actions go last: the answers download follows the match download", () => {
     for (const list of actionEnumsInSql())
-      expect(list.slice(-3)).toEqual([
-        "identity_link_dismiss",
-        "identity_link_restore",
+      expect(list.slice(-2)).toEqual([
         "funding_match_export",
+        "funding_feedback_export",
       ]);
   });
 });
