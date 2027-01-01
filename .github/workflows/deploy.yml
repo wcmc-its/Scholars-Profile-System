@@ -522,6 +522,8 @@ jobs:
             --services "${{ steps.outputs.outputs.service }}"
 
       - name: Confirm rollout healthy
+        env:
+          EXPECTED_TD: ${{ steps.pin.outputs.app_taskdef }}
         run: |
           set -euo pipefail
           # The authoritative health gate is the `services-stable` wait above:
@@ -533,11 +535,23 @@ jobs:
           # intentionally NOT granted that secret. So assert running==desired
           # via the ECS API (DescribeServices, already in the deploy role)
           # rather than re-probe HTTP without the origin-verify header.
-          read -r desired running <<<"$(aws ecs describe-services \
+          #
+          # A circuit-breaker rollback also ends stable with running==desired,
+          # but on the previous revision. So also require the PRIMARY deployment
+          # to be the revision this run registered.
+          # Captured into a variable first: `set -e` ignores a failed call
+          # inside <<<"$(...)".
+          out=$(aws ecs describe-services \
             --cluster "${{ steps.outputs.outputs.cluster }}" \
             --services "${{ steps.outputs.outputs.service }}" \
-            --query 'services[0].[desiredCount,runningCount]' --output text)"
-          echo "desired=$desired running=$running"
+            --query 'services[0].[desiredCount,runningCount,deployments[?status==`PRIMARY`]|[0].taskDefinition,deployments[?status==`PRIMARY`]|[0].rolloutState]' \
+            --output text)
+          read -r desired running live state <<<"$out"
+          echo "desired=$desired running=$running live=${live##*/} expected=${EXPECTED_TD##*/} rollout=$state"
+          if [ "$live" != "$EXPECTED_TD" ] || [ "$state" = "FAILED" ]; then
+            echo "::error::This deploy is NOT live: the service is on ${live##*/} ($state), expected ${EXPECTED_TD##*/}. Either ECS rolled back or another deploy replaced it; check the service events. Migrations and ETL images from this run are already applied."
+            exit 1
+          fi
           if [ "$running" -lt 1 ] || [ "$running" != "$desired" ]; then
             echo "::error::Service not fully running after rollout (desired=$desired running=$running)."
             exit 1
