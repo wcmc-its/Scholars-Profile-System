@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { grantText, ReadingSchema, textHash, type GrantText } from "@/etl/grant-readings/reading";
+import { cleanSentence, grantText, ReadingSchema, textHash, type GrantText } from "@/etl/grant-readings/reading";
 
 const grant: GrantText = {
   title: "Angelman Syndrome Research Grants",
@@ -38,5 +38,15 @@ describe("ReadingSchema", () => {
     const shape = { ...ReadingSchema.shape, ...ReadingSchema.shape.eligibility.shape };
     for (const [name, field] of Object.entries(shape))
       expect(field.safeParse(undefined).success, name).toBe(false);
+  });
+});
+
+describe("cleanSentence", () => {
+  it("drops what the AI left from the prompt or its own reply, and nothing else", () => {
+    expect(cleanSentence("Empty if none stated.</br>")).toBe("");
+    expect(cleanSentence("Foreign entities are not eligible.</br>")).toBe("Foreign entities are not eligible.");
+    expect(cleanSentence("Full-time PhD students.”}")).toBe("Full-time PhD students.");
+    for (const kept of ['Research in "core" areas', "Under 40 (MD or PhD)", "US citizens [no visa holders]", "Trials with n < 50 and p > 0.05"])
+      expect(cleanSentence(kept)).toBe(kept);
   });
 });

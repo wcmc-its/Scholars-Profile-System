@@ -31,7 +31,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { GET } from "@/app/api/edit/grant-recs/matches/route";
-import { closedToFaculty, tooSenior, withNihCodes, yearsAllowed } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, tooSenior, withNihCodes, timeLimit, yearsAllowed } from "@/lib/grant-match/eligibility";
 
 const eligibility = {
   school: "yes", trainee: "?", aimed: "no", staff: "?", early: "?", senior: "?",
@@ -171,6 +171,27 @@ describe("career-stage rule", () => {
     expect(yearsAllowed("Independent position for at least five years")).toBeNull();
     expect(yearsAllowed("moving from training to an academic faculty position")).toBeNull();
     expect(yearsAllowed("")).toBeNull();
+  });
+
+  it("tells a limit from a minimum, and from what isn't about time", () => {
+    for (const most of [
+      "within 0-10 years of terminal degree", "15 years or less since an independent position", "first- to third-year medical student",
+      "no more than 10 years postdoctoral", "at least two years of fellowship, and no more than seven years since training",
+      "New or Early-Stage Investigator under NIH criteria", "Ph.D. issued within the past 8 years",
+      "PhD obtained a maximum of five years prior to January 15", "between zero and four years from completing residency",
+      "No more than 12 months of postdoctoral experience", "must not exceed 7 years", "under 10 years since PhD", "10 or fewer years",
+      "Must not be more than 10 years past terminal degree",
+    ])
+      expect(timeLimit(most), most).toBe("most");
+    expect(timeLimit("At least three years after completing training")).toBe(3);
+    expect(timeLimit("Minimum 3 years' experience as group leader")).toBe(3);
+    expect(timeLimit("more than five (5) years of research")).toBe(5);
+    expect(timeLimit("more than 13 years since residency")).toBe(13);
+    for (const none of [
+      "", "?", "possible", "Must hold an M.D. and/or Ph.D. by the LOI application deadline", "generally age 35 and younger",
+      "may re-apply after five years", "at least one academic year left in program", "under 40 years old on the proposal deadline",
+    ])
+      expect(timeLimit(none), none).toBeNull();
   });
 
   it("counts from the first faculty job here, not from instructor or adjunct ones", () => {

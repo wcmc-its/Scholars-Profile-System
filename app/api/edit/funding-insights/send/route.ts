@@ -12,6 +12,9 @@
  * superusers on staging. No code here can email a faculty member. Doing that needs its own review,
  * with an hourly limit, a copy to the sender, and a refusal under "View as".
  *
+ * Under "View as" a draft is refused, because the record of it would carry the signed-in person's
+ * name. The trial still works there: it goes to them, and a superuser may run no unit.
+ *
  * Only people in the viewer's own units, and at most `SCHOLAR_EXPORT_CAP`: more is refused, never
  * cut to fit. Addresses follow the unit rule (`exportEmailCell`): these are the unit's own people.
  * No audit row: nothing on a profile or unit changes.
@@ -20,11 +23,11 @@ import type { NextRequest, NextResponse } from "next/server";
 
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { loadOfficerContact } from "@/lib/api/matcha-report";
-import { isSuperuser } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { sendMail } from "@/lib/edit/mailer";
 import { editError, editOk, logEditFailure, readEditRequest, resolveEditIdentity } from "@/lib/edit/request";
+import { mayTrySending } from "@/lib/funding/send-trial.server";
 import { type EmailWords, grantEmailParts } from "@/lib/funding/unit-email";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
 import { loadEmailGrants } from "@/lib/funding/unit-view.server";
@@ -34,10 +37,6 @@ export const dynamic = "force-dynamic";
 
 const PATH = "/api/edit/funding-insights/send";
 const MAX_GRANTS = 200;
-
-/** Whether this person may try sending from Scholars. The email goes to them, never to faculty. */
-const mayTrySending = async (realCwid: string): Promise<boolean> =>
-  process.env.SPS_ENV === "staging" && (await isSuperuser(realCwid));
 
 /** `{ subject, before, after }` as typed, or null when `v` is anything else. */
 function emailWords(v: unknown): EmailWords | null {
@@ -67,7 +66,7 @@ export async function GET(): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const req = await readEditRequest(request);
   if (!req.ok) return req.response;
-  const { session, realCwid, body } = req.ctx;
+  const { session, realCwid, impersonatedCwid, body } = req.ctx;
 
   const cwids = stringList(body.cwids, SCHOLAR_EXPORT_CAP, 32);
   if (!cwids) return editError(400, "invalid_cwids", "cwids");
@@ -78,6 +77,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const message = body.message === undefined ? null : emailWords(body.message);
   if (body.message !== undefined && (!message || cwids.length > 1)) return editError(400, "invalid_message", "message");
   if (message && !(await mayTrySending(realCwid))) return editError(403, "send_off");
+  if (!message && impersonatedCwid !== null) return editError(403, "view_as");
 
   try {
     const mine = new Set((await loadFundingScope(session.cwid, db.read)).flatMap((u) => u.cwids));

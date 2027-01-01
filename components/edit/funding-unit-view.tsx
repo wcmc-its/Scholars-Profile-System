@@ -65,6 +65,7 @@ const ROWS = 3;
 /** Send starts with every strong fit ticked up to this many. */
 const TICKED = 8;
 const SEND = "/api/edit/funding-insights/send";
+const VIEW_AS_OFF = "Answers and Send are off while you view as someone else: both are kept under your own name.";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, word: string) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -119,11 +120,14 @@ export function FundingUnitView({
   today,
   viewer,
   feedback,
+  canSend = true,
 }: {
   view: UnitView;
   today: string;
   viewer: string;
   feedback: FeedbackAccess;
+  /** False turns Send off: a draft made under "View as" would be recorded under the wrong name. */
+  canSend?: boolean;
 }) {
   const { units, people } = view;
   const [tab, setTab] = useState<"grant" | "person" | "sent">("grant");
@@ -231,7 +235,7 @@ export function FundingUnitView({
                 open={Boolean(open[`people ${g.id}`])}
                 onToggle={() => toggle(`people ${g.id}`)}
                 // Everyone matched, also those left out of "not reviewed".
-                onSend={() => sendGrant(found.find((f) => f.id === g.id) ?? g)}
+                onSend={canSend ? () => sendGrant(found.find((f) => f.id === g.id) ?? g) : null}
               />
             ))}
           </ul>
@@ -408,7 +412,7 @@ export function FundingUnitView({
                 Show all
               </button>
             ) : fb.viewAs ? (
-              "Answers are off while you view as someone else: nothing would be saved."
+              canSend ? "Answers are off while you view as someone else: nothing would be saved." : VIEW_AS_OFF
             ) : (
               "Tell us if a match is right: it is optional, and only you and the Scholars team see your answers."
             )}
@@ -438,7 +442,7 @@ export function FundingUnitView({
           showDivision={divisions.length > 1}
           open={open}
           toggle={toggle}
-          onSend={sendList}
+          onSend={canSend ? sendList : null}
         />
       ) : null}
       {tab === "sent" ? (
@@ -454,6 +458,7 @@ export function FundingUnitView({
         <SendDialog
           draft={draft}
           people={people}
+          trialOnly={fb.viewAs}
           onClose={() => setDraft(null)}
           onSent={(added) => {
             setSent((had) => [...added, ...had]);
@@ -546,9 +551,13 @@ function useSeen(): [React.RefObject<HTMLLIElement | null>, boolean] {
   return [ref, seen];
 }
 
-/** Related work for the people on screen, a few at a time. */
-function useEvidence(matches: UnitMatch[], seen: boolean, query = ""): Record<string, Evidence[]> {
-  const [evidence, setEvidence] = useState<Record<string, Evidence[]>>({});
+/** A person's related work. A failed request is not an empty answer: "stale" means the page's view
+ *  or sign-in has ended, so asking again can't help. Undefined while loading. */
+type Related = Evidence[] | "failed" | "stale";
+
+/** Related work for the people on screen, a few at a time, and a way to ask again for what failed. */
+function useEvidence(matches: UnitMatch[], seen: boolean, query = ""): [Record<string, Related>, () => void] {
+  const [evidence, setEvidence] = useState<Record<string, Related>>({});
   const waiting = seen ? matches.filter((m) => !m.why && !evidence[m.cwid]) : [];
   const opp = waiting[0]?.opp ?? "";
   // One batch at a time; saving it changes this and starts the next.
@@ -561,24 +570,46 @@ function useEvidence(matches: UnitMatch[], seen: boolean, query = ""): Record<st
     if (!batch) return;
     let gone = false;
     // Someone with nothing found gets an empty list, so nobody is asked for twice.
-    const save = (found: Record<string, Evidence[]>) =>
-      gone ||
-      setEvidence((had) => ({ ...had, ...Object.fromEntries(batch.split(",").map((c) => [c, found[c] ?? []])) }));
+    const save = (result: (cwid: string) => Related) =>
+      gone || setEvidence((had) => ({ ...had, ...Object.fromEntries(batch.split(",").map((c) => [c, result(c)])) }));
     fetch(`/api/edit/funding-insights/evidence?opp=${encodeURIComponent(opp)}&cwids=${batch}${query}`, { cache: "no-store" })
       .then(async (r) => {
+        // "View as" ended in another tab, or the sign-in did.
+        if (r.status === 401 || r.status === 403) return save(() => "stale");
         if (!r.ok) throw new Error(String(r.status));
-        save(((await r.json()) as { evidence: Record<string, Evidence[]> }).evidence);
+        const found = ((await r.json()) as { evidence: Record<string, Evidence[]> }).evidence;
+        save((c) => found[c] ?? []);
       })
       .catch((err) => {
         console.warn("Related work didn't load", err);
-        save({});
+        save(() => "failed");
       });
     return () => {
       gone = true;
     };
   }, [batch, opp, query]);
-  return evidence;
+  const retry = () => setEvidence((had) => Object.fromEntries(Object.entries(had).filter(([, e]) => e !== "failed")));
+  return [evidence, retry];
 }
+
+const InlineButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button type="button" onClick={onClick} className={`${LINK} font-medium`}>
+    {children}
+  </button>
+);
+
+/** What to say when related work didn't arrive. */
+const NotLoaded = ({ why, retry }: { why: "failed" | "stale"; retry: () => void }) =>
+  why === "stale" ? (
+    <>
+      Related work didn&rsquo;t load: your view or sign-in has changed.{" "}
+      <InlineButton onClick={() => window.location.reload()}>Reload the page</InlineButton>
+    </>
+  ) : (
+    <>
+      Related work didn&rsquo;t load. <InlineButton onClick={retry}>Try again</InlineButton>
+    </>
+  );
 
 /** A few people on a card. Their related work loads once the first of them is on screen. */
 function PersonRows({
@@ -586,16 +617,28 @@ function PersonRows({
   strong,
   people,
   fb,
+  leftOut,
+  onLeftOut,
 }: {
   matches: UnitMatch[];
   strong: ReadonlySet<UnitMatch>;
   fb: MatchFeedback;
+  /** "Worth a look" people we found nothing for. The card keeps them, so closing it forgets nobody. */
+  leftOut: ReadonlySet<string>;
+  onLeftOut: (cwids: string[]) => void;
   people: Record<string, UnitPerson>;
 }) {
   const [ref, seen] = useSeen();
-  const evidence = useEvidence(matches, seen);
-  return matches.map((m, i) => {
-    const work = evidence[m.cwid]?.[0];
+  const [evidence, retry] = useEvidence(matches.filter((m) => !leftOut.has(m.cwid)), seen);
+  // Nothing on this page would say why they are here.
+  const nothing = matches.filter((m) => !strong.has(m) && !m.why && evidence[m.cwid]?.length === 0).map((m) => m.cwid);
+  const left = nothing.join(",");
+  useEffect(() => {
+    if (left) onLeftOut(left.split(","));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left]);
+  return matches.filter((m) => !leftOut.has(m.cwid) && !nothing.includes(m.cwid)).map((m, i) => {
+    const related = evidence[m.cwid];
     const row = { fb, opp: m.opp, cwid: m.cwid, name: people[m.cwid].name };
     return (
       <li key={m.cwid} ref={i === 0 ? ref : undefined} className="border-apollo-border border-t py-2.5">
@@ -607,11 +650,15 @@ function PersonRows({
         </p>
         <p className={`${MUTED} mt-0.5`}>
           {m.why ??
-            (work
-              ? `${work.kind}: ${cut(work.title)}`
-              : evidence[m.cwid]
-                ? "No closely related work found"
-                : "Loading related work…")}
+            (related === undefined ? (
+              "Loading related work…"
+            ) : typeof related === "string" ? (
+              <NotLoaded why={related} retry={retry} />
+            ) : related[0] ? (
+              `${related[0].kind}: ${cut(related[0].title)}`
+            ) : (
+              "No closely related work found"
+            ))}
         </p>
         {m.flag ? (
           <p className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium">
@@ -645,8 +692,10 @@ function GrantCard({
   sent: SentRow[];
   open: boolean;
   onToggle: () => void;
-  onSend: () => void;
+  /** Null while Send is off. */
+  onSend: (() => void) | null;
 }) {
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   const { title, tags } = titleParts(g.title);
   // Only a grant with no strong fit shows its weaker ones before it is opened.
   const first = (g.strong.length > 0 ? g.strong : g.look).slice(0, ROWS);
@@ -659,6 +708,7 @@ function GrantCard({
   ].join(" and ");
   const shown = [first];
   if (open) for (let i = 0; i < rest.length; i += EVIDENCE_AT_ONCE) shown.push(rest.slice(i, i + EVIDENCE_AT_ONCE));
+  const out = g.look.filter((m) => leftOut.has(m.cwid)).length;
   const limits = [
     g.wcmLimit && `Weill Cornell limit: ${g.wcmLimit}`,
     g.wcmDeadline && `Weill Cornell's own deadline: ${formatDue(g.wcmDeadline)}`,
@@ -717,16 +767,30 @@ function GrantCard({
         })}
       </div>
       <div className="col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto">
-        <Button type="button" variant="outline" size="sm" onClick={onSend} aria-label={`Send ${g.title}`}>
+        <Button type="button" variant="outline" size="sm" disabled={!onSend} onClick={() => onSend?.()} aria-label={`Send ${g.title}`}>
           Send
         </Button>
       </div>
       <div className="col-span-2 row-start-3 sm:col-start-2 sm:row-start-auto">
         <ul aria-label="People">
           {shown.map((matches) => (
-            <PersonRows key={matches[0].cwid} matches={matches} strong={strong} people={people} fb={fb} />
+            <PersonRows
+              key={matches[0].cwid}
+              matches={matches}
+              strong={strong}
+              people={people}
+              fb={fb}
+              leftOut={leftOut}
+              onLeftOut={(cwids) => setLeftOut((had) => new Set([...had, ...cwids]))}
+            />
           ))}
         </ul>
+        {out > 0 ? (
+          <p className={`${MUTED} border-apollo-border border-t py-2`}>
+            {out === 1 ? "1 person" : `${fmt(out)} people`} worth a look left out: we found no closely
+            related work.
+          </p>
+        ) : null}
         {more ? (
           <div className="border-apollo-border border-t pt-1">
             <button
@@ -762,7 +826,8 @@ function ByPerson({
   showDivision: boolean;
   open: Record<string, boolean>;
   toggle: (key: string) => void;
-  onSend: (cwid: string, grants: UnitGrant[], leftOut: number) => void;
+  /** Null while Send is off. */
+  onSend: ((cwid: string, grants: UnitGrant[], leftOut: number) => void) | null;
 }) {
   const by = new Map<string, { strong: UnitGrant[]; look: UnitGrant[] }>();
   for (const g of rows)
@@ -780,6 +845,7 @@ function ByPerson({
       <p className={`${MUTED} my-3`}>
         Showing {fmt(shown.length)} of {fmt(cwids.length)}, by last name.
         {more ? " Some full-time faculty have no suggestion yet." : ""}
+        {onSend ? "" : ` ${VIEW_AS_OFF}`}
       </p>
       <ul>
         {shown.map((c) => {
@@ -818,7 +884,8 @@ function ByPerson({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => onSend(c, pick, counted.length - pick.length)}
+                disabled={!onSend}
+                onClick={() => onSend?.(c, pick, counted.length - pick.length)}
                 aria-label={`Send ${people[c].name} a list`}
               >
                 Send list
@@ -953,6 +1020,7 @@ function Message({
   senderName,
   ready,
   canSend,
+  trialOnly,
   onSent,
   onOpened,
 }: {
@@ -966,6 +1034,8 @@ function Message({
   ready: boolean;
   /** This person may try sending from Scholars. It goes to them, as a test. */
   canSend: boolean;
+  /** Under "View as": no drafts, only the trial. */
+  trialOnly: boolean;
   onSent: (rows: SentRow[]) => void;
   onOpened: () => void;
 }) {
@@ -1058,7 +1128,7 @@ function Message({
           We have no email address for {reply.missing.map((m) => m.name).join(", ")}, so nothing was recorded for them.
         </p>
       ) : null}
-      {tooLong && !nobody ? (
+      {tooLong && !nobody && !trialOnly ? (
         <p className={MUTED}>Too long to open directly, so it is copied: paste it into the email.</p>
       ) : null}
       {canSend && !nobody ? (
@@ -1071,23 +1141,27 @@ function Message({
               Send from Scholars
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant={canSend ? "outline" : "apollo"}
-            size="sm"
-            disabled={off}
-            onClick={() => act("opened")}
-          >
-            {tooLong ? "Copy message and open my email" : "Open in my email"}
-          </Button>
-          {name ? (
+          {trialOnly ? null : (
+            <Button
+              type="button"
+              variant={canSend ? "outline" : "apollo"}
+              size="sm"
+              disabled={off}
+              onClick={() => act("opened")}
+            >
+              {tooLong ? "Copy message and open my email" : "Open in my email"}
+            </Button>
+          )}
+          {name && !trialOnly ? (
             <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => act("downloaded")}>
               Download draft
             </Button>
           ) : null}
-          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => act("copied")}>
-            Copy
-          </Button>
+          {trialOnly ? null : (
+            <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => act("copied")}>
+              Copy
+            </Button>
+          )}
           <Button type="button" variant="ghost" size="sm" disabled={off} onClick={() => setEditing(!editing)}>
             {editing ? "Preview" : "Edit"}
           </Button>
@@ -1117,11 +1191,13 @@ function Message({
 function SendDialog({
   draft,
   people,
+  trialOnly,
   onClose,
   onSent,
 }: {
   draft: Draft;
   people: Record<string, UnitPerson>;
+  trialOnly: boolean;
   onClose: () => void;
   onSent: (rows: SentRow[]) => void;
 }) {
@@ -1148,19 +1224,21 @@ function SendDialog({
   const tooMany = to.size > 50;
   const asGroup = group && to.size > 1;
   // The message names their work under our written reason, so it is loaded for everyone.
-  const evidence = useEvidence(
+  const [evidence, retry] = useEvidence(
     draft.to.flatMap((t) => (t.opp && to.has(t.cwid) ? [{ cwid: t.cwid, opp: t.opp, why: null, flag: null }] : [])),
     !asGroup && !tooMany,
     "&for=email",
   );
-  const shared = { grants, onSent, senderName: sender?.name ?? "" };
+  const shared = { grants, onSent, trialOnly, senderName: sender?.name ?? "" };
 
   return (
     <Dialog open onOpenChange={(o) => (o ? null : onClose())}>
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{draft.title}</DialogTitle>
         <DialogDescription>
-          Messages open in your own email. Scholars records who each one was for.
+          {trialOnly
+            ? "Drafts are off while you view as someone else. Send from Scholars is a test: it goes to you."
+            : "Messages open in your own email. Scholars records who each one was for."}
         </DialogDescription>
         {draft.to.length > 1 ? (
           <ul aria-label="Who gets it" className="text-sm">
@@ -1184,7 +1262,7 @@ function SendDialog({
             ))}
           </ul>
         ) : null}
-        {to.size > 1 ? (
+        {to.size > 1 && !trialOnly ? (
           <fieldset className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <legend className="sr-only">How to send it</legend>
             {[false, true].map((g) => (
@@ -1209,19 +1287,28 @@ function SendDialog({
         {to.size === 0 ? <p className={MUTED}>Choose who gets it.</p> : null}
         {tooMany ? <p className={AMBER}>Choose at most 50 people.</p> : null}
         {/* Hidden, not removed: unticking someone or switching keeps an edit and what was recorded. */}
-        {draft.to.map((t) => (
-          <div key={t.cwid} hidden={asGroup || tooMany || !to.has(t.cwid)}>
-            <Message
-              {...shared}
-              name={people[t.cwid].name}
-              cwids={[t.cwid]}
-              email={grantEmail({ grants, person: people[t.cwid].name, why: t.why, work: evidence[t.cwid], sender: sender ?? null })}
-              canSend={canSend}
-              ready={sender !== undefined && (!t.opp || evidence[t.cwid] !== undefined)}
-              onOpened={() => to.size === 1 && onClose()}
-            />
-          </div>
-        ))}
+        {draft.to.map((t) => {
+          const related = evidence[t.cwid];
+          const notLoaded = typeof related === "string" ? related : null;
+          return (
+            <div key={t.cwid} hidden={asGroup || tooMany || !to.has(t.cwid)}>
+              {notLoaded ? (
+                <p role="alert" className={`${AMBER} mb-1`}>
+                  <NotLoaded why={notLoaded} retry={retry} /> The message below doesn&rsquo;t name their work.
+                </p>
+              ) : null}
+              <Message
+                {...shared}
+                name={people[t.cwid].name}
+                cwids={[t.cwid]}
+                email={grantEmail({ grants, person: people[t.cwid].name, why: t.why, work: typeof related === "string" ? [] : related, sender: sender ?? null })}
+                canSend={canSend}
+                ready={sender !== undefined && (!t.opp || related !== undefined)}
+                onOpened={() => to.size === 1 && onClose()}
+              />
+            </div>
+          );
+        })}
         <div hidden={!asGroup || tooMany}>
           <Message
             {...shared}

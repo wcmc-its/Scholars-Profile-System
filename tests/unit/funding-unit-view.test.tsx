@@ -139,10 +139,27 @@ describe("stageNote", () => {
       "Assistant Professor since 2021: this call is for mid-career or senior investigators",
     );
     expect(note({ senior: "no" }, "Bridge for Mid-Career/Senior Investigators", "Associate Professor")).toBeNull();
+    // "Full professors can't apply" alone: some of these calls are for associate professors.
+    expect(note({ early: "no", senior: "no" }, "Established Investigator Award", "Associate Professor")).toBeNull();
+    expect(
+      note({ early: "yes", senior: "no", window: "postdoctoral through associate professor level" }, "Award", "Associate Professor"),
+    ).toBeNull();
     expect(note({ early: "yes", senior: "no" }, "New Investigator Award", "Associate Professor")).toMatch(/early-career/);
     expect(note({ window: "within 7 years of training" }, "Award", "Instructor in Medicine")).toMatch(/check the time limit/);
     expect(note({ window: "?" }, "Award", "Assistant Professor")).toBeNull();
     expect(note({ senior: "no" }, "Award", "Adjunct Associate Professor")).toBeNull();
+    expect(note({ window: "Must hold an M.D. and/or Ph.D. by the LOI application deadline" }, "Award", "Instructor")).toBeNull();
+  });
+  it("warns about a minimum only when someone may be too new", () => {
+    // Everyone here started in July 2021, five and a half years ago.
+    const least = (n: string, rank: string) => note({ window: `At least ${n} years after training` }, "Award", rank);
+    expect(least("three", "Assistant Professor")).toBeNull();
+    expect(least("7", "Assistant Professor")).toBe(
+      "Assistant Professor since 2021: may be too early in their career, check the time limit",
+    );
+    expect(least("7", "Professor of Medicine")).toBeNull();
+    expect(note({ window: "At Associate Professor rank for at least 3 years" }, "Award", "Associate Professor")).toMatch(/check the time limit/);
+    expect(least("three", "Instructor in Medicine")).toMatch(/too early/);
   });
 });
 
@@ -154,12 +171,18 @@ const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
 });
 const person = (name: string, o = {}) => ({ name, sort: name, slug: name, title: null, department: null, division: null, units: [0], ...o });
-const show = (grants: UnitGrant[], o: Partial<UnitView> = {}, feedback: FeedbackAccess = { saved: [], viewAs: false }) =>
+const show = (
+  grants: UnitGrant[],
+  o: Partial<UnitView> = {},
+  feedback: FeedbackAccess = { saved: [], viewAs: false },
+  canSend?: boolean,
+) =>
   render(
     <FundingUnitView
       today={TODAY}
       viewer="adm1"
       feedback={feedback}
+      canSend={canSend}
       view={{
         units: ["Allergy"], people: { ann: person("Ann Abel"), bob: person("Bob Zeal") }, grants,
         read: 6, total: 9, unmatched: false, sent: [], ...o,
@@ -304,6 +327,52 @@ describe("the page", () => {
     expect(screen.getByText(/Runs an asthma cohort/)).toBeTruthy();
     expect(screen.getByText("Instructor: check the time limit")).toBeTruthy();
     expect(f.mock.calls.map(([u]) => u)).toEqual(["/api/edit/funding-insights/evidence?opp=g&cwids=bob"]);
+  });
+
+  const noReason = (cwid: string) => ({ cwid, opp: "g", why: null, flag: null });
+  /** Answers each request for related work in turn; the last answer repeats. */
+  const replies = (...all: (() => Response)[]) => {
+    const f = vi.fn(async (..._a: [string]) => (all.length > 1 ? all.shift()! : all[0])());
+    vi.stubGlobal("fetch", f);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    return f;
+  };
+
+  it.each([401, 403])("says to reload when related work is refused (%i), never that there is none", async (status) => {
+    const f = replies(() => new Response("{}", { status }));
+    show([grant({ strong: [noReason("ann")], look: [noReason("bob")] })]);
+    expect(await screen.findByText(/your view or sign-in has changed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload the page" })).toBeTruthy();
+    expect(screen.queryByText(/No closely related work found|left out/)).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when related work didn't load, and asks again on request", async () => {
+    replies(
+      () => new Response("{}", { status: 500 }),
+      () => Response.json({ evidence: { ann: [{ kind: "Paper", title: "Asthma in children" }] } }),
+    );
+    show([grant({ strong: [noReason("ann")] })]);
+    expect(await screen.findByText(/Related work didn’t load\./)).toBeTruthy();
+    expect(screen.queryByText(/No closely related work found/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Paper: Asthma in children/)).toBeTruthy();
+  });
+
+  it("leaves out the worth-a-look people with nothing found, and says how many", async () => {
+    replies(() => Response.json({ evidence: { ann: [], bob: [] } }));
+    show([grant({ strong: [noReason("ann")], look: [noReason("bob")] })]);
+    fireEvent.click(screen.getByRole("button", { name: /^Show 1 more/ }));
+    expect(await screen.findByText(/1 person worth a look left out/)).toBeTruthy();
+    const list = within(screen.getByRole("list", { name: "People" }));
+    expect(list.queryByText("Bob Zeal")).toBeNull();
+    // A strong fit stays: it is counted, and can be answered.
+    expect(list.getByText("Ann Abel")).toBeTruthy();
+    expect(list.getByText("No closely related work found")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Show 1 more/ }));
+    expect(list.queryByText("Bob Zeal")).toBeNull();
+    expect(screen.getByText(/1 person worth a look left out/)).toBeTruthy();
   });
 
   it("offers the download only when a match has a reason", () => {
@@ -556,6 +625,39 @@ describe("the page", () => {
     expect(await screen.findByText(/✓ Sent to Ann Abel/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));
     expect(screen.getByText(/Sent from Scholars · /)).toBeTruthy();
+  });
+
+  it("turns Send off under View as, on both lists, and says so", () => {
+    show([grant({})], {}, { saved: [], viewAs: true }, false);
+    const send = () => screen.getByRole("button", { name: /^Send / }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    expect(screen.getByText(/Answers and Send are off while you view as someone else/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "By person" }));
+    expect(send().disabled).toBe(true);
+    expect(screen.getByText(/Answers and Send are off while you view as someone else/)).toBeTruthy();
+  });
+
+  it("leaves only the trial to someone who may try sending under View as", async () => {
+    server(() => ({}), true);
+    show([both], {}, { saved: [], viewAs: true }, true);
+    fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getAllByRole("checkbox")[1]);
+    const ann = within(dialog).getByRole("region", { name: "Message to Ann Abel" });
+    expect(await within(ann).findByRole("button", { name: "Send from Scholars" })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /my email|draft|Copy/i })).toBeNull();
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+  });
+
+  it("still writes the email when related work didn't load, and says so", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.endsWith("/send") ? Response.json({ sender: { name: "Ada Admin", dept: null }, canSend: false }) : new Response("{}", { status: 500 })));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    show([grant({})]);
+    fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/message below doesn’t name their work/)).toBeTruthy();
+    expect(await within(dialog).findByText("Dear Dr. Abel,")).toBeTruthy();
   });
 
   it("writes one group message that names nobody and gives no reasons", async () => {

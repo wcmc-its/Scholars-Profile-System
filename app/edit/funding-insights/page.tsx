@@ -19,6 +19,7 @@ import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-qu
 import { resolveEditIdentity } from "@/lib/edit/request";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { loadFundingUse, loadInsightGrants } from "@/lib/funding/insights.server";
+import { mayTrySending } from "@/lib/funding/send-trial.server";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
 import { loadUnitView } from "@/lib/funding/unit-view.server";
 import { loadOwnFeedback } from "@/lib/grant-match/feedback.server";
@@ -44,6 +45,8 @@ export default async function FundingInsightsPage({
   // The signed-in person, whoever `session` is: answers are theirs alone.
   const who = await resolveEditIdentity();
   const viewAs = who !== null && who.impersonatedCwid !== null;
+  // Under "View as", only someone trying Scholars' own sending, which emails them, can use Send.
+  const canSend = !viewAs || (await mayTrySending(who.realCwid));
   const now = new Date();
   const [params, grants, use, unit, saved, pendingSlugRequests, pendingHonors] = await Promise.all([
     searchParams,
@@ -64,7 +67,7 @@ export default async function FundingInsightsPage({
       pendingHonors={pendingHonors}
     >
       {unit ? (
-        <FundingUnitView view={unit} today={today} viewer={session.cwid} feedback={{ saved, viewAs }} />
+        <FundingUnitView view={unit} today={today} viewer={session.cwid} feedback={{ saved, viewAs }} canSend={canSend} />
       ) : (
         <FundingInsights
           grants={grants}
