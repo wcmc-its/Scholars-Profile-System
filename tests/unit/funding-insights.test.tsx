@@ -65,6 +65,7 @@ const grant = (o: Partial<InsightGrant>): InsightGrant => ({
   allYear: false,
   due: "2027-01-10",
   federal: false,
+  grantsGov: false,
   limited: false,
   outsideMedicine: false,
   who: [],

@@ -2,10 +2,11 @@
 
 /**
  * Funding Opportunities for a unit's administrators and leaders (`/edit/funding-insights`): the
- * open grants that suit their own people, best first, with a way to send them on. The matches
+ * open grants that suit their own people, soonest first, with a way to send them on. The matches
  * arrive with the page. Related work loads for the rows on screen only, because it needs a
- * person's whole profile. No scores, places or rejected matches. Mockup approved 2026-12-30.
+ * person's whole profile. No scores, places or rejected matches. Design: Paul, 2027-01-01.
  */
+import { ChevronDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -17,8 +18,13 @@ import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/l
 import { daysBetween } from "@/lib/funding/insights";
 import { dateLine, grantEmail, type EmailSender } from "@/lib/funding/unit-email";
 import {
+  byMonth,
   forPeople,
   groupsOf,
+  isUrgent,
+  SOON_DAYS,
+  timeLeft,
+  titleParts,
   type SentRow,
   type UnitGrant,
   type UnitMatch,
@@ -32,13 +38,14 @@ import { profilePath } from "@/lib/profile-url";
 const LINK = "text-[var(--color-accent-slate)] hover:underline";
 const MUTED = "text-muted-foreground text-[13px]";
 const AMBER = "text-apollo-amber text-[13px]";
-const FIELD = "bg-apollo-surface border-apollo-border-strong text-foreground h-8 rounded-md border px-1.5 text-[13px]";
+const FIELD = "bg-apollo-surface border-apollo-border-strong text-foreground h-10 rounded-lg border px-2.5 text-sm";
 const PAGE = 25;
 /** The route takes at most this many (`EVIDENCE_PEOPLE`, whose module opens the database). */
 const EVIDENCE_AT_ONCE = 5;
-/** Show everyone up to this many strong fits; past it, the first six. */
-const NAMES = 8;
-const NAMES_FIRST = 6;
+/** People shown on a card before it is opened. */
+const ROWS = 3;
+/** Send starts with every strong fit ticked up to this many. */
+const TICKED = 8;
 const SEND = "/api/edit/funding-insights/send";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -52,8 +59,12 @@ const within =
   (n: number): Test =>
   (g, today) =>
     g.due !== null && daysBetween(today, g.due) <= n;
+const FUNDERS: [string, Test][] = [
+  ["Federal", (g) => g.federal],
+  ["Private", (g) => !g.federal],
+];
+/** Behind "More filters". */
 const MENUS: { key: string; label: string; options: [string, Test][] }[] = [
-  { key: "type", label: "Funder type", options: [["Federal", (g) => g.federal], ["Foundations, societies", (g) => !g.federal]] },
   {
     key: "due",
     label: "Deadline",
@@ -96,33 +107,66 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
   const [justSent, setJustSent] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
 
-  const keep = (cwid: string) =>
+  // A researcher may not be in the next unit or division, so changing either clears them.
+  const set = (key: string, value: string) =>
+    setFilters((f) => ({ ...f, ...(key === "unit" || key === "division" ? { who: "" } : {}), [key]: value }));
+
+  const inUnit = (cwid: string) =>
     (!filters.unit || people[cwid].units.includes(units.indexOf(filters.unit))) &&
     (!filters.division || people[cwid].division === filters.division);
-  const rows = forPeople(view.grants, keep).filter(
+  const ofType = (grants: UnitGrant[], type: string | undefined) =>
+    grants.filter((g) => FUNDERS.find(([l]) => l === type)?.[1](g, today) ?? true);
+  const anyType = forPeople(view.grants, (c) => inUnit(c) && (!filters.who || c === filters.who)).filter(
     (g) =>
       (!filters.limited || g.limited) &&
       (!filters.area || g.area === filters.area) &&
       MENUS.every(({ key, options }) => options.find(([l]) => l === filters[key])?.[1](g, today) ?? true),
   );
-  const groups = groupsOf(rows, today);
+  const rows = ofType(anyType, filters.type);
+  const groups = groupsOf(rows);
   const active = Object.values(filters).filter(Boolean).length;
 
   const divisions = [...new Set(Object.values(people).flatMap((p) => p.division ?? []))].sort();
   const areas = [...new Set(view.grants.flatMap((g) => g.area ?? []))].sort();
-  const menus: [string, string, string[]][] = [
-    ...(units.length > 1 ? [["unit", "Unit", units] as [string, string, string[]]] : []),
-    ...(divisions.length > 1 ? [["division", "Division", divisions] as [string, string, string[]]] : []),
-    ...MENUS.map((m): [string, string, string[]] => [m.key, m.label, m.options.map(([l]) => l)]),
-    ["area", "Research area", areas],
+  const researchers = [...new Set(view.grants.flatMap((g) => [...g.strong, ...g.look].map((m) => m.cwid)))]
+    .filter(inUnit)
+    .sort((a, b) => people[a].sort.localeCompare(people[b].sort));
+  type Menu = { key: string; label: string; all?: string; options: [value: string, label: string][] };
+  const same = (o: string): [string, string] => [o, o];
+  const menus: Menu[] = [
+    { key: "who", label: "Researcher", all: "Everyone", options: researchers.map((c) => [c, people[c].name]) },
+    ...(units.length > 1 ? [{ key: "unit", label: "Unit", options: units.map(same) }] : []),
+    ...(divisions.length > 1 ? [{ key: "division", label: "Division", options: divisions.map(same) }] : []),
   ];
+  const moreMenus: Menu[] = [
+    ...MENUS.map((m) => ({ ...m, options: m.options.map(([l]) => same(l)) })),
+    { key: "area", label: "Research area", options: areas.map(same) },
+  ];
+  const moreActive = [...moreMenus.map((m) => m.key), "limited"].filter((k) => filters[k]).length;
+  const menu = ({ key, label, all = "All", options }: Menu) => (
+    <label key={key} className="text-muted-foreground flex min-w-0 flex-col gap-1.5 text-xs font-medium">
+      {label}
+      <select
+        value={filters[key] ?? ""}
+        onChange={(e) => set(key, e.target.value)}
+        className={`${FIELD} w-[200px] max-w-full font-normal`}
+      >
+        <option value="">{all}</option>
+        {options.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   const sendGrant = (g: UnitGrant) =>
     setDraft({
       title: "Send this grant",
       grants: [g],
       to: [
-        ...g.strong.map((m) => ({ cwid: m.cwid, opp: m.opp, on: g.strong.length <= NAMES, label: "strong fit" })),
+        ...g.strong.map((m) => ({ cwid: m.cwid, opp: m.opp, on: g.strong.length <= TICKED, label: "strong fit" })),
         ...g.look.map((m) => ({ cwid: m.cwid, opp: m.opp, on: false, label: "worth a look" })),
       ],
     });
@@ -131,30 +175,35 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
 
   const list = (grants: UnitGrant[], key: string) => (
     <>
-      <ul>
-        {(open[`all ${key}`] ? grants : grants.slice(0, PAGE)).map((g) => (
-          <GrantRow
-            key={g.id}
-            g={g}
-            today={today}
-            people={people}
-            sent={sent.filter((s) => s.opportunityId === g.id && people[s.cwid])}
-            open={open}
-            toggle={toggle}
-            onSend={() => sendGrant(g)}
-          />
-        ))}
-      </ul>
+      {byMonth(open[`all ${key}`] ? grants : grants.slice(0, PAGE)).map((m) => (
+        <section key={m.name} aria-label={m.name} className="mt-8 first:mt-6">
+          <h2 className="mb-3 text-xl font-semibold tracking-tight">{m.name}</h2>
+          <ul className="space-y-3">
+            {m.grants.map((g) => (
+              <GrantCard
+                key={g.id}
+                g={g}
+                today={today}
+                people={people}
+                sent={sent.filter((s) => s.opportunityId === g.id && people[s.cwid])}
+                open={Boolean(open[`people ${g.id}`])}
+                onToggle={() => toggle(`people ${g.id}`)}
+                onSend={() => sendGrant(g)}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
       {!open[`all ${key}`] && grants.length > PAGE ? (
-        <button type="button" onClick={() => toggle(`all ${key}`)} className={`${LINK} py-3 text-sm`}>
-          Show all {fmt(grants.length)}
+        <button type="button" onClick={() => toggle(`all ${key}`)} className={`${LINK} py-4 text-sm font-medium`}>
+          Show all {fmt(grants.length)} grants
         </button>
       ) : null}
     </>
   );
-  const folded = (key: "urgent" | "look" | "broad", label: string, note: string) =>
+  const folded = (key: "look" | "broad", label: string, note: string) =>
     groups[key].length > 0 ? (
-      <section aria-label={label} className="border-apollo-border border-t">
+      <section aria-label={label} className="border-apollo-border-strong mt-8 border-t">
         <Fold open={Boolean(open[key])} onClick={() => toggle(key)} className="w-full py-3 font-semibold">
           {label}{" "}
           <span className={`${MUTED} ml-1 font-normal`}>
@@ -165,10 +214,18 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
       </section>
     ) : null;
 
+  const nothing = [
+    "No strong fits",
+    filters.type ? ` from ${filters.type.toLowerCase()} funders` : "",
+    filters.who ? ` for ${people[filters.who].name}` : "",
+    moreActive || filters.unit || filters.division ? " with these filters" : active ? " right now" : " yet",
+    ".",
+  ].join("");
+
   return (
-    <div className="mx-auto max-w-[920px]">
+    <div className="mx-auto max-w-[1040px]">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <h1 className="text-2xl leading-tight font-semibold">
+        <h1 className="text-[30px] leading-tight font-semibold tracking-tight">
           Funding opportunities for {units.length <= 3 ? units.join(", ") : `${units.length} units`}
         </h1>
         {view.grants.some((g) => [...g.strong, ...g.look].some((m) => m.why)) ? <DownloadMatches /> : null}
@@ -193,7 +250,7 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
         </p>
       ) : null}
 
-      <div className="border-apollo-border mt-3 flex items-center gap-6 border-b text-sm">
+      <div className="border-apollo-border-strong mt-3 border-b text-sm">
         <nav aria-label="View" className="flex gap-6">
           {(
             [
@@ -213,69 +270,81 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
             </button>
           ))}
         </nav>
-        {tab !== "sent" ? (
-          <button
-            type="button"
-            aria-expanded={Boolean(open.filters)}
-            onClick={() => toggle("filters")}
-            className="text-muted-foreground ml-auto py-2"
-          >
-            Filter{active ? ` (${active})` : ""}
-          </button>
-        ) : null}
       </div>
 
-      {open.filters && tab !== "sent" ? (
-        <div role="group" aria-label="Filters" className="flex flex-wrap items-end gap-x-2.5 gap-y-2 pt-3">
-          {menus.map(([key, label, options]) => (
-            <label key={key} className="text-muted-foreground text-xs">
-              {label}
-              <select
-                value={filters[key] ?? ""}
-                onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
-                className={`${FIELD} block w-[150px]`}
-              >
-                <option value="">All</option>
-                {options.map((o) => (
-                  <option key={o}>{o}</option>
-                ))}
-              </select>
-            </label>
-          ))}
-          <label className="flex h-8 items-center gap-1.5 text-[13px]">
-            <input
-              type="checkbox"
-              checked={Boolean(filters.limited)}
-              onChange={(e) => setFilters({ ...filters, limited: e.target.checked ? "1" : "" })}
-              className="size-4 accent-[var(--color-accent-slate)]"
-            />
-            Limited submissions only
-          </label>
-          {active ? (
-            <button type="button" onClick={() => setFilters({})} className={`${LINK} h-8 text-[13px]`}>
-              Clear filters
+      {tab !== "sent" ? (
+        <div role="group" aria-label="Filters" className="pt-5">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+            {FUNDERS.every(([, test]) => view.grants.some((g) => test(g, today))) ? (
+              <div role="group" aria-label="Funder type" className="flex flex-col gap-1.5">
+                <span aria-hidden className="text-muted-foreground text-xs font-medium">
+                  Funder type
+                </span>
+                <div className="border-apollo-border-strong bg-apollo-surface-2 flex h-10 gap-0.5 rounded-lg border p-[3px]">
+                  {["", ...FUNDERS.map(([l]) => l)].map((type) => {
+                    const on = (filters.type ?? "") === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set("type", type)}
+                        className={`rounded-md px-3 text-sm font-medium whitespace-nowrap ${on ? "bg-apollo-surface shadow-sm" : "text-muted-foreground"}`}
+                      >
+                        {type || "All"}
+                        {tab === "grant" ? (
+                          <span className="text-muted-foreground font-normal tabular-nums">
+                            {" "}
+                            {fmt(groupsOf(ofType(anyType, type)).strong.length)}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            {menus.map(menu)}
+            <button
+              type="button"
+              aria-expanded={Boolean(open.filters)}
+              onClick={() => toggle("filters")}
+              className={`${LINK} h-10 text-sm font-medium`}
+            >
+              More filters{moreActive ? ` (${moreActive})` : ""}
             </button>
+          </div>
+          {open.filters ? (
+            <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-4">
+              {moreMenus.map(menu)}
+              <label className="flex h-10 items-center gap-1.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={Boolean(filters.limited)}
+                  onChange={(e) => set("limited", e.target.checked ? "1" : "")}
+                  className="size-4 accent-[var(--color-accent-slate)]"
+                />
+                Limited submissions only
+              </label>
+            </div>
           ) : null}
         </div>
       ) : null}
 
       {tab === "grant" ? (
         <>
-          <section aria-label="Strong fits">
-            <h2 className="mt-5 text-[15px] font-semibold">Strong fits, more than two weeks left</h2>
-            <p className={`${MUTED} mb-2`}>
-              {groups.strong.length > 0
-                ? `Showing ${fmt(open["all strong"] ? groups.strong.length : Math.min(PAGE, groups.strong.length))} of ${fmt(groups.strong.length)}, soonest first`
-                : active
-                  ? "None with these filters."
-                  : "None yet."}
-            </p>
-            {list(groups.strong, "strong")}
-          </section>
-          {folded(
-            "urgent",
-            "Due within two weeks",
-            `${fmt(groups.urgent.filter((g) => g.strong.length > 0).length)} with a strong fit`,
+          <p className="text-muted-foreground mt-4 text-sm">Strong fits, soonest deadline first.</p>
+          {groups.strong.length > 0 ? (
+            list(groups.strong, "strong")
+          ) : (
+            <div role="status" className="border-apollo-border bg-apollo-surface mt-6 rounded-xl border p-8 text-center text-sm">
+              <p>{nothing}</p>
+              {active ? (
+                <Button type="button" variant="outline" onClick={() => setFilters({})} className="mt-3">
+                  Clear filters
+                </Button>
+              ) : null}
+            </div>
           )}
           {folded("look", "Worth a look only", "about 3 in 10 suggestions worth sending")}
           {folded("broad", "Broad calls", "open to many kinds of work")}
@@ -328,15 +397,19 @@ function Fold({ open, onClick, className = "", children }: { open: boolean; onCl
   );
 }
 
+const Chip = ({ className, children }: { className: string; children: ReactNode }) => (
+  <span className={`rounded-full border px-2 text-xs leading-5 ${className}`}>{children}</span>
+);
+
 const Tag = ({ children }: { children: ReactNode }) => (
-  <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber ml-1.5 rounded-md border px-1.5 text-xs whitespace-nowrap">
+  <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-2 text-xs leading-5 whitespace-nowrap">
     {children}
   </span>
 );
 
-const Title = ({ g }: { g: Pick<UnitGrant, "title" | "url"> }) =>
+const Title = ({ g, className = LINK }: { g: Pick<UnitGrant, "title" | "url">; className?: string }) =>
   g.url ? (
-    <a href={g.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+    <a href={g.url} target="_blank" rel="noopener noreferrer" className={className}>
       {g.title}
     </a>
   ) : (
@@ -349,26 +422,31 @@ const PersonLink = ({ p }: { p: UnitPerson }) => (
   </a>
 );
 
+/** Under a month's heading, so the day is enough. */
 function Deadline({ g, today }: { g: UnitGrant; today: string }) {
-  const big = "block text-base leading-tight font-semibold tabular-nums";
+  const big = "block text-base leading-6 font-semibold tabular-nums";
+  const small = "text-muted-foreground block text-xs leading-4";
   if (g.allYear) return <b className={big}>Any time</b>;
   if (!g.due)
     return (
       <>
         <b className={big}>No date</b>
-        <span className={MUTED}>See the call</span>
+        <span className={small}>See the call</span>
       </>
     );
-  const n = daysBetween(today, g.due);
+  const days = daysBetween(today, g.due);
   return (
     <>
-      <b className={big}>{formatDue(g.due)}</b>
+      <b className={big}>
+        {new Date(`${g.due}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
+      </b>
+      {g.dueKind === "letter of intent" ? <span className={small}>Letter of intent</span> : null}
       {g.dueKind === "closing" ? (
-        <span className={AMBER}>Confirm date</span>
+        // The day the listing closes may not be the deadline, so no days are counted.
+        <span className="text-apollo-amber block text-xs leading-4">Confirm date</span>
       ) : (
-        <span className={MUTED}>
-          {g.dueKind === "letter of intent" ? "Letter of intent, " : ""}
-          {g.forecast ? "expected" : n <= 0 ? "today" : n === 1 ? "tomorrow" : `${n} days`}
+        <span className={days <= SOON_DAYS ? "text-apollo-amber block text-xs leading-4 font-semibold" : small}>
+          {g.forecast ? "Expected" : timeLeft(days)}
         </span>
       )}
     </>
@@ -423,109 +501,125 @@ function useEvidence(matches: UnitMatch[], seen: boolean): Record<string, Eviden
   return evidence;
 }
 
-function GrantRow({
+/** A few people on a card. Their related work loads once the first of them is on screen. */
+function PersonRows({
+  matches,
+  strong,
+  people,
+}: {
+  matches: UnitMatch[];
+  strong: ReadonlySet<UnitMatch>;
+  people: Record<string, UnitPerson>;
+}) {
+  const [ref, seen] = useSeen();
+  const evidence = useEvidence(matches, seen);
+  return matches.map((m, i) => {
+    const work = evidence[m.cwid]?.[0];
+    return (
+      <li key={m.cwid} ref={i === 0 ? ref : undefined} className="border-apollo-border border-t py-2.5">
+        <p className="text-sm font-semibold">
+          <PersonLink p={people[m.cwid]} />
+          {strong.has(m) ? null : <span className="text-muted-foreground ml-2 text-xs font-normal">Worth a look</span>}
+        </p>
+        <p className={`${MUTED} mt-0.5`}>
+          {m.why ??
+            (work
+              ? `${work.kind}: ${cut(work.title)}`
+              : evidence[m.cwid]
+                ? "No closely related work found"
+                : "Loading related work…")}
+        </p>
+        {m.flag ? (
+          <p className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium">
+            <CircleAlert aria-hidden className="size-3 shrink-0" />
+            {m.flag}
+          </p>
+        ) : null}
+      </li>
+    );
+  });
+}
+
+function GrantCard({
   g,
   today,
   people,
   sent,
   open,
-  toggle,
+  onToggle,
   onSend,
 }: {
   g: UnitGrant;
   today: string;
   people: Record<string, UnitPerson>;
   sent: SentRow[];
-  open: Record<string, boolean>;
-  toggle: (key: string) => void;
+  open: boolean;
+  onToggle: () => void;
   onSend: () => void;
 }) {
-  const all = `strong ${g.id}`;
-  const look = `look ${g.id}`;
-  const strong = open[all] || g.strong.length <= NAMES ? g.strong : g.strong.slice(0, NAMES_FIRST);
-  const [ref, seen] = useSeen();
-  const evidence = useEvidence(strong, seen);
+  const { title, tags } = titleParts(g.title);
+  // Only a grant with no strong fit shows its weaker ones before it is opened.
+  const first = (g.strong.length > 0 ? g.strong : g.look).slice(0, ROWS);
+  const rest = [...g.strong, ...g.look].filter((m) => !first.includes(m));
+  const strong = new Set(g.strong);
+  const restStrong = rest.filter((m) => strong.has(m)).length;
+  const more = [
+    ...(restStrong ? [`${restStrong} more strong ${restStrong === 1 ? "fit" : "fits"}`] : []),
+    ...(rest.length > restStrong ? [`${rest.length - restStrong} more worth a look`] : []),
+  ].join(" and ");
+  const shown = [first];
+  if (open) for (let i = 0; i < rest.length; i += EVIDENCE_AT_ONCE) shown.push(rest.slice(i, i + EVIDENCE_AT_ONCE));
   const limits = [
     g.wcmLimit && `Weill Cornell limit: ${g.wcmLimit}`,
     g.wcmDeadline && `Weill Cornell's own deadline: ${formatDue(g.wcmDeadline)}`,
   ].filter(Boolean);
   return (
-    <li
-      ref={ref}
-      className="border-apollo-border grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 border-t py-4 sm:grid-cols-[108px_minmax(0,1fr)_auto]"
-    >
+    <li className="border-apollo-border bg-apollo-surface grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-3 rounded-xl border px-4 pt-4 pb-3 sm:grid-cols-[88px_minmax(0,1fr)_auto] sm:px-6">
       <div>
         <Deadline g={g} today={today} />
       </div>
       <div className="col-span-2 row-start-2 [overflow-wrap:anywhere] sm:col-span-1 sm:row-start-auto">
-        <h3 className="text-[15px] leading-snug font-semibold">
-          <Title g={g} />
+        <h3 className="text-lg leading-snug font-semibold tracking-tight text-pretty">
+          <Title g={{ title, url: g.url }} className="hover:underline" />
         </h3>
-        <p className={MUTED}>
-          {g.sponsor} · {g.amount === null ? "amount not listed" : `up to ${formatUsd(g.amount)}`}
+        <div className={`${MUTED} mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5`}>
+          <span>{g.sponsor}</span>
+          {g.federal ? (
+            <Chip className="border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate font-medium">Federal</Chip>
+          ) : (
+            <Chip className="border-apollo-border-strong text-apollo-ink-2 font-medium">Private</Chip>
+          )}
+          {tags.map((t) => (
+            <Chip key={t} className="border-apollo-border-strong bg-apollo-surface-2 text-apollo-ink-2">
+              {t}
+            </Chip>
+          ))}
           {g.limited ? <Tag>Limited submission</Tag> : null}
           {g.forecast ? <Tag>Not open yet</Tag> : null}
+        </div>
+        <p className="mt-2.5 max-w-[72ch] text-sm leading-relaxed text-pretty">{g.about}</p>
+        <p className={`${MUTED} mt-2`}>
+          {g.amount === null ? "Amount not listed" : `Up to ${formatUsd(g.amount)}`}
+          {" · "}
+          {g.who ? (
+            <span className={g.checkWho ? "text-apollo-amber" : undefined}>
+              {g.checkWho ? "Check eligibility" : "Who can apply"}: {g.who}
+            </span>
+          ) : (
+            "Eligibility not listed. See the call."
+          )}
         </p>
-        <p className="mt-1 text-sm">{g.about}</p>
         {limits.length > 0 ? <p className={AMBER}>{limits.join(". ")}</p> : null}
-        <p className={g.who && g.checkWho ? AMBER : MUTED}>
-          {g.who
-            ? `${g.checkWho ? "Check eligibility" : "Who can apply"}: ${g.who}`
-            : "Eligibility not listed. See the call."}
-        </p>
         {g.also.map((a) => (
           <p key={a.label} className={MUTED}>
             Also offered as <Title g={{ title: a.label, url: a.url }} />
             {a.due ? `, ${formatDue(a.due)}` : ""}
           </p>
         ))}
-        {strong.length > 0 ? (
-          <ul aria-label="Strong fits" className="mt-2 space-y-1.5 text-sm">
-            {strong.map((m) => {
-              const work = evidence[m.cwid]?.[0];
-              return (
-                <li key={m.cwid}>
-                  <PersonLink p={people[m.cwid]} />
-                  <span className={MUTED}>
-                    {" · "}
-                    {m.why ??
-                      (work
-                        ? `${work.kind}: ${cut(work.title)}`
-                        : evidence[m.cwid]
-                          ? "No closely related work found"
-                          : "Loading related work…")}
-                  </span>
-                  {m.flag ? <span className={`${AMBER} block`}>{m.flag}</span> : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {strong.length < g.strong.length ? (
-          <button type="button" onClick={() => toggle(all)} className={`${LINK} mt-1 text-[13px]`}>
-            Show {g.strong.length - strong.length} more strong fits
-          </button>
-        ) : null}
-        {g.look.length > 0 ? (
-          <div className="mt-1.5">
-            <Fold open={Boolean(open[look])} onClick={() => toggle(look)} className={MUTED}>
-              {g.look.length} {g.strong.length > 0 ? "more " : ""}worth a look
-            </Fold>
-            {open[look] ? (
-              <ul aria-label="Worth a look" className="flex flex-wrap gap-x-3 pl-4 text-sm">
-                {g.look.map((m) => (
-                  <li key={m.cwid}>
-                    <PersonLink p={people[m.cwid]} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
         {[true, false].map((emailed) => {
           const these = sent.filter((s) => s.emailed === emailed);
           return these.length > 0 ? (
-            <p key={String(emailed)} className={`${MUTED} mt-1.5`}>
+            <p key={String(emailed)} className={MUTED}>
               {emailed ? "✓ Sent to" : "Draft for"}{" "}
               {these.map((s) => `${people[s.cwid].name} (${sentDay(s.at)})`).join(", ")}
             </p>
@@ -536,6 +630,26 @@ function GrantRow({
         <Button type="button" variant="outline" size="sm" onClick={onSend} aria-label={`Send ${g.title}`}>
           Send
         </Button>
+      </div>
+      <div className="col-span-2 row-start-3 sm:col-start-2 sm:row-start-auto">
+        <ul aria-label="People">
+          {shown.map((matches) => (
+            <PersonRows key={matches[0].cwid} matches={matches} strong={strong} people={people} />
+          ))}
+        </ul>
+        {more ? (
+          <div className="border-apollo-border border-t pt-1">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={onToggle}
+              className={`${LINK} inline-flex min-h-9 items-center gap-1.5 text-left text-[13px] font-medium`}
+            >
+              <ChevronDown aria-hidden className={`size-3.5 shrink-0 ${open ? "rotate-180" : ""}`} />
+              {open ? "Show fewer" : `Show ${more}`}
+            </button>
+          </div>
+        ) : null}
       </div>
     </li>
   );
@@ -570,10 +684,7 @@ function ByPerson({
       }
   const cwids = [...by.keys()].sort((a, b) => people[a].sort.localeCompare(people[b].sort));
   const shown = open["all people"] ? cwids : cwids.slice(0, PAGE);
-  const later = (grants: UnitGrant[]) => {
-    const urgent = new Set(groupsOf(grants, today).urgent.map((g) => g.id));
-    return grants.filter((g) => !urgent.has(g.id));
-  };
+  const later = (grants: UnitGrant[]) => grants.filter((g) => !isUrgent(g, today));
   return (
     <section aria-label="By person">
       <p className={`${MUTED} my-3`}>

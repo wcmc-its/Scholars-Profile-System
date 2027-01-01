@@ -115,6 +115,16 @@ describe("loadFundingList", () => {
     expect((await one({ lastConfirmed: null })).confirmed).toBeNull();
   });
 
+  it("calls a federal agency federal when we found the grant on its own site", async () => {
+    const at = async (sourceUrl: string) => (await one({ sourceUrl })).federal;
+    for (const url of ["https://www.nih.gov/a", "https://simpler.grants.gov/b", "https://arpa-h.gov", "https://www.nsf.gov/c"])
+      expect(await at(url)).toBe(true);
+    for (const url of ["https://health.ny.gov/a", "https://fnih.org", "https://notnih.gov", "https://nih.gov.example.org", "https://example.org/nih.gov"])
+      expect(await at(url)).toBe(false);
+    // Its dates still follow the source: only Grants.gov gives a posting date.
+    expect(await one({ sourceUrl: "https://www.nih.gov/a" })).toMatchObject({ grantsGov: false, added: "2026-12-01" });
+  });
+
   it("strips tags but keeps less-than and greater-than signs in the text", async () => {
     const eligibilityRaw = "<p>Must be <45 years old and have >2 years of <b>training</b></p>";
     expect((await one({ eligibilityRaw })).eligibility).toBe(
