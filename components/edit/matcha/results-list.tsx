@@ -24,7 +24,7 @@ import {
   gridColumnCount,
   researcherTypeReason,
   showsResearcherType,
-} from "@/components/edit/matcha-panel";
+} from "@/components/edit/matcha/shared";
 import { MARK_LABEL, MarkGlyph } from "@/components/edit/matcha/feedback";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { ClickTip, TIP_TEXT } from "@/components/ui/click-tip";
