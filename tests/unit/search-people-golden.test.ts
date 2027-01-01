@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   lexicalTotal: 500,
   lookupsEmpty: false,
   toolsFail: false,
+  /** Hits with nothing to show but their concept tag. */
+  tagOnlyHits: false,
 }));
 
 const CWIDS = ["aaa1001", "bbb1002", "ccc1003", "ddd1004"];
@@ -67,15 +69,27 @@ function peopleResponse(body: { size: number; aggs?: object }, raw: string) {
       total,
       hits: CWIDS.map((_, i) => ({
         _score: 9 - i,
-        _source: source(i),
+        _source: state.tagOnlyHits
+          ? {
+              ...source(i),
+              areasOfInterest: "",
+              topMeshTerms: [],
+              clinicalSpecialties: [],
+              clinicalExpertise: [],
+              clinicalAnchors: [],
+              publicationMeshUi: [ROOT, CHILD],
+            }
+          : source(i),
         ...(escalated
           ? { matched_queries: [["lexicalAdmit", "meshAdmit"], ["meshAdmit"], [], undefined][i] }
           : {}),
-        ...(i === 0
-          ? { highlight: { preferredName: ["<mark>Person</mark> 0"] } }
-          : i === 1
-            ? { highlight: { overview: ["Studies <mark>heart</mark> failure."] } }
-            : {}),
+        ...(state.tagOnlyHits
+          ? {}
+          : i === 0
+            ? { highlight: { preferredName: ["<mark>Person</mark> 0"] } }
+            : i === 1
+              ? { highlight: { overview: ["Studies <mark>heart</mark> failure."] } }
+              : {}),
       })),
     },
     ...(body.aggs
@@ -137,7 +151,7 @@ vi.mock("@/lib/search", async (importOriginal) => ({
                     }
                   : {}),
                 mention: {
-                  doc_count: i,
+                  doc_count: state.tagOnlyHits ? 0 : i,
                   maxYear: { value: i ? 2023 : null },
                   top: topHits(`2${i}`),
                 },
@@ -318,6 +332,12 @@ const probes: Record<string, Probe> = {
     reasonFromDoc: true,
     lexicalTotal: 3,
   },
+  "concept, sparse, tag is the only evidence": {
+    ...concept,
+    q: "tylenol",
+    lexicalTotal: 3,
+    tagOnlyHits: true,
+  },
   "concept, sparse, ambiguous": { ...concept, q: "tylenol", meshAmbiguous: true, lexicalTotal: 3 },
   "concept scope": {
     ...concept,
@@ -408,9 +428,10 @@ async function run({
   lexicalTotal = 500,
   lookupsEmpty = false,
   toolsFail = false,
+  tagOnlyHits = false,
   ...opts
 }: Probe) {
-  Object.assign(state, { sent: [], lexicalTotal, lookupsEmpty, toolsFail });
+  Object.assign(state, { sent: [], lexicalTotal, lookupsEmpty, toolsFail, tagOnlyHits });
   // Cloned so a mutated input could not leak between runs.
   const result = JSON.stringify(await searchPeople(structuredClone(opts)));
   return { requests: state.sent, result };
