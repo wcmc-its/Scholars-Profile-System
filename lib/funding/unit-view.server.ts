@@ -213,6 +213,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
       name: p.preferredName,
       sort: extractLastNameSort(p.preferredName),
       slug: p.slug,
+      title: p.primaryTitle,
       division: p.division?.name ?? null,
       units: inUnit.flatMap((u, i) => (u.has(cwid) ? [i] : [])),
     };

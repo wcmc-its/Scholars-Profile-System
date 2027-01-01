@@ -64,6 +64,7 @@ export default async function FundingInsightsPage({
           grants={grants}
           use={use}
           pipeline={session.isSuperuser}
+          superuser={session.isSuperuser}
           today={today}
           initial={Object.fromEntries(
             Object.entries(params).flatMap(([k, v]) =>

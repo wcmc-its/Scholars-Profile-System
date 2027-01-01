@@ -10,6 +10,7 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { MessagePreview, copyMessage, downloadEml } from "@/components/edit/matcha-targeted-dialog";
+import { DownloadMatches } from "@/components/edit/funding-download";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/lib/edit/matcha-email";
@@ -166,9 +167,12 @@ export function FundingUnitView({ view, today, viewer }: { view: UnitView; today
 
   return (
     <div className="mx-auto max-w-[920px]">
-      <h1 className="text-2xl leading-tight font-semibold">
-        Funding opportunities for {units.length <= 3 ? units.join(", ") : `${units.length} units`}
-      </h1>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h1 className="text-2xl leading-tight font-semibold">
+          Funding opportunities for {units.length <= 3 ? units.join(", ") : `${units.length} units`}
+        </h1>
+        {view.grants.some((g) => [...g.strong, ...g.look].some((m) => m.why)) ? <DownloadMatches /> : null}
+      </div>
       <p className={`${MUTED} mt-1`}>
         AI suggestions for full-time faculty.{" "}
         {view.read < view.total ? `${fmt(view.read)} of ${fmt(view.total)} grants compared so far. ` : ""}

@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
+import { DownloadMatches } from "@/components/edit/funding-download";
 import { GrantBestPeople, useGrantPeople } from "@/components/edit/grant-best-people";
 import {
   Dialog,
@@ -65,6 +66,7 @@ export function FundingInsights({
   grants,
   use,
   pipeline,
+  superuser = false,
   today,
   initial,
 }: {
@@ -72,6 +74,8 @@ export function FundingInsights({
   use: FundingUse | null;
   /** The viewer may see Pipeline health. The server sends its grants only then. */
   pipeline: boolean;
+  /** May download the whole school's matches. The route checks again. */
+  superuser?: boolean;
   today: string;
   initial: InsightParams;
 }) {
@@ -116,9 +120,12 @@ export function FundingInsights({
 
   return (
     <>
-      <h1 className="text-[30px] leading-tight font-semibold tracking-[-.01em]">
-        Funding Opportunities
-      </h1>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h1 className="text-[30px] leading-tight font-semibold tracking-[-.01em]">
+          Funding Opportunities
+        </h1>
+        {superuser ? <DownloadMatches /> : null}
+      </div>
       <p className={`${MUTED} mt-1 mb-4 text-sm`}>
         Are open grants reaching the right faculty while there is still time to apply? To look for a
         grant, use{" "}

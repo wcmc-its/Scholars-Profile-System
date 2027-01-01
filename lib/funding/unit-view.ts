@@ -9,6 +9,7 @@ export type UnitPerson = {
   /** Last name first, for sorting. */
   sort: string;
   slug: string;
+  title: string | null;
   division: string | null;
   /** Indexes into `UnitView.units`. */
   units: number[];
