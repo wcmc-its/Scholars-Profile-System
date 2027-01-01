@@ -759,8 +759,8 @@ function Pipeline({
   open: Open;
 }) {
   const rows = [...grants].sort(byDeadline);
-  const federal = rows.filter((g) => g.federal);
-  const other = rows.filter((g) => !g.federal);
+  const federal = rows.filter((g) => g.grantsGov);
+  const other = rows.filter((g) => !g.grantsGov);
   const parts = [
     {
       label: "On our list within a week of posting",
@@ -841,7 +841,7 @@ function Pipeline({
             parts={parts}
           />
           <Weeks
-            title="Foundations, societies and others"
+            title="Every other source"
             note={<span>No posting date, so we can&rsquo;t say if these were on time</span>}
             weeks={weeks}
             week={week}

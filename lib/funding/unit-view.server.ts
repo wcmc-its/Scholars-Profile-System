@@ -87,6 +87,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
         slug: true,
         preferredName: true,
         primaryTitle: true,
+        department: { select: { name: true } },
         division: { select: { name: true } },
         appointments: { select: { title: true, startDate: true, endDate: true } },
       },
@@ -214,6 +215,7 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
       sort: extractLastNameSort(p.preferredName),
       slug: p.slug,
       title: p.primaryTitle,
+      department: p.department?.name ?? null,
       division: p.division?.name ?? null,
       units: inUnit.flatMap((u, i) => (u.has(cwid) ? [i] : [])),
     };

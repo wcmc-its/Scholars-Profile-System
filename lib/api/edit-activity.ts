@@ -692,12 +692,14 @@ export async function resolveEntityNames(
   summary: NamedRows,
 ): Promise<Record<string, string>> {
   const ids = { center: new Set<string>(), core: new Set<string>() };
+  const out: Record<string, string> = {};
   const add = (type: string, id: string) => {
+    // The download has no record of its own: its id is only "export".
+    if (type === "funding_match") out[`${type}:${id}`] = "Funding matches";
     if (type === "center" || type === "core") ids[type].add(id);
   };
   for (const e of summary.topEntities) add(e.entityType, e.entityId);
   for (const r of summary.recent) add(r.entityType, r.entityId);
-  const out: Record<string, string> = {};
   const [centers, cores] = await Promise.all([
     ids.center.size && client.center
       ? client.center.findMany({
