@@ -394,11 +394,12 @@ describe("the page", () => {
     show([grant({ strong: names.map(noReason) })], { people: Object.fromEntries(names.map((n) => [n, person(`Person ${n}`)])) });
     fireEvent.click(screen.getByRole("button", { name: /^Show 9 more/ }));
     await waitFor(() => expect(screen.getAllByText("Related work not loaded")).toHaveLength(12));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // The card hears from its rows one render later.
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getAllByText(/^Paper: Work by/)).toHaveLength(12));
-    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("leaves out the worth-a-look people with nothing found, and says how many", async () => {
