@@ -7,7 +7,7 @@
  * `SCHOLAR_EXPORT_CAP` and both list-cap notes. Fixture people are invented.
  */
 import ExcelJS from "exceljs";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} }, prisma: {} }));
 
@@ -26,6 +26,10 @@ import type { MentoredPublicationsReport } from "@/lib/edit/mentored-publication
 import { buildMentoredPublicationsWorkbook } from "@/lib/edit/mentored-publications-xlsx";
 
 const AT = new Date("2026-09-24T00:00:00Z");
+
+// Report 9's default years end at the current year, so the clock is part of its output.
+beforeAll(() => void vi.useFakeTimers({ toFake: ["Date"], now: AT }));
+afterAll(() => void vi.useRealTimers());
 
 async function dump(buf: Buffer) {
   const wb = new ExcelJS.Workbook();
