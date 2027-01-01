@@ -189,6 +189,7 @@ import {
   type EligBadge,
 } from "@/components/edit/matcha/shared";
 import { useBriefs } from "@/components/edit/matcha/use-briefs";
+import { useSearchHistory } from "@/components/edit/matcha/use-search-history";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
 import {
   careerStageLabel,
@@ -235,10 +236,6 @@ type Status =
   | { kind: "loading" }
   | { kind: "ok" }
   | { kind: "error"; message: string };
-
-/** Whose retained searches this list holds — the SERVER's verdict, not a second one derived from
- *  the page's session (§9). `"all"` only for a superuser; everything else is the viewer's own. */
-type HistoryScope = "all" | "own";
 
 /** Facet groups stay scannable: top-N by researcher coverage. As a vertical checkbox panel
  *  (rather than the old wrapping chip row) an uncapped department list runs to ~20 rows on a
@@ -672,17 +669,6 @@ export function MatchaPanel({
   // above; unused (always false, nothing reads it) on `/edit/matcha`, where the paste stays
   // inline.
   const [showSource, setShowSource] = useState(false);
-  const [history, setHistory] = useState<Submission[]>([]);
-  /** Defaults to `"own"` so a response without a `scope` never renders a submitter column the
-   *  server did not authorise — the same fail-closed direction the route's `where` takes. */
-  const [historyScope, setHistoryScope] = useState<HistoryScope>("own");
-  // Recent-searches drawer (Matcha.dc.html) — one controlled Sheet, opened from every path.
-  // Its search, scope and per-row menu/confirm state touch nothing else on the page.
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerQuery, setDrawerQuery] = useState("");
-  const [drawerScope, setDrawerScope] = useState<"everyone" | "mine">("everyone");
-  const [recentMenuFor, setRecentMenuFor] = useState<string | null>(null);
-  const [recentConfirmFor, setRecentConfirmFor] = useState<string | null>(null);
   const [deptSel, setDeptSel] = useState<ReadonlySet<string>>(new Set());
   const [conceptSel, setConceptSel] = useState<ReadonlySet<string>>(new Set());
   const [ctlOnly, setCtlOnly] = useState(false);
@@ -812,6 +798,25 @@ export function MatchaPanel({
   // would mark words that never produced these concepts (and, after a history replay, a
   // different paste entirely).
   const [matchedText, setMatchedText] = useState("");
+  const {
+    history,
+    historyScope,
+    loadHistory,
+    deleteSubmission,
+    relabelHistory,
+    drawerOpen,
+    setDrawerOpen,
+    drawerQuery,
+    setDrawerQuery,
+    drawerScope,
+    setDrawerScope,
+    recentMenuFor,
+    setRecentMenuFor,
+    recentConfirmFor,
+    setRecentConfirmFor,
+    closeRecentDrawer,
+    drawerRows,
+  } = useSearchHistory({ matchedText });
   // #1696 — THE RANKING RUN'S IDENTITY. Bumped once per successful search, and threaded down to
   // each row as the reset key for its per-card `claimedPmids` set + its evidence-block keys.
   //
@@ -960,32 +965,6 @@ export function MatchaPanel({
   }, [factParts, factsKey, candidates, purpose, factOnTopic]);
   const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
-  // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
-  // outright rather than sitting beside it: the server list does everything the private one did
-  // (read back a past paste, re-run it) and adds the thing it could not — a delete that actually
-  // erases the sponsor's words rather than clearing one browser. Two histories would have been
-  // two sources of truth for the same question.
-  //
-  // §9 — THE LIST IS SCOPED SERVER-SIDE. It once carried every officer's searches to anyone on
-  // this surface; a superuser still sees that, and everybody else now gets only their own. The
-  // client does not filter — it renders what the route decided it may see, and `scope` says
-  // which of the two lists this is.
-  const loadHistory = useCallback(async () => {
-    try {
-      const r = await fetch("/api/edit/matcha", { credentials: "same-origin" });
-      if (!r.ok) return; // a failed history load must never disturb the matcher
-      const data = (await r.json()) as { submissions?: Submission[]; scope?: HistoryScope };
-      setHistory(data.submissions ?? []);
-      setHistoryScope(data.scope === "all" ? "all" : "own");
-    } catch {
-      /* offline / transient — the list is a convenience, not the product. */
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadHistory();
-  }, [loadHistory]);
-
   // Grant Matcha — when seeded with an opportunity's text, run the ask once on mount so the
   // officer lands on the extracted concepts + ranked researchers. Mount-only by design: the
   // find-researchers MatchedView remounts this per opportunity (via its `key`), so a fresh
@@ -996,20 +975,6 @@ export function MatchaPanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function deleteSubmission(id: string) {
-    try {
-      const r = await fetch("/api/edit/matcha", {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ submissionId: id }),
-      });
-      if (r.ok) setHistory((prev) => prev.filter((h) => h.id !== id));
-    } catch {
-      /* ignore — the row stays listed, and the next load will show the truth. */
-    }
-  }
 
   /** `resetBriefs`, plus the report prompt and the rename box, which belong to the last run too. */
   function startBriefsFor(...args: Parameters<typeof resetBriefs>) {
@@ -1044,13 +1009,6 @@ export function MatchaPanel({
     } catch {
       setRenameError(true);
     }
-  }
-
-  /** Recent lists one entry per paste; relabel the one this run belongs to. */
-  function relabelHistory(sid: string, title: string | null) {
-    setHistory((prev) =>
-      prev.map((h) => (h.id === sid || h.description === matchedText ? { ...h, title } : h)),
-    );
   }
 
   /** Correct who is asking (PATCH /api/edit/matcha `{ submissionId, requester }`). Empty reverts
@@ -2582,17 +2540,6 @@ export function MatchaPanel({
     }
   }
 
-  // #6d retained searches — the "Recent searches" drawer (Matcha.dc.html). ONE controlled shadcn
-  // Sheet (no hand-rolled overlay/focus-trap), opened from a "Recent searches (N)" button on every
-  // path: the page header while idle, the read-only ask card once a search has committed (grant
-  // and email paths), and the idle inline list's "Show all N searches". The retention notice lives
-  // in the drawer header, where #6d requires it be said.
-  function closeRecentDrawer() {
-    setDrawerOpen(false);
-    setRecentMenuFor(null);
-    setRecentConfirmFor(null);
-  }
-
   /** Open results / Run again — the existing replay: set the textarea, run it. Open results is
    *  served from the stored run when one exists; Run again forces a fresh computation. Either way
    *  the drawer closes so the results are visible (D10 — the ask opens Full). */
@@ -2663,20 +2610,11 @@ export function MatchaPanel({
       </Button>
     ) : null;
 
-  // The drawer's own filters. Search covers the title and the pasted text everywhere, and the
-  // submitter's name only in the admin view (§10 — elsewhere the name is never shown, so matching
-  // on it would surface rows for a reason the officer cannot see). Mine is offered only when the
-  // server says this list holds other people's searches.
-  const drawerQ = drawerQuery.trim().toLowerCase();
-  const drawerRows = history.filter((h) => {
-    if (historyScope === "all" && drawerScope === "mine" && h.mine !== true) return false;
-    if (!drawerQ) return true;
-    const hay = [h.title ?? "", h.description, historyScope === "all" ? h.submittedByName : ""]
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(drawerQ);
-  });
-
+  // #6d retained searches — the "Recent searches" drawer (Matcha.dc.html). ONE controlled shadcn
+  // Sheet (no hand-rolled overlay/focus-trap), opened from a "Recent searches (N)" button on every
+  // path: the page header while idle, the read-only ask card once a search has committed (grant
+  // and email paths), and the idle inline list's "Show all N searches". The retention notice lives
+  // in the drawer header, where #6d requires it be said.
   const historyDrawer = (
     <Sheet open={drawerOpen} onOpenChange={(o) => (o ? setDrawerOpen(true) : closeRecentDrawer())}>
       <SheetContent data-slot="matcha-history" className="gap-0">
