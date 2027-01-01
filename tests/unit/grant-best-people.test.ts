@@ -251,6 +251,19 @@ describe("evidence", () => {
     expect(found("Examplimab for solid tumors")).toEqual([old.title]);
     expect(found("Oncology identification and developmental approaches")).toEqual([]);
   });
+  it("gives each work its identifier, and a link only where there is a public record", () => {
+    const grant = (o: object) => ({ title: "Ketamine", role: "PI", endDate: "2099-01-01", funder: "NIMH", awardNumber: "x", coreProjectNum: null, nihIc: null, applId: null, ...o });
+    const trial = (o: object) => ({ title: "Ketamine", role: "Principal Investigator", isActive: true, protocolNumber: "19-01", nctNumber: null, ...o });
+    const ref = (over: object) => evidenceFor("Ketamine", p(over)).map((e) => [e.ref, e.href])[0];
+    expect(ref({ grants: [grant({ coreProjectNum: "R01MH000001", nihIc: "MH", applId: 7 })] })).toEqual([
+      "NIH R01MH000001", "https://reporter.nih.gov/project-details/7",
+    ]);
+    expect(ref({ grants: [grant({ coreProjectNum: "NU58DP000001", funder: "CDC", awardNumber: "NU58" })] })).toEqual(["CDC, NU58", undefined]);
+    expect(ref({ clinicalTrials: [trial({ nctNumber: "NCT00000001" })] })).toEqual(["NCT00000001", "https://clinicaltrials.gov/study/NCT00000001"]);
+    expect(ref({ clinicalTrials: [trial({})] })).toEqual(["Protocol 19-01", undefined]);
+    expect(ref({ publications: [{ title: "Ketamine", pmid: "12", doi: "10.1/a" }] })).toEqual(["PMID 12", "https://pubmed.ncbi.nlm.nih.gov/12/"]);
+    expect(ref({ publications: [{ title: "Ketamine", pmid: "OPENALEX:W1", doi: "10.1/a" }] })).toEqual(["DOI 10.1/a", "https://doi.org/10.1/a"]);
+  });
   it("is empty when no word matches", () => {
     expect(evidenceFor("Depression trials", p({ publications: [{ title: "Clinical trials of kidney disease" }] }))).toEqual([]);
   });

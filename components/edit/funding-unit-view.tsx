@@ -6,7 +6,7 @@
  * arrive with the page. Related work loads for the rows on screen only, because it needs a
  * person's whole profile. No scores, places or rejected matches. Design: Paul, 2027-01-01.
  */
-import { ChevronDown, CircleAlert } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -19,9 +19,11 @@ import {
   MatchFollowUp,
   useMatchFeedback,
 } from "@/components/edit/grant-match-feedback";
+import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/lib/edit/matcha-email";
+import { layOutFunderText } from "@/lib/funding/funder-text";
 import { daysBetween } from "@/lib/funding/insights";
 import {
   dateLine,
@@ -720,6 +722,213 @@ function PersonRows({
   });
 }
 
+/** A link out, always in a new tab. */
+const Out = ({ href, className = LINK, children }: { href: string; className?: string; children: ReactNode }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+    {children}
+    <ArrowUpRight aria-hidden className="ml-0.5 inline size-3.5 align-[-2px]" />
+    <span className="sr-only"> (opens in a new tab)</span>
+  </a>
+);
+
+/** From the public grant route, which leaves out Weill Cornell's own limits: those came with the page. */
+type FunderDetails = {
+  synopsis: string | null;
+  eligibilityRaw: string | null;
+  numberOfAwards: number | null;
+  estimatedFunding: number | null;
+  awardCeiling: number | null;
+  awardFloor: number | null;
+  openDate: string | null;
+  lastConfirmed: string | null;
+};
+
+const FunderText = ({ blocks }: { blocks: ReturnType<typeof layOutFunderText> }) => (
+  <div className="mt-2 space-y-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
+    {blocks.map((b, i) =>
+      "items" in b ? (
+        // An "ol" keeps the funder's own "(1)".
+        <ul key={i} className={`space-y-1.5 ${b.type === "ul" ? "list-disc pl-5" : "pl-2"}`}>
+          {b.items.map((t, n) => (
+            <li key={n}>{t}</li>
+          ))}
+        </ul>
+      ) : b.type === "h" ? (
+        <h4 key={i} className="text-muted-foreground text-[13px] font-semibold">
+          {b.text}
+        </h4>
+      ) : (
+        <p key={i} className="text-pretty">
+          {b.text}
+        </p>
+      ),
+    )}
+  </div>
+);
+
+/** One grant in full: who fits and their related work, then the funder's own words. Mockup approved 2027-01-01. */
+function GrantDetails({ g, title, people }: { g: UnitGrant; title: string; people: Record<string, UnitPerson> }) {
+  const strong = g.strong.length > 0;
+  const all = strong ? g.strong : g.look;
+  const [everyone, setEveryone] = useState(false);
+  const shown = everyone ? all : all.slice(0, ROWS);
+  // `why: null` asks for everyone's work, also where we wrote a reason.
+  const [evidence, retry] = useEvidence(shown.map((m) => ({ ...m, why: null })), true, "&for=email");
+  const notLoaded = (["stale", "failed"] as const).find((w) => shown.some((m) => evidence[m.cwid] === w));
+  const [funder, setFunder] = useState<FunderDetails | "failed" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    fetch(`/api/opportunities/${encodeURIComponent(g.id)}`)
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const row = (await r.json()) as FunderDetails;
+        if (!gone) setFunder(row);
+      })
+      .catch((err) => {
+        console.warn("The funder's text didn't load", err);
+        if (!gone) setFunder("failed");
+      });
+    return () => {
+      gone = true;
+    };
+  }, [g.id, attempt]);
+  const f = typeof funder === "string" ? null : funder;
+  const facts = (
+    [
+      ["Awards expected", f?.numberOfAwards && fmt(f.numberOfAwards)],
+      ["Total funding", f?.estimatedFunding && formatUsd(f.estimatedFunding)],
+      ["Largest award", f?.awardCeiling && formatUsd(f.awardCeiling)],
+      ["Smallest award", f?.awardFloor && formatUsd(f.awardFloor)],
+      ["Opened", formatDue(f?.openDate ?? null)],
+      ["Checked on the funder’s page", formatDue(f?.lastConfirmed ?? null)],
+    ] as const
+  ).filter(([, v]) => v);
+  const who = f?.eligibilityRaw ? <FunderText blocks={layOutFunderText(f.eligibilityRaw)} /> : null;
+  const more = all.length - ROWS;
+  const h3 = "text-sm font-semibold";
+  return (
+    <>
+      <div className="border-apollo-border border-b py-4 pr-12 pl-4 sm:pl-6">
+        <DialogTitle className="leading-snug text-pretty [overflow-wrap:anywhere]">{title}</DialogTitle>
+        <DialogDescription className="mt-1 text-[13px]">
+          {g.sponsor} · {dateLine(g)}
+          {g.wcmDeadline && (!g.due || g.wcmDeadline < g.due) ? (
+            <b className="text-apollo-amber"> · {formatDue(g.wcmDeadline)} at Weill Cornell</b>
+          ) : null}
+        </DialogDescription>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <h3 className={h3}>{strong ? "Strong fits" : "Worth a look"} and their related work</h3>
+        {notLoaded ? (
+          <p role="alert" className={`${AMBER} mt-2`}>
+            <NotLoaded why={notLoaded} retry={retry} />
+          </p>
+        ) : null}
+        <ul aria-label="People and their related work">
+          {shown.map((m) => {
+            const related = evidence[m.cwid];
+            return (
+              <li key={m.cwid} className="border-apollo-border flex gap-3 border-b py-3.5">
+                <HeadshotAvatar cwid={m.cwid} preferredName={people[m.cwid].name} size="roster" />
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <p className="text-sm font-semibold">
+                    <PersonLink p={people[m.cwid]} />
+                  </p>
+                  {m.why ? <p className={`${MUTED} mt-0.5`}>{m.why}</p> : null}
+                  {m.flag ? <p className={`${AMBER} mt-0.5`}>{m.flag}</p> : null}
+                  {related === undefined || typeof related === "string" || related.length === 0 ? (
+                    <p className={`${MUTED} mt-1`}>
+                      {related === undefined
+                        ? "Loading related work…"
+                        : typeof related === "string"
+                          ? "Related work not loaded"
+                          : "No closely related work found"}
+                    </p>
+                  ) : (
+                    <ul className="border-apollo-slate-tint-border mt-1.5 space-y-2 border-l-2 pl-3 text-[13px]">
+                      {related.map((w) => (
+                        <li key={`${w.kind} ${w.title}`} className="sm:grid sm:grid-cols-[84px_minmax(0,1fr)]">
+                          <span className="text-muted-foreground">{w.kind}</span>
+                          <div>
+                            {w.href ? <Out href={w.href}>{w.title}</Out> : w.title}
+                            {w.ref ? <span className="text-muted-foreground block text-xs">{w.ref}</span> : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {more > 0 ? (
+          <button
+            type="button"
+            aria-expanded={everyone}
+            onClick={() => setEveryone(!everyone)}
+            className={`${LINK} mt-1 min-h-9 text-[13px] font-medium`}
+          >
+            {everyone ? "Show fewer" : strong ? `Show ${plural(more, "more strong fit")}` : `Show ${fmt(more)} more worth a look`}
+          </button>
+        ) : null}
+        <h3 className={`${h3} mt-6`}>What the funder says</h3>
+        {funder === null ? (
+          <p className={`${MUTED} mt-2`}>Loading…</p>
+        ) : funder === "failed" ? (
+          <p role="alert" className={`${AMBER} mt-2`}>
+            The funder&rsquo;s text didn&rsquo;t load.{" "}
+            <InlineButton
+              onClick={() => {
+                setFunder(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </InlineButton>
+          </p>
+        ) : funder.synopsis ? (
+          <FunderText blocks={layOutFunderText(funder.synopsis, g.title, g.sponsor)} />
+        ) : (
+          <p className={`${MUTED} mt-2`}>We have no text from the funder. See the call.</p>
+        )}
+        {who && g.federal ? (
+          // Long and mostly standard on federal grants.
+          <details className="mt-6">
+            <summary className={`${h3} cursor-pointer text-[var(--color-accent-slate)]`}>Who can apply, in the funder&rsquo;s words</summary>
+            {who}
+          </details>
+        ) : who ? (
+          <>
+            <h3 className={`${h3} mt-6`}>Who can apply, in the funder&rsquo;s words</h3>
+            {who}
+          </>
+        ) : null}
+        {facts.length > 0 ? (
+          <dl className="border-apollo-border mt-6 flex flex-wrap gap-x-8 gap-y-3 border-t pt-4 text-sm">
+            {facts.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-muted-foreground text-xs">{label}</dt>
+                <dd className="font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </div>
+      {g.url ? (
+        <div className="border-apollo-border border-t px-4 py-3 sm:px-6">
+          <Button asChild variant="outline" size="sm">
+            <Out href={g.url} className="">
+              Open the funder&rsquo;s page
+            </Out>
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function GrantCard({
   g,
   today,
@@ -815,7 +1024,24 @@ function GrantCard({
           ) : null;
         })}
       </div>
-      <div className="col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto">
+      <div className="col-start-2 row-start-1 flex items-start gap-2 sm:col-start-auto sm:row-start-auto">
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" size="sm" aria-label={`Details of ${g.title}`}>
+              Details
+            </Button>
+          </DialogTrigger>
+          <DialogContent
+            className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]"
+            // Otherwise it starts on "Show more", halfway down.
+            onOpenAutoFocus={(e) => {
+              e.preventDefault();
+              (e.currentTarget as HTMLElement).focus();
+            }}
+          >
+            <GrantDetails g={g} title={title} people={people} />
+          </DialogContent>
+        </Dialog>
         <Button type="button" variant="outline" size="sm" disabled={!onSend} onClick={() => onSend?.()} aria-label={`Send ${g.title}`}>
           Send
         </Button>
