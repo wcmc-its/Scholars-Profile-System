@@ -359,6 +359,27 @@ describe("the page", () => {
     expect(await screen.findByText(/Paper: Asthma in children/)).toBeTruthy();
   });
 
+  it("says it once for a long card, and one Try again reloads everyone", async () => {
+    let down = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const cwids = new URL(url, "http://x").searchParams.get("cwids")!.split(",");
+      return down
+        ? new Response("{}", { status: 500 })
+        : Response.json({ evidence: Object.fromEntries(cwids.map((c) => [c, [{ kind: "Paper", title: `Work by ${c}` }]])) });
+    }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Three rows, then groups of five and four, each with its own request.
+    const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+    show([grant({ strong: names.map(noReason) })], { people: Object.fromEntries(names.map((n) => [n, person(`Person ${n}`)])) });
+    fireEvent.click(screen.getByRole("button", { name: /^Show 9 more/ }));
+    await waitFor(() => expect(screen.getAllByText("Related work not loaded")).toHaveLength(12));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getAllByText(/^Paper: Work by/)).toHaveLength(12));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("leaves out the worth-a-look people with nothing found, and says how many", async () => {
     replies(() => Response.json({ evidence: { ann: [], bob: [] } }));
     show([grant({ strong: [noReason("ann")], look: [noReason("bob")] })]);

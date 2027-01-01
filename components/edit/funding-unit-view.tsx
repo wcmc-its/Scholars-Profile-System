@@ -599,7 +599,8 @@ const InlineButton = ({ onClick, children }: { onClick: () => void; children: Re
 );
 
 /** What to say when related work didn't arrive. */
-const NotLoaded = ({ why, retry }: { why: "failed" | "stale"; retry: () => void }) =>
+type NotLoadedWhy = "failed" | "stale";
+const NotLoaded = ({ why, retry }: { why: NotLoadedWhy; retry: () => void }) =>
   why === "stale" ? (
     <>
       Related work didn&rsquo;t load: your view or sign-in has changed.{" "}
@@ -619,6 +620,8 @@ function PersonRows({
   fb,
   leftOut,
   onLeftOut,
+  attempt,
+  onNotLoaded,
 }: {
   matches: UnitMatch[];
   strong: ReadonlySet<UnitMatch>;
@@ -626,6 +629,10 @@ function PersonRows({
   /** "Worth a look" people we found nothing for. The card keeps them, so closing it forgets nobody. */
   leftOut: ReadonlySet<string>;
   onLeftOut: (cwids: string[]) => void;
+  /** Goes up when the card's "Try again" is clicked. */
+  attempt: number;
+  /** Why related work is missing here, or null. The card says it once for all its rows. */
+  onNotLoaded: (first: string, why: NotLoadedWhy | null) => void;
   people: Record<string, UnitPerson>;
 }) {
   const [ref, seen] = useSeen();
@@ -637,6 +644,19 @@ function PersonRows({
     if (left) onLeftOut(left.split(","));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
+  useEffect(() => {
+    if (attempt > 0) retry();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+  const reasons = Object.values(evidence);
+  const why = (["stale", "failed"] as const).find((w) => reasons.includes(w)) ?? null;
+  const first = matches[0].cwid;
+  useEffect(() => {
+    onNotLoaded(first, why);
+    // Rows that are closed have nothing to say.
+    return () => onNotLoaded(first, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first, why]);
   return matches.filter((m) => !leftOut.has(m.cwid) && !nothing.includes(m.cwid)).map((m, i) => {
     const related = evidence[m.cwid];
     const row = { fb, opp: m.opp, cwid: m.cwid, name: people[m.cwid].name };
@@ -653,7 +673,7 @@ function PersonRows({
             (related === undefined ? (
               "Loading related work…"
             ) : typeof related === "string" ? (
-              <NotLoaded why={related} retry={retry} />
+              "Related work not loaded"
             ) : related[0] ? (
               `${related[0].kind}: ${cut(related[0].title)}`
             ) : (
@@ -696,6 +716,10 @@ function GrantCard({
   onSend: (() => void) | null;
 }) {
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  /** By the first person of each group of rows. */
+  const [notLoaded, setNotLoaded] = useState<Record<string, NotLoadedWhy | null>>({});
+  const [attempt, setAttempt] = useState(0);
+  const why = (["stale", "failed"] as const).find((w) => Object.values(notLoaded).includes(w));
   const { title, tags } = titleParts(g.title);
   // Only a grant with no strong fit shows its weaker ones before it is opened.
   const first = (g.strong.length > 0 ? g.strong : g.look).slice(0, ROWS);
@@ -772,6 +796,11 @@ function GrantCard({
         </Button>
       </div>
       <div className="col-span-2 row-start-3 sm:col-start-2 sm:row-start-auto">
+        {why ? (
+          <p role="alert" className={`${AMBER} border-apollo-border border-t py-2`}>
+            <NotLoaded why={why} retry={() => setAttempt((n) => n + 1)} />
+          </p>
+        ) : null}
         <ul aria-label="People">
           {shown.map((matches) => (
             <PersonRows
@@ -782,6 +811,8 @@ function GrantCard({
               fb={fb}
               leftOut={leftOut}
               onLeftOut={(cwids) => setLeftOut((had) => new Set([...had, ...cwids]))}
+              attempt={attempt}
+              onNotLoaded={(first, w) => setNotLoaded((had) => ({ ...had, [first]: w }))}
             />
           ))}
         </ul>
