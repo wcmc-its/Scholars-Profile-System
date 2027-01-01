@@ -31,7 +31,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { GET } from "@/app/api/edit/grant-recs/matches/route";
-import { closedToFaculty, tooSenior, withNihCodes, timeLimit, yearsAllowed } from "@/lib/grant-match/eligibility";
+import { closedToFaculty, needsCheck, tooSenior, withNihCodes, timeLimit, yearsAllowed } from "@/lib/grant-match/eligibility";
 
 const eligibility = {
   school: "yes", trainee: "?", aimed: "no", staff: "?", early: "?", senior: "?",
@@ -217,5 +217,24 @@ describe("career-stage rule", () => {
   it("closes calls that need a nomination from an NCCN member", () => {
     const e = { ...eligibility, school: "?" as const, member: "NCCN Member Institution (nominating)" };
     expect(closedToFaculty(withNihCodes(e, "Young Investigator Awards", null))).toBe("our school can't apply");
+  });
+});
+
+describe("needsCheck", () => {
+  const check = (who: string, e: object = {}) => needsCheck({ ...eligibility, ...e }, who);
+  it("says to check a limit that many faculty won't meet", () => {
+    expect(check("ACAAI members", { member: "ACAAI" })).toBe(true);
+    expect(check("Within 5 years of training", { window: "within 5 years of training" })).toBe(true);
+    expect(check("Assistant professors", { early: "yes", senior: "no" })).toBe(true);
+    expect(check("Associate professors; no full professors", { early: "no", senior: "no" })).toBe(true);
+    for (const who of ["Clinician scientists holding NIH K08 awards", "Current NIH awardees", "K01 award holders", "PIs with an active grant"])
+      expect(check(who), who).toBe(true);
+  });
+  it("says nothing for a degree, a faculty job, or text that is no limit", () => {
+    for (const who of ["Researchers holding an MD, PhD, or MD/PhD", "Anesthesiology faculty members of any rank", "Fellows only if holding a faculty-level appointment", "Collaboration among at least two institutions"])
+      expect(check(who), who).toBe(false);
+    expect(check("MD or PhD", { window: "Must hold an M.D. by the deadline" })).toBe(false);
+    expect(check("MD or PhD", { window: "?" })).toBe(false);
+    expect(check("", { member: "ACAAI" })).toBe(false);
   });
 });

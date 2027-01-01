@@ -166,6 +166,10 @@ export function FundingUnitView({
     : found;
   const rows = ofType(anyType, filters.type);
   const groups = groupsOf(rows);
+  const soon = groups.strong.filter((g) => isUrgent(g, today));
+  const later = groups.strong.filter((g) => !isUrgent(g, today));
+  // Closed, unless nothing else would show.
+  const soonOpen = open.soon ?? later.length === 0;
   // Counted over every strong fit the filters show, whether or not the list is narrowed to what is left.
   const fits = groupsOf(ofType(found, filters.type)).strong.flatMap((g) => g.strong.map((m) => matchKey(m.opp, m.cwid)));
   const unanswered = fits.filter((key) => !fb.get(key));
@@ -271,24 +275,27 @@ export function FundingUnitView({
 
   return (
     <div className="mx-auto max-w-[1040px]">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <h1 className="text-[30px] leading-tight font-semibold tracking-tight">
-          Funding opportunities for {units.length <= 3 ? units.join(", ") : `${units.length} units`}
-        </h1>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-[1_1_320px]">
+          <h1 className="text-[30px] leading-tight font-semibold tracking-tight">
+            Funding opportunities for {units.length <= 3 ? units.join(", ") : `${units.length} units`}
+          </h1>
+          <p className={`${MUTED} mt-1`}>
+            AI suggestions for full-time faculty.{" "}
+            {view.read < view.total ? `${fmt(view.read)} of ${fmt(view.total)} grants compared so far. ` : ""}
+            <button type="button" aria-expanded={Boolean(open.how)} onClick={() => toggle("how")} className={LINK}>
+              How matching works
+            </button>
+          </p>
+        </div>
         {view.grants.some((g) => [...g.strong, ...g.look].some((m) => m.why)) ? <DownloadMatches /> : null}
       </div>
-      <p className={`${MUTED} mt-1`}>
-        AI suggestions for full-time faculty.{" "}
-        {view.read < view.total ? `${fmt(view.read)} of ${fmt(view.total)} grants compared so far. ` : ""}
-        <button type="button" aria-expanded={Boolean(open.how)} onClick={() => toggle("how")} className={LINK}>
-          How matching works
-        </button>
-      </p>
       {open.how ? (
         <p className={`${MUTED} mt-2 max-w-[78ch]`}>
           AI reads each open grant and compares it with every full-time faculty member&rsquo;s papers, grants and
           trials. In a small check on cancer grants, judged by AI, about 6 to 9 in 10 strong fits were worth sending,
-          and about 3 in 10 marked &ldquo;worth a look&rdquo;. Someone with no suggestion may still have a good match.
+          and about 3 in 10 marked &ldquo;worth a look&rdquo;. The first people on each grant are usually the closest
+          fits. Someone with no suggestion may still have a good match.
           To see every grant, use{" "}
           <Link href="/edit/funding" className={LINK}>
             Browse grants
@@ -417,8 +424,21 @@ export function FundingUnitView({
               "Tell us if a match is right: it is optional, and only you and the Scholars team see your answers."
             )}
           </p>
+          {soon.length > 0 ? (
+            <section aria-label="Closing soon" className="border-apollo-border-strong mt-4 border-y">
+              <Fold
+                open={soonOpen}
+                onClick={() => setOpen((o) => ({ ...o, soon: !soonOpen }))}
+                className="w-full py-3 font-semibold"
+              >
+                Closing soon{" "}
+                <span className={`${MUTED} ml-1 font-normal`}>{plural(soon.length, "grant")}, due within two weeks</span>
+              </Fold>
+              {soonOpen ? <div className="pb-4">{list(soon, "soon")}</div> : null}
+            </section>
+          ) : null}
           {groups.strong.length > 0 ? (
-            list(groups.strong, "strong")
+            list(later, "strong")
           ) : (
             <div role="status" className="border-apollo-border bg-apollo-surface mt-6 rounded-xl border p-8 text-center text-sm">
               <p>{nothing}</p>
@@ -533,6 +553,11 @@ function Deadline({ g, today }: { g: UnitGrant; today: string }) {
           {g.forecast ? "Expected" : timeLeft(days)}
         </span>
       )}
+      {g.wcmDeadline && g.wcmDeadline < g.due ? (
+        <span className="text-apollo-amber block text-xs leading-4 font-semibold">
+          {formatDue(g.wcmDeadline)} at Weill Cornell
+        </span>
+      ) : null}
     </>
   );
 }
