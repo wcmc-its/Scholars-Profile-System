@@ -137,7 +137,7 @@ Find the closest match and go to its playbook. The severity tells you how fast t
 | Public URL | https://scholars.weill.cornell.edu | https://scholars-staging.weill.cornell.edu |
 | AWS account and region | `665083158573`, us-east-1 (DR: us-west-2) | Same account and region, separated by name prefix |
 | ECS cluster / service | `sps-cluster-prod` / `sps-app-prod` | `sps-cluster-staging` / `sps-app-staging` |
-| Normal task count | 2 (autoscales up to 6) | 1 (up to 3) |
+| Normal task count | 4 (autoscales up to 8) | 1 (up to 3) |
 | Reliability dashboard | `sps-reliability-prod` | `sps-reliability-staging` |
 | App logs | `/aws/ecs/sps-app-prod` | `/aws/ecs/sps-app-staging` |
 | ETL logs | `/aws/ecs/sps-etl-prod` | `/aws/ecs/sps-etl-staging` |
@@ -215,7 +215,7 @@ Service owner. For NetScaler or network faults, WCM networking.
 
 - Deploy `Sps-Edge-<env>` before `Sps-App-<env>` in an origin backout. CloudFront would connect to a closed port and every dynamic request would fail.
 - Point the CloudFront origin at the ALB DNS name with https-only in the console. The certificate won't match and every request returns 502.
-- Run a bare `cdk deploy` on EdgeStack. It strips the WAF, the certificate and the custom domain.
+- Deploy EdgeStack without `--exclusively` and `-c env=<env>`, or without reading the diff first. See [Change CloudFront safely](#change-cloudfront-edgestack-safely).
 
 **ESCALATE**
 
@@ -807,22 +807,21 @@ npx cdk deploy --exclusively Sps-App-$ENV -c env=$ENV -c appImageDigest="$digest
 #### Change CloudFront (EdgeStack) safely
 
 > [!WARNING]
-> **A bare `cdk deploy` of EdgeStack strips the WAF, the certificate and the custom domain**
+> **Read the diff before every EdgeStack deploy**
 >
-> Always run the diff with `--strict` and every context flag, and confirm it destroys **nothing**: no WebACL, IPSet, Aliases or ViewerCertificate. If a change adds a new reference between stacks, deploy `Sps-App-<env>` **first**, then `Sps-Edge-<env>`.
+> Confirm it destroys **nothing**: no WebACL, IPSet, Aliases or ViewerCertificate. Always pass `-c env=<env>` (without it, CDK builds staging) and `--exclusively` (without it, CDK also deploys `Sps-App-<env>`). If a change adds a new reference between stacks, deploy `Sps-App-<env>` **first**, then `Sps-Edge-<env>`.
 
 ```bash
-npx cdk diff --strict --exclusively Sps-Edge-$ENV \
-  -c env=$ENV -c edgeCustomDomain=<domain> \
-  -c edgeCertArn=<acm-arn-in-us-east-1> \
-  -c edgeAllowedCidrs=<WCM campus CIDRs, from SSM /sps/<env>/edge/allowed-cidrs>
+npx cdk diff --strict --method=template --exclusively Sps-Edge-$ENV -c env=$ENV
 # confirm: no destroy or Removed lines. Then:
-npx cdk deploy --require-approval never --exclusively Sps-Edge-$ENV <same -c flags>
+npx cdk deploy --require-approval never --exclusively Sps-Edge-$ENV -c env=$ENV
 ```
+
+The domain and certificate come from `cdk/lib/config.ts`, and the WCM address list from SSM, so no other `-c` flags are needed. `--strict` may also show text-only changes where a description contains a non-ASCII character; those are harmless.
 
 ### Restart, stop, start and scale
 
-Cluster `sps-cluster-<env>`, service `sps-app-<env>`. Normal size: prod 2 tasks (up to 6), staging 1 task (up to 3).
+Cluster `sps-cluster-<env>`, service `sps-app-<env>`. Normal size: prod 4 tasks (up to 8), staging 1 task (up to 3).
 
 **Restart in place** (same image, fresh tasks; re-reads secrets):
 
@@ -844,7 +843,7 @@ Drains all tasks in about 30 seconds; CloudFront then returns 503. **On prod thi
 
 ```bash
 aws ecs update-service --cluster sps-cluster-$ENV \
-  --service sps-app-$ENV --desired-count 2  # 1 for staging
+  --service sps-app-$ENV --desired-count 4  # 1 for staging
 ```
 
 - **Autoscaling** is attached only when the desired count is above 0. It targets 60% CPU and 1,000 requests per task (scale out after 60 s, scale in after 300 s). Both numbers are placeholders until load testing (#554).
@@ -1137,11 +1136,11 @@ Regenerate with `npm run diagrams` after any topology change. Where a diagram an
 
 ### Environments and sizing
 
-From [`cdk/lib/config.ts`](../cdk/lib/config.ts) as of 2026-11-09.
+From [`cdk/lib/config.ts`](../cdk/lib/config.ts) as of 2026-11-09; app tasks rechecked 2027-01-01.
 
 | | Production | Staging |
 |---|---|---|
-| App tasks (ECS Fargate) | 2 tasks of 2 vCPU / 4 GB; autoscale 2 to 6 | 1 task of 1 vCPU / 2 GB; up to 3 |
+| App tasks (ECS Fargate) | 4 tasks of 2 vCPU / 4 GB; autoscale 4 to 8 | 1 task of 1 vCPU / 2 GB; up to 3 |
 | ETL tasks | 2 vCPU / 8 GB per run | Same |
 | Migration task | 0.5 vCPU / 1 GB | Same |
 | Aurora MySQL Serverless v2 (`VER_3_08_0`) | 1 to 8 ACU; writer plus 1 reader | 0.5 to 4 ACU; writer only |
