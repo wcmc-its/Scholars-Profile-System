@@ -142,7 +142,6 @@ import {
 } from "@/lib/edit/matcha-export";
 import { methodologyHref } from "@/lib/methodology-anchors";
 import {
-  briefAngle,
   requestMethodLabels,
   briefWhy,
   firstSentence,
@@ -150,11 +149,10 @@ import {
 import {
   MAILTO_SOFT_LIMIT,
   addressList,
-  buildGroupEmail,
   buildMailto,
   emailFocus,
 } from "@/lib/edit/matcha-email";
-import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
+import { TargetedEmailDialog } from "@/components/edit/matcha-targeted-dialog";
 import {
   formatBriefDate,
   type BriefRowProps,
@@ -188,12 +186,22 @@ import {
 } from "@/components/edit/matcha/shared";
 import { useBriefs } from "@/components/edit/matcha/use-briefs";
 import {
+  CONTACT_MAX,
+  type EmailDialogState,
+  useEmailDialogs,
+} from "@/components/edit/matcha/use-email-dialogs";
+import {
   KIND_FUNDED,
   KIND_NONE,
   RESEARCH_PARENTS,
   toggledResearch,
   useFilters,
 } from "@/components/edit/matcha/use-filters";
+import {
+  type ReportPrompt,
+  reportHref,
+  useReportPrompt,
+} from "@/components/edit/matcha/use-report-prompt";
 import { useSearchHistory } from "@/components/edit/matcha/use-search-history";
 import { useTitleEdit } from "@/components/edit/matcha/use-title-edit";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
@@ -750,12 +758,6 @@ export function MatchaPanel({
     saveRequester,
     applyRequestEdit,
   } = useTitleEdit({ submissionId, briefSubRef, relabelHistory });
-  // Matcha Phase 4 — the missing-brief prompt in front of "Report (PDF)". Null = closed.
-  const [reportPrompt, setReportPrompt] = useState<ReportPrompt | null>(null);
-  // Matcha contact — the "Email selected (BCC)" dialog. Null = closed.
-  const [emailDialog, setEmailDialog] = useState<EmailDialogState | null>(null);
-  // Matcha targeted messages — the "Email individually" queue: its people, snapshotted on open.
-  const [targetedPeople, setTargetedPeople] = useState<TargetedPerson[] | null>(null);
   const pending = status.kind === "loading";
   // The loading block sits under the (tall) ask form, often below the fold: bring it into view
   // when a search starts. `nearest` leaves the page alone when it is already visible.
@@ -1736,68 +1738,28 @@ export function MatchaPanel({
   ).length;
 
   // ── Matcha Phase 4: the printable report ──
-  /** Who "Report (PDF)" covers: the shortlist when anything is ticked (briefed or not — the
-   *  prompt below says who lacks one), else every PI in the current view that HAS a brief.
-   *  Capped at `REPORT_MAX`, in the view's rank order. */
-  /** Every PI in the current view that has a brief: the report with nothing ticked, and the
-   *  revised Export menu's "everyone with a brief" whatever is ticked. */
-  const briefedReportCwids = useMemo(
-    () =>
-      briefsOn
-        ? eligibleRows
-            .filter(({ c }) => briefMap.has(c.cwid))
-            .slice(0, REPORT_MAX)
-            .map(({ c }) => c.cwid)
-        : [],
-    [briefsOn, eligibleRows, briefMap],
-  );
-  const reportCwids = useMemo(() => {
-    if (!briefsOn) return [];
-    return shortlistRows.length > 0
-      ? shortlistRows.slice(0, REPORT_MAX).map(({ c }) => c.cwid)
-      : briefedReportCwids;
-  }, [briefsOn, shortlistRows, briefedReportCwids]);
-
-  /** "Report (PDF)": straight to the new tab when every selected PI has a brief (synchronously,
-   *  inside the click, so no popup blocker objects); otherwise the in-page prompt first. */
-  function openReport(everyoneBriefed = false) {
-    const cwids = everyoneBriefed ? briefedReportCwids : reportCwids;
-    if (!submissionId || cwids.length === 0) return;
-    // A brief drafted before partnership angles counts as missing: drafting it again (POST always
-    // redrafts) adds the angle. A brief whose draft found no laboratory angle (`NO_LAB_ANGLE`) is
-    // current: redrafting it would not add one.
-    const missing = cwids.filter((c) => {
-      const b = briefMap.get(c);
-      return !b || (purposeCfg.angle && !briefAngle(b));
-    });
-    if (missing.length === 0) {
-      window.open(reportHref(submissionId, cwids), "_blank", "noopener");
-      return;
-    }
-    setReportPrompt({
-      cwids,
-      missing,
-      outdated: missing.filter((c) => briefMap.has(c)).length,
-      noun: !everyoneBriefed && shortlistRows.length > 0 ? "shortlisted" : "selected",
-      phase: "ask",
-      blocked: false,
-    });
-  }
-
-  /** "Open report without them": still a click, so the tab opens synchronously. */
-  function openReportAnyway() {
-    if (!submissionId || !reportPrompt) return;
-    window.open(reportHref(submissionId, reportPrompt.cwids), "_blank", "noopener");
-    setReportPrompt(null);
-  }
-
-  /** "Draft N briefs, then open report": the SAME queue as the toolbar (one POST per PI,
-   *  `BRIEF_CONCURRENCY` in flight), for the missing PIs only. */
-  function draftThenReport() {
-    if (!reportPrompt || !briefCanEdit) return;
-    enqueueBriefs(reportPrompt.missing);
-    setReportPrompt({ ...reportPrompt, phase: "drafting" });
-  }
+  const {
+    reportPrompt,
+    setReportPrompt,
+    briefedReportCwids,
+    reportCwids,
+    reportSettled,
+    reportFailed,
+    openReport,
+    openReportAnyway,
+    draftThenReport,
+  } = useReportPrompt({
+    submissionId,
+    briefsOn,
+    wantsAngle: purposeCfg.angle,
+    eligibleRows,
+    shortlistRows,
+    briefMap,
+    briefDrafting,
+    briefFailed,
+    briefCanEdit,
+    enqueueBriefs,
+  });
 
   // ── Matcha contact ──
   // Drafters with the email permission only (the contacts route checks `canEmail`; observers and
@@ -1809,106 +1771,26 @@ export function MatchaPanel({
     ? emailFocus(titleOverride, effectiveRequester)
     : (askTitleFrom(concepts, [], titleSummary, null)?.title ?? "");
 
-  /** Addresses for `cwids`, resolved on CLICK by the gated route — never at render, never stored. */
-  async function fetchContacts(cwids: readonly string[]): Promise<ContactsResult> {
-    const r = await fetch("/api/edit/matcha/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      credentials: "same-origin",
-      cache: "no-store",
-      body: JSON.stringify({ submissionId, cwids }),
-    });
-    const body = (await r.json().catch(() => null)) as
-      | (Partial<ContactsResult> & { ok?: boolean; error?: string })
-      | null;
-    if (!r.ok || !body?.ok) {
-      throw new Error(
-        CONTACT_ERRORS[body?.error ?? ""] ?? "Couldn't load the email addresses. Please try again.",
-      );
-    }
-    return {
-      contacts: body.contacts ?? [],
-      missing: body.missing ?? [],
-      officer: body.officer ?? { name: "", email: null },
-    };
-  }
-
-  /** "Email selected (BCC)": resolve the ticked rows' addresses, then the editable dialog. */
-  async function openEmailDialog() {
-    if (!contactOn || shortlistRows.length === 0) return;
-    const cwids = shortlistRows.map(({ c }) => c.cwid);
-    setEmailDialog({ kind: "loading" });
-    try {
-      const res = await fetchContacts(cwids);
-      const { subject, body } = buildGroupEmail({
-        focus: contactFocus,
-        requester: effectiveRequester,
-        officerName: res.officer.name,
-        officerDept: res.officer.dept,
-      });
-      setEmailDialog({ kind: "ready", ...res, subject, body, copied: null });
-    } catch (err) {
-      setEmailDialog({
-        kind: "error",
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-
-  /** One person for the targeted dialog; the brief's `updatedAt` versions their cached lines. */
-  function targetedPerson(cwid: string, name: string): TargetedPerson {
-    const b = briefMap.get(cwid);
-    return { cwid, name, hasBrief: b != null, briefVersion: b?.updatedAt ?? "" };
-  }
-
-  /** "Email individually": the ticked rows in rank order. */
-  function openTargetedDialog() {
-    if (!contactOn || shortlistRows.length === 0 || shortlistRows.length > CONTACT_MAX) return;
-    setTargetedPeople(
-      shortlistRows.map(({ c }) => targetedPerson(c.cwid, c.name)),
-    );
-  }
-
-  /** The pitch and subject, drafted by the gated route from the SAVED search. */
-  async function draftPitch(): Promise<{ pitch: string; subject: string }> {
-    const body = await postPitch({ submissionId });
-    return { pitch: body.pitch ?? "", subject: body.subject ?? "" };
-  }
-
-  /** One researcher's second-person bullets and idea, drafted from their saved brief. */
-  async function draftLines(cwid: string): Promise<{ bullets: string[]; idea: string }> {
-    const body = await postPitch({ submissionId, cwid });
-    return { bullets: body.bullets ?? [], idea: body.idea ?? "" };
-  }
-
-  /** Per-person "Email": the review dialog for that one person, so the message is the same
-   *  second-person one as "Email individually" (never the brief's third-person angle). */
-  function emailOne(cwid: string) {
-    const row = shortlistRows.find(({ c }) => c.cwid === cwid) ?? eligibleRows.find(({ c }) => c.cwid === cwid);
-    setTargetedPeople([targetedPerson(cwid, row?.c.name ?? "")]);
-  }
-
-
-  /** Missing PIs whose draft has landed (brief) or failed. An outdated brief is already in the
-   *  map, so for it only leaving the drafting set counts (enqueueing adds it there at once). */
-  const reportSettled = reportPrompt
-    ? reportPrompt.missing.filter(
-        (c) => !briefDrafting.has(c) && (briefMap.has(c) || briefFailed.has(c)),
-      )
-    : [];
-  const reportFailed = reportPrompt ? reportSettled.filter((c) => briefFailed.has(c)) : [];
-
-  // Every missing PI settled ⇒ open the report. This runs after an async wait, so a popup blocker
-  // may refuse the tab: then the prompt stays up with an "Open report" link (a click) instead. A
-  // failed PI is listed and still included, records only.
-  useEffect(() => {
-    if (!reportPrompt || reportPrompt.phase !== "drafting" || !submissionId) return;
-    if (reportSettled.length < reportPrompt.missing.length) return;
-    const tab = window.open(reportHref(submissionId, reportPrompt.cwids), "_blank");
-    if (tab) tab.opener = null;
-    if (tab && reportFailed.length === 0) setReportPrompt(null);
-    else setReportPrompt({ ...reportPrompt, phase: "done", blocked: !tab });
-  }, [reportPrompt, reportSettled.length, reportFailed.length, submissionId]);
+  const {
+    emailDialog,
+    setEmailDialog,
+    targetedPeople,
+    setTargetedPeople,
+    fetchContacts,
+    openEmailDialog,
+    openTargetedDialog,
+    draftPitch,
+    draftLines,
+    emailOne,
+  } = useEmailDialogs({
+    submissionId,
+    contactOn,
+    contactFocus,
+    effectiveRequester,
+    eligibleRows,
+    shortlistRows,
+    briefMap,
+  });
 
   const nameOf = (cwid: string) => rankedRows.find(({ c }) => c.cwid === cwid)?.c.name ?? cwid;
 
@@ -5435,70 +5317,9 @@ function RankingLabel() {
   );
 }
 
-/** What `/api/edit/matcha/contacts` returns. Held only in the open dialog's state. */
-type ContactsResult = {
-  contacts: { cwid: string; name: string; email: string }[];
-  missing: { cwid: string; name: string }[];
-  officer: { name: string; email: string | null; dept?: string | null };
-};
-
-/** POST to the gated pitch route; throws on any failure. */
-async function postPitch(payload: { submissionId: string | null; cwid?: string }): Promise<{
-  pitch?: string;
-  subject?: string;
-  bullets?: string[];
-  idea?: string;
-}> {
-  const r = await fetch("/api/edit/matcha/pitch", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    credentials: "same-origin",
-    cache: "no-store",
-    body: JSON.stringify(payload),
-  });
-  const body = (await r.json().catch(() => null)) as
-    | ({ ok?: boolean } & Record<string, unknown>)
-    | null;
-  if (!r.ok || !body?.ok) throw new Error("pitch_unavailable");
-  return body as never;
-}
-
-type EmailDialogState =
-  | { kind: "loading" }
-  | { kind: "error"; message: string }
-  | (ContactsResult & {
-      kind: "ready";
-      subject: string;
-      body: string;
-      /** After "Copy addresses": "ok", or "manual" when the clipboard refused (shown to select). */
-      copied: "ok" | "manual" | null;
-    });
-
-const CONTACT_ERRORS: Record<string, string> = {
-  over_contact_cap: "Email addresses are available for 50 or fewer people at a time.",
-  not_developer_contact: "Only Matcha drafters can email researchers.",
-  impersonation_readonly: "Emailing is not available while viewing as someone else.",
-};
-
-/** The policy cap the contacts route enforces (`SCHOLAR_EXPORT_CAP`); this copy disables the
- *  button rather than letting the server refuse. */
-const CONTACT_MAX = 50;
-
 const BRIEF_TOP_N = 10;
 /** The server's per-request cap, which the shortlisted draft also honours. */
 const BRIEF_SHORTLIST_MAX = 20;
-/** Matcha Phase 4 — the printable report's selection cap. The page enforces it too
- *  (`MATCHA_REPORT_CAP`, the scholar-export policy cap); this copy keeps the URL honest. */
-const REPORT_MAX = 50;
-
-/** The report page for `cwids` on this search. Opened in a new tab; printed by the browser. */
-function reportHref(submissionId: string, cwids: readonly string[]): string {
-  return (
-    `/edit/matcha/report?submissionId=${encodeURIComponent(submissionId)}` +
-    `&cwids=${cwids.map(encodeURIComponent).join(",")}`
-  );
-}
-
 /** "2 of 3 selected researchers have no brief yet." / "…have briefs drafted before partnership
  *  angles." / "…have no brief or one drafted before partnership angles." */
 function reportPromptTitle(p: ReportPrompt): string {
@@ -5513,17 +5334,3 @@ function reportPromptTitle(p: ReportPrompt): string {
   return `${n} of ${p.cwids.length} ${p.noun} researcher${p.cwids.length === 1 ? "" : "s"} ${verb} ${what}.`;
 }
 
-/** The missing-brief prompt's state: who the report covers, who lacks a brief, and how far the
- *  "Draft N briefs, then open report" run has got. */
-type ReportPrompt = {
-  cwids: string[];
-  /** No brief, or a brief drafted before partnership angles (empty `briefAngle`). */
-  missing: string[];
-  /** How many of `missing` HAVE a brief, one that predates partnership angles. */
-  outdated: number;
-  /** "shortlisted" when the ticked rows are the selection, else "selected". */
-  noun: string;
-  phase: "ask" | "drafting" | "done";
-  /** The tab could not be opened after drafting (popup blocker): offer a link instead. */
-  blocked: boolean;
-};
