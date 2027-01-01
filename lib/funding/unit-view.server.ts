@@ -73,6 +73,7 @@ export async function loadSent(cwids: string[]): Promise<SentRow[]> {
     by: r.sentBy,
     byName: names.get(r.sentBy.toLowerCase()) ?? null,
     at: r.sentAt.toISOString(),
+    emailed: r.messageId !== null,
   }));
 }
 

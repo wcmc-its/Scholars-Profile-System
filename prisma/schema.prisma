@@ -1322,6 +1322,8 @@ model FundingSent {
   sentBy        String   @map("sent_by") @db.VarChar(32)
   /// Set by the app, so everything sent together shares it.
   sentAt        DateTime @map("sent_at")
+  /// The mail service's id when Scholars sent it. Null = a draft: nobody knows if it was sent.
+  messageId     String?  @map("message_id") @db.VarChar(128)
 
   @@index([cwid])
   @@index([sentAt])

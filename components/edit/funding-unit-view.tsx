@@ -518,11 +518,15 @@ function GrantRow({
             ) : null}
           </div>
         ) : null}
-        {sent.length > 0 ? (
-          <p className={`${MUTED} mt-1.5`}>
-            ✓ Sent to {sent.map((s) => `${people[s.cwid].name} (${sentDay(s.at)})`).join(", ")}
-          </p>
-        ) : null}
+        {[true, false].map((emailed) => {
+          const these = sent.filter((s) => s.emailed === emailed);
+          return these.length > 0 ? (
+            <p key={String(emailed)} className={`${MUTED} mt-1.5`}>
+              {emailed ? "✓ Sent to" : "Draft for"}{" "}
+              {these.map((s) => `${people[s.cwid].name} (${sentDay(s.at)})`).join(", ")}
+            </p>
+          ) : null;
+        })}
       </div>
       <div className="col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto">
         <Button type="button" variant="outline" size="sm" onClick={onSend} aria-label={`Send ${g.title}`}>
@@ -658,7 +662,7 @@ function Sent({
   return (
     <section aria-label="Sent">
       <p className={`${MUTED} my-3`}>
-        Listed once a message is opened, downloaded or copied. Remove any you didn&rsquo;t send.
+        A draft was opened, downloaded or copied; only its writer knows if it was sent. Remove any you didn&rsquo;t send.
       </p>
       {failed ? (
         <p role="alert" className={AMBER}>
@@ -670,7 +674,8 @@ function Sent({
           <li key={key} className="border-apollo-border flex justify-between gap-4 border-t py-4">
             <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
               <p className={MUTED}>
-                {sentDay(rows[0].at)} · by {rows[0].byName ?? "name not found"}
+                {rows[0].emailed ? "Sent from Scholars" : "Draft"} · {sentDay(rows[0].at)} · by{" "}
+                {rows[0].byName ?? "name not found"}
               </p>
               <ul className="font-semibold">
                 {[...new Map(rows.map((r) => [r.opportunityId, r.title]))].map(([id, title]) => (
@@ -710,6 +715,7 @@ function Message({
   grants,
   email,
   ready,
+  canSend,
   onSent,
   onOpened,
 }: {
@@ -719,12 +725,14 @@ function Message({
   grants: UnitGrant[];
   email: { subject: string; body: string };
   ready: boolean;
+  /** This person may try sending from Scholars. It goes to them, as a test. */
+  canSend: boolean;
   onSent: (rows: SentRow[]) => void;
   onOpened: () => void;
 }) {
   const [edited, setEdited] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [state, setState] = useState<"idle" | "busy" | "opened" | "downloaded" | "copied" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "busy" | "opened" | "downloaded" | "copied" | "sent" | "failed">("idle");
   const [recorded, setRecorded] = useState<{ key: string; reply: SendReply } | null>(null);
   const body = edited ?? email.body;
   const key = [...cwids].sort().join();
@@ -734,13 +742,14 @@ function Message({
   const bcc = name ? [] : cwids.map(() => "x".repeat(30));
   const tooLong = buildMailto({ bcc, subject: email.subject, body }).length > MAILTO_SOFT_LIMIT;
 
-  /** Records who it is for and gets the addresses, once for the same people. */
-  async function record(): Promise<SendReply> {
-    if (reply) return reply;
+  /** Records who it is for and gets the addresses, once for the same people. With `message`,
+   *  Scholars sends it too. */
+  async function record(message?: { subject: string; body: string }): Promise<SendReply> {
+    if (reply && !message) return reply;
     const r = await fetch(SEND, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ opportunityIds: grants.map((g) => g.id), cwids }),
+      body: JSON.stringify({ opportunityIds: grants.map((g) => g.id), cwids, message }),
     });
     if (!r.ok) throw new Error(String(r.status));
     const got = (await r.json()) as SendReply;
@@ -750,12 +759,12 @@ function Message({
     return got;
   }
 
-  async function act(done: "opened" | "downloaded" | "copied") {
+  async function act(done: "opened" | "downloaded" | "copied" | "sent") {
     setState("busy");
     try {
       // Before the request: the browser allows a copy only right after the click.
       if (done === "copied" || (done === "opened" && tooLong)) await copyMessage(body);
-      const { contacts, missing, sender } = await record();
+      const { contacts, missing, sender } = await record(done === "sent" ? { subject: email.subject, body } : undefined);
       const emails = contacts.map((c) => c.email);
       if (emails.length > 0 && done === "opened")
         window.location.href = buildMailto({
@@ -811,9 +820,23 @@ function Message({
       {tooLong && !nobody ? (
         <p className={MUTED}>Too long to open directly, so it is copied: paste it into the email.</p>
       ) : null}
+      {canSend && !nobody ? (
+        <p className={MUTED}>Send from Scholars is a test: the email goes to you, not to {name}.</p>
+      ) : null}
       {nobody ? null : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="apollo" size="sm" disabled={off} onClick={() => act("opened")}>
+          {canSend ? (
+            <Button type="button" variant="apollo" size="sm" disabled={off || state === "sent"} onClick={() => act("sent")}>
+              Send from Scholars
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant={canSend ? "outline" : "apollo"}
+            size="sm"
+            disabled={off}
+            onClick={() => act("opened")}
+          >
             {tooLong ? "Copy message and open my email" : "Open in my email"}
           </Button>
           {name ? (
@@ -834,6 +857,10 @@ function Message({
           ) : state === "copied" ? (
             <span role="status" className={MUTED}>
               Copied. Pasting into Outlook keeps the bullets and bold.
+            </span>
+          ) : state === "sent" ? (
+            <span role="status" className={MUTED}>
+              ✓ Sent to you, not to {name}.
             </span>
           ) : state === "opened" || state === "downloaded" ? (
             <span role="status" className={MUTED}>
@@ -862,11 +889,14 @@ function SendDialog({
   const [group, setGroup] = useState(false);
   /** Undefined while loading. Null leaves the sign-off for them to fill in. */
   const [sender, setSender] = useState<EmailSender | null>();
+  const [canSend, setCanSend] = useState(false);
   useEffect(() => {
     fetch(SEND, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
-        setSender(((await r.json()) as { sender: EmailSender }).sender);
+        const me = (await r.json()) as { sender: EmailSender; canSend: boolean };
+        setSender(me.sender);
+        setCanSend(me.canSend);
       })
       .catch((err) => {
         console.warn("Your name didn't load", err);
@@ -888,7 +918,7 @@ function SendDialog({
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{draft.title}</DialogTitle>
         <DialogDescription>
-          Scholars sends nothing: messages open in your own email. It records who each one was for.
+          Messages open in your own email. Scholars records who each one was for.
         </DialogDescription>
         {draft.to.length > 1 ? (
           <ul aria-label="Who gets it" className="text-sm">
@@ -944,6 +974,7 @@ function SendDialog({
               name={people[t.cwid].name}
               cwids={[t.cwid]}
               email={grantEmail({ grants, person: people[t.cwid].name, work: evidence[t.cwid], sender: sender ?? null })}
+              canSend={canSend}
               ready={sender !== undefined && (!t.opp || evidence[t.cwid] !== undefined)}
               onOpened={() => to.size === 1 && onClose()}
             />
@@ -955,6 +986,7 @@ function SendDialog({
             name={null}
             cwids={[...to]}
             email={grantEmail({ grants, person: null, sender: sender ?? null })}
+            canSend={false}
             ready={sender !== undefined}
             onOpened={onClose}
           />

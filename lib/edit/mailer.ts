@@ -52,12 +52,14 @@ export type OutboundMail = {
   subject: string;
   /** Plain-text body — the message content, not a header. Always sent. */
   text: string;
-  /** HTML alternative. When set, the message goes out as raw MIME (below). */
+  /** HTML alternative. With `inlineImages` too, the message goes out as raw MIME (below). */
   html?: string;
   /** PNGs the HTML references as `cid:<cid>`. Used only with `html`. */
   inlineImages?: InlineImage[];
   /** Display name beside the From address (`Scholars <no-reply@…>`). Used only with `html`. */
   fromName?: string;
+  /** Where replies go. Not used with `inlineImages`. */
+  replyTo?: string;
 };
 
 const CRLF = "\r\n";
@@ -119,8 +121,8 @@ export function buildRawMessage(mail: OutboundMail, from: string, boundary: stri
 }
 
 /**
- * Send one email via SESv2: plain text, or with `html` set a raw MIME message
- * carrying both parts. Throws on a send failure; the caller maps
+ * Send one email via SESv2: plain text, plus `html` when set. With inline images it
+ * goes as raw MIME, which needs `ses:SendRawEmail`: the ETL role has it, the app's doesn't. Throws on a send failure; the caller maps
  * that to the HTTP status (the endpoint returns `500 send_failed`). The subject
  * and recipients are CR/LF-stripped before the command is built.
  */
@@ -128,20 +130,25 @@ export async function sendMail(mail: OutboundMail): Promise<{ messageId: string 
   const from = process.env.SCHOLARS_MAIL_FROM;
   if (!from) throw new Error("SCHOLARS_MAIL_FROM is not set");
 
+  const fromName = mail.html && mail.fromName ? sanitizeHeader(mail.fromName).replace(/["\\]/g, "") : "";
   const ccAddresses = mail.cc ? [sanitizeHeader(mail.cc)] : undefined;
   const out = await client().send(
     new SendEmailCommand({
-      FromEmailAddress: sanitizeHeader(from),
+      FromEmailAddress: fromName ? `"${headerText(fromName)}" <${sanitizeHeader(from)}>` : sanitizeHeader(from),
+      ...(mail.replyTo ? { ReplyToAddresses: [sanitizeHeader(mail.replyTo)] } : {}),
       Destination: {
         ToAddresses: [sanitizeHeader(mail.to)],
         ...(ccAddresses ? { CcAddresses: ccAddresses } : {}),
       },
-      Content: mail.html
+      Content: mail.html && mail.inlineImages?.length
         ? { Raw: { Data: buildRawMessage(mail, from) } }
         : {
             Simple: {
               Subject: { Data: sanitizeHeader(mail.subject), Charset: "UTF-8" },
-              Body: { Text: { Data: mail.text, Charset: "UTF-8" } },
+              Body: {
+                Text: { Data: mail.text, Charset: "UTF-8" },
+                ...(mail.html ? { Html: { Data: mail.html, Charset: "UTF-8" } } : {}),
+              },
             },
           },
     }),
