@@ -22,8 +22,8 @@ import {
   ReportLayout,
   ReportRail,
   ReportStats,
-  type FilterChip,
 } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
@@ -41,7 +41,7 @@ import {
   type HIndexParams,
 } from "@/lib/edit/h-index-report";
 import { PERSON_TYPE_SENT, unitLabels } from "@/lib/edit/person-filter";
-import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { AdminReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 
 const SEARCH =
   "border-apollo-border-strong bg-apollo-surface h-[34px] w-full rounded-md border px-2.5 text-sm";

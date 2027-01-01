@@ -11,7 +11,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 import { evidencePageUrls, mergeForScholars, toCandidates, webPageDetail } from "@/etl/orcid-candidates/index";
 import { orcidEvidenceLine } from "@/lib/edit/orcid";
 import { affiliationManagerBand, assembleEvidence, planAutoConfirm } from "@/etl/orcid-evidence/index";
-import { netidFitsRecord, type RecordFacts } from "@/etl/orcid-evidence/pure";
+import { netidFitsRecord, type RecordFacts } from "@/lib/orcid/evidence-rules";
 import { orcidCoverageQuery, orcidVerdict, parseOrcidCoverageParams } from "@/lib/edit/orcid-coverage";
 import { orcidQueueFilterKey, parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { assertOrcidFree, OrcidQueueRefused } from "@/lib/edit/orcid-queue.server";

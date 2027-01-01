@@ -21,9 +21,7 @@ import {
   isFamilyPubliclyVisible,
   loadFamilyOverlayGate,
 } from "@/lib/api/methods-overlay";
-// Type-only: `FacetOption` is a plain `{ value; label; count }` type, so this
-// `import type` carries no client-component runtime into this server module.
-import type { FacetOption } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 
 /**
  * A PUBLIC (overlay-gated) method family attached to a roster member, for the

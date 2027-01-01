@@ -8,7 +8,7 @@
  * this reaches the "Guidelines and policy" section, report 24 or the
  * Bibliometrics tab.
  */
-import { parsePatentId } from "@/etl/patent-citations/shape";
+import { parsePatentId } from "@/lib/citations/patent-id";
 
 /** Server-side gates, one per group. */
 export function trialCitationsModalOn(): boolean {

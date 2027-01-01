@@ -8,8 +8,8 @@ import {
   parseChargeRows,
   parseErpWindow,
   readChargesWorkbook,
-  wbsFinAccount,
 } from "@/etl/ilab/parse";
+import { wbsFinAccount } from "@/lib/cores/wbs-account";
 
 // Synthetic fixtures only: invented labs, CWIDs, accounts and amounts.
 const HEADER = [

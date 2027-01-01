@@ -14,13 +14,13 @@
  * following a link, matching reports 1/2/4/5's tables.
  *
  * The body of what was `app/edit/reports/6/page.tsx`, moved verbatim into the
- * registry shape (`lib/edit/report-registry.ts`): the session / gate / shell /
+ * registry shape (`components/edit/reports/report-registry.ts`): the session / gate / shell /
  * header frame is the dynamic page's; this owns only the report. The kind-
  * aware subtitle `<p>` is returned as `subtitle` (the header's children).
  */
 import { LowerConfidenceBadge } from "@/components/funding/expanded-grant";
 import { loadNihFundedPublicationsReport } from "@/lib/edit/nih-funded-publications-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import { ReportDownload } from "@/components/edit/reports/report-ui";
 

@@ -3,6 +3,18 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 
+// Layering (#4149): `lib/` sits below `app/`, `components/` and `etl/`, which
+// import from it. A type or helper that `lib/` needs belongs in `lib/`.
+const NO_UI_FROM_LIB = {
+  regex: "^(@/|(\\.\\./)+)(app|components)/",
+  message: "lib/ must not import from app/ or components/. Move the shared code into lib/ (#4149).",
+};
+const NO_ETL_FROM_LIB = {
+  // "@/" only: a relative "../etl/" inside lib/ can mean lib/etl/.
+  regex: "^@/etl/",
+  message: "lib/ must not import from etl/. Move the shared code into lib/ (#4149).",
+};
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
@@ -33,6 +45,12 @@ const eslintConfig = [
     files: ["tests/**"],
     rules: {
       "@next/next/no-html-link-for-pages": "off",
+    },
+  },
+  {
+    files: ["lib/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [NO_UI_FROM_LIB, NO_ETL_FROM_LIB] }],
     },
   },
   {

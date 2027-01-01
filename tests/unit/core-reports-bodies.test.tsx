@@ -48,7 +48,7 @@ import {
   parseCoreUsersParams,
   type CoreAuthorship,
 } from "@/lib/edit/core-users-report";
-import type { UnitReportProps } from "@/lib/edit/report-registry";
+import type { UnitReportProps } from "@/components/edit/reports/report-registry";
 
 afterEach(cleanup);
 

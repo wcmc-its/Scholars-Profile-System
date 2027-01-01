@@ -38,7 +38,7 @@
 import type { PoolConnection } from "mariadb";
 
 import { normalizeOrcid } from "@/lib/edit/orcid";
-import type { RecordResponse } from "../orcid-registry/orcid-api";
+import type { RecordResponse } from "@/lib/orcid/api-types";
 import type { RegistryRecordRow } from "../orcid-registry/alumni";
 
 export const RPM_PROPOSAL_SOURCE = "rpm_proposal";

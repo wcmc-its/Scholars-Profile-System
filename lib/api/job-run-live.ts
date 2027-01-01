@@ -12,7 +12,7 @@
  * missing, anything at all -> an empty list and one log line. The page must
  * render the same without this as it did before this existed.
  */
-import { JOB_SOURCES } from "@/etl/reciter/job-run-mapper";
+import { JOB_SOURCES } from "@/lib/etl/job-sources";
 import { type EtlStatusClient, RUNNING_TIMEOUT_HOURS } from "@/lib/api/etl-status";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 

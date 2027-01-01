@@ -13,7 +13,7 @@
  * Tier A: the cores engine (`publication_core`, candidate or confirmed) also
  * attributes the paper to the billed core. Tier B: the grant link only.
  */
-import { wbsFinAccount } from "@/etl/ilab/parse";
+import { wbsFinAccount } from "@/lib/cores/wbs-account";
 import {
   memberGroupOn,
   NON_MEMBER,

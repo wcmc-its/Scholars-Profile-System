@@ -14,3 +14,13 @@ export function isHiddenTrialStatus(status: string | null): boolean {
   const s = (status ?? "").toLowerCase();
   return s.includes("withdrawn") || s.includes("no longer available") || s.trim() === "suspended";
 }
+
+/** Display label per `statusKey`. Key order is the facet order on /search. */
+export const TRIAL_STATUS_LABEL: Record<string, string> = {
+  recruiting: "Recruiting",
+  not_yet_recruiting: "Not yet recruiting",
+  enrolling_by_invitation: "Enrolling by invitation",
+  active_not_recruiting: "Active, not recruiting",
+  completed: "Completed",
+  terminated: "Terminated",
+};

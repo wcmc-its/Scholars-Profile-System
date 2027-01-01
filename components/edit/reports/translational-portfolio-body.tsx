@@ -77,7 +77,7 @@ import { loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
 import { REACH_TYPES, reachPhrase } from "@/lib/edit/downstream-reach-report";
 import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
-import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { AdminReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 import {
   canSeeT0Substage,
   T0_SUBSTAGE_DEFINITIONS,

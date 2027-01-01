@@ -37,9 +37,9 @@ import {
   REPORT_DETAILS_OPEN_EVENT,
   UNIT_AUDIENCE,
   useReportAccessRows,
-  type ReportAccessPopoverPersonProps,
   type ReportAccessPopoverProps,
 } from "@/components/edit/report-access-popover";
+import type { ReportAccessPopoverPersonProps } from "@/lib/edit/report-access-summary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {

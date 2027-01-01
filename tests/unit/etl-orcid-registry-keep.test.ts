@@ -47,7 +47,7 @@ import {
   type KeepStore,
   type Person,
 } from "@/etl/orcid-registry/alumni";
-import type { ExpandedResult } from "@/etl/orcid-registry/orcid-api";
+import type { ExpandedResult } from "@/lib/orcid/api-types";
 
 const ID_A = "0000-0002-1825-0097";
 const ID_B = "0000-0002-1825-009X";

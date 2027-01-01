@@ -21,7 +21,7 @@
  */
 import type { OrcidDegreeDetail, OrcidEarlyWorks } from "@/lib/edit/orcid-queue";
 
-import { type OrcidAffiliation, ownInstitutionsMatch } from "./institution-match";
+import { type OrcidAffiliation, ownInstitutionsMatch } from "@/lib/orcid/institution-match";
 
 const MATCH_YEARS = 1;
 const CONFLICT_YEARS = 2;

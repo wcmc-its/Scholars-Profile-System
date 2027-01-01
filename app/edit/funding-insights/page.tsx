@@ -16,10 +16,12 @@ import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
+import { resolveEditIdentity } from "@/lib/edit/request";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { loadFundingUse, loadInsightGrants } from "@/lib/funding/insights.server";
 import { loadFundingScope } from "@/lib/funding/unit-scope";
 import { loadUnitView } from "@/lib/funding/unit-view.server";
+import { loadOwnFeedback } from "@/lib/grant-match/feedback.server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,12 +41,16 @@ export default async function FundingInsightsPage({
 
   const seesUse = session.isSuperuser || (await registryAdmitsDashboard(session.cwid, "funding"));
   const wholeSchool = seesUse || session.isDeveloper === true;
+  // The signed-in person, whoever `session` is: answers are theirs alone.
+  const who = await resolveEditIdentity();
+  const viewAs = who !== null && who.impersonatedCwid !== null;
   const now = new Date();
-  const [params, grants, use, unit, pendingSlugRequests, pendingHonors] = await Promise.all([
+  const [params, grants, use, unit, saved, pendingSlugRequests, pendingHonors] = await Promise.all([
     searchParams,
     wholeSchool ? loadInsightGrants(now, session.isSuperuser) : [],
     seesUse ? loadFundingUse(now) : null,
     wholeSchool ? null : loadFundingScope(session.cwid, db.read).then((s) => loadUnitView(s, now)),
+    wholeSchool || viewAs || !who ? [] : loadOwnFeedback(who.realCwid),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : null,
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : null,
   ]);
@@ -58,13 +64,14 @@ export default async function FundingInsightsPage({
       pendingHonors={pendingHonors}
     >
       {unit ? (
-        <FundingUnitView view={unit} today={today} viewer={session.cwid} />
+        <FundingUnitView view={unit} today={today} viewer={session.cwid} feedback={{ saved, viewAs }} />
       ) : (
         <FundingInsights
           grants={grants}
           use={use}
           pipeline={session.isSuperuser}
           superuser={session.isSuperuser}
+          viewAs={viewAs}
           today={today}
           initial={Object.fromEntries(
             Object.entries(params).flatMap(([k, v]) =>

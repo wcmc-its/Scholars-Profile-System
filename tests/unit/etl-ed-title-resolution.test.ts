@@ -15,7 +15,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { resolveScholarTitles } from "@/etl/ed/title-resolution";
+import { resolveScholarTitles } from "@/lib/title-resolution";
 
 type ScholarRow = {
   cwid: string;

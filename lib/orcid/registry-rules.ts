@@ -4,9 +4,9 @@
  * (`lib/edit/orcid-lookup-search.server.ts`) reads the same rules the weekly
  * run does. `./index` re-exports every name here.
  */
-import { nameTokens } from "@/etl/nih-profile/resolver";
+import { nameTokens } from "@/lib/names/name-tokens";
 
-import type { ExpandedResult, ExternalId, WorksResponse } from "./orcid-api";
+import type { ExpandedResult, ExternalId, WorksResponse } from "@/lib/orcid/api-types";
 
 type NamedScholar = { cwid: string; fullName: string; preferredName: string };
 

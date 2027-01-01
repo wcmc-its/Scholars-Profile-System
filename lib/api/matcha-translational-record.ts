@@ -40,7 +40,7 @@ import {
 } from "@/lib/edit/matcha-person-facts";
 import { PUBLICATIONS_INDEX, TRIALS_INDEX, searchClient } from "@/lib/search";
 import type { TrialDoc } from "@/lib/search-trial-evidence";
-import { TRIAL_STATUS_LABEL } from "@/components/search/trial-result-row";
+import { TRIAL_STATUS_LABEL } from "@/lib/clinical-trial-status";
 import {
   authorityBadgeLabel,
   policyCitationBadgesOn,

@@ -5,7 +5,7 @@
  *
  * 🔴 AI opinions about a named person. Only app/api/edit/grant-recs/matches may return them.
  */
-import { EligibilitySchema } from "@/etl/grant-readings/reading";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
 import { getScholarFullProfileBySlug } from "@/lib/api/profile";
 import { db } from "@/lib/db";
 import { clean, dueKindOf, webUrl } from "@/lib/funding/list";

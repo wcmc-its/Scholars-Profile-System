@@ -28,7 +28,7 @@ import { headshotUrl, identityImageEndpoint } from "@/lib/headshot";
 import { EXTERNAL_LEADERS } from "@/lib/external-leaders";
 import { formatRoleCategory } from "@/lib/role-display";
 import { isPublicLeader, publicRoleWhere } from "@/lib/eligibility";
-import type { LeaderRole } from "@/components/scholar/leader-card";
+import type { LeaderRole } from "@/lib/org-unit-roles";
 import {
   departmentLeaderRoleKey,
   DEPARTMENT_DIRECTOR_ROLE_KEY,
@@ -47,7 +47,7 @@ import {
   aggregatePublicFamiliesForUnit,
   type MemberMethodFamily,
 } from "@/lib/api/methods-roster";
-import type { FacetOption } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import { loadUnitRosterIndex } from "@/lib/api/unit-roster-index";
 import { hydrateRosterPage } from "@/lib/api/unit-members";
 import { rankRoster, type RosterSort } from "@/lib/roster-sort";

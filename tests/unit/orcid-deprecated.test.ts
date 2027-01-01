@@ -9,12 +9,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { substituteDeprecated } from "@/etl/orcid-evidence/index";
-import {
-  fetchRecord,
-  OrcidDeprecatedError,
-  OrcidHttpError,
-  primaryFromRedirect,
-} from "@/etl/orcid-registry/orcid-api";
+import { fetchRecord } from "@/etl/orcid-registry/orcid-api";
+import { OrcidDeprecatedError, OrcidHttpError, primaryFromRedirect } from "@/lib/orcid/api-types";
 
 const DEPRECATED = "0000-0002-7215-6827";
 const PRIMARY = "0000-0003-2907-6175";

@@ -25,7 +25,7 @@ vi.mock("@/components/ui/hover-tooltip", () => ({
 
 import { GrantCard } from "@/components/department/grant-card";
 import type { DeptGrantCard } from "@/lib/api/dept-highlights";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 
 const baseGrant: DeptGrantCard = {
   externalId: "INFOED-123-abc1001",

@@ -3,7 +3,7 @@
  * reports console (registry plan, 2026-09-20). It replaced the seven
  * `app/edit/reports/{1..7}/page.tsx` files, each of which repeated the same
  * frame around a different body; the frame lives here once and the bodies
- * live in the registry (`lib/edit/report-registry.ts`, one entry + one
+ * live in the registry (`components/edit/reports/report-registry.ts`, one entry + one
  * `components/edit/reports/<slug>-body.tsx` per report). A body owns nothing
  * but the report — no session, no gate, no shell, no back link, no header.
  *
@@ -124,7 +124,7 @@ import {
   unitKindsFor,
   type ReportRender,
   type ReportSearchParams,
-} from "@/lib/edit/report-registry";
+} from "@/components/edit/reports/report-registry";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 
 export const dynamic = "force-dynamic";

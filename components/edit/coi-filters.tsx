@@ -16,7 +16,8 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import type { DataQualityFacets, DataQualityGapFilter } from "@/lib/api/data-quality";
 
 const BASE = "/edit/coi";

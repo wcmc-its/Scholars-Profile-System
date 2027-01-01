@@ -212,7 +212,7 @@ import {
   policyCitationQueryString,
 } from "@/lib/edit/policy-citations-report";
 import { reportMetaFor } from "@/lib/edit/report-meta";
-import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { AdminReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 import {
   canViewTranslationalPortfolioReport,
   parsePortfolioReportParams,

@@ -1,7 +1,8 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import {
   Tooltip,
   TooltipContent,

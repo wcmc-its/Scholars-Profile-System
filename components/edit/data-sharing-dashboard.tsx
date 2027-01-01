@@ -118,7 +118,7 @@ import {
 import { DataSharingRail, ShowMoreRows, type RailItem } from "@/components/edit/data-sharing-rail";
 import { DefinedTerm } from "@/components/edit/data-sharing-term";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
-import { resolveDatasetUrl } from "@/components/profile/datasets-section";
+import { resolveDatasetUrl } from "@/lib/dataset-url";
 import {
   parseSensitiveSubtypes,
   SHARE_RATE_YEAR_FLOOR,

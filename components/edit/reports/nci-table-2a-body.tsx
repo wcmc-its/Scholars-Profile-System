@@ -53,7 +53,7 @@ import {
 } from "@/lib/edit/nci-2a-report";
 import { db } from "@/lib/db";
 import { loadNci2aReport } from "@/lib/edit/nci-2a-report.server";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { isCenterProgramLeader } from "@/lib/edit/unit-leader-access";
 import { cn } from "@/lib/utils";
 

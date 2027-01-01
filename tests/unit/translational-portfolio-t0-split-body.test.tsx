@@ -28,7 +28,7 @@ vi.mock("@/lib/edit/bibliometrics-access", () => ({ loadBibliometricsAccess: asy
 
 import { renderTranslationalPortfolioReport } from "@/components/edit/reports/translational-portfolio-body";
 import type { PortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 import type { PortfolioData, T0Pair } from "@/lib/edit/translational-portfolio-report";
 
 const WCM = { cwid: "sup0001", isSuperuser: true, isCommsSteward: false } as AdminReportProps["session"];

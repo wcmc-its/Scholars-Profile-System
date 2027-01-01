@@ -1,7 +1,8 @@
 /** Reads the facts behind every roster line: all active full-time faculty. */
 import { db } from "@/lib/db";
 import { getScholarFullProfileBySlug } from "@/lib/api/profile";
-import { AREAS_SINCE, factsOf, rankAreas, type RosterFacts } from "./roster";
+import { AREAS_SINCE, rankAreas } from "@/lib/grant-match/person-facts";
+import { factsOf, type RosterFacts } from "./roster";
 
 // The profile loader leaves these sections out unless the app's switches are on, and the ETL
 // task has none of them. The last one keeps methods marked sensitive out of the roster.

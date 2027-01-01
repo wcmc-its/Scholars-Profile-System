@@ -15,7 +15,7 @@ import { ReportCard, ReportDownload, ReportStats } from "@/components/edit/repor
 import { PubTitle } from "@/components/publication/pub-html";
 import { EXTENDED_GROUP_PALETTE } from "@/lib/center-collaboration/graph";
 import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import {
   NON_MEMBER,
   parseSharedResourceParams,

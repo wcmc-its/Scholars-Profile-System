@@ -21,7 +21,7 @@
  * into a sticky, silently-wrong dashboard. The page catches and renders an
  * honest "unavailable" notice instead of 500ing (the /edit/activity pattern).
  */
-import { freshnessAnchor } from "@/etl/freshness/anchor";
+import { freshnessAnchor } from "@/lib/etl/freshness-anchor";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import {
   type Cadence,

@@ -53,10 +53,9 @@ import {
 import { reporterPiName } from "../nih-profile/resolver";
 import { writeNihAwardYears } from "./award-years";
 import { syncFormerFacultyNih } from "./former-faculty";
+import { SYSTEM_RESCORED, isReopenedFromDecision } from "@/lib/edit/grant-attribution-queue";
 import {
-  SYSTEM_RESCORED,
   attributionGate,
-  isReopenedFromDecision,
   orphanedPendingReviews,
   planAward,
   type AwardPlan,

@@ -13,7 +13,7 @@
  * (`clinical-trials-results.tsx`), which keeps the URL in step.
  *
  * Unit-gated, center-only (`REPORT_NUMBERS_BY_KIND`); the frame is the
- * dynamic page's (`lib/edit/report-registry.ts`).
+ * dynamic page's (`components/edit/reports/report-registry.ts`).
  */
 import { ClinicalTrialsResults } from "@/components/edit/reports/clinical-trials-results";
 import { ReportCard } from "@/components/edit/reports/report-ui";
@@ -21,7 +21,7 @@ import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { loadClinicalTrialsReport } from "@/lib/center-collaboration/clinical-trials-report";
 import { db } from "@/lib/db";
 import { groupTrials, parseClinicalTrialsParams } from "@/lib/edit/clinical-trials-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 
 function toSearchParams(sp: UnitReportProps["searchParams"]): URLSearchParams {
   const out = new URLSearchParams();

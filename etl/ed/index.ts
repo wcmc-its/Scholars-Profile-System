@@ -28,7 +28,7 @@ import {
   STUDENT_PROGRAM_CATCH_ALL_DIV_NAMES,
   STUDENT_PROGRAM_DEPT_NAMES,
 } from "../../lib/non-academic-units";
-import { resolveScholarTitles } from "./title-resolution";
+import { resolveScholarTitles } from "@/lib/title-resolution";
 import { refreshWcmNamesakes } from "./namesakes";
 import { refreshWcmAppointments } from "./wcm-appointments";
 import { syncVolunteerMentors } from "./volunteers";

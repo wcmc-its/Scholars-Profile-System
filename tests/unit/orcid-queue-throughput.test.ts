@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { matchesQueueView } from "@/components/edit/orcid-queue-filter-bar";
-import { MIN_BYLINE_STRONG } from "@/etl/orcid-evidence/byline";
+import { MIN_BYLINE_STRONG } from "@/lib/orcid/evidence-rules";
 import {
   bulkBlocker,
   bulkEligible,

@@ -1,17 +1,11 @@
 import Link from "next/link";
+import { TRIAL_STATUS_LABEL } from "@/lib/clinical-trial-status";
 import { profilePath } from "@/lib/profile-url";
 import { phaseLabel, sponsorTypeLabel, type SponsorTypeKey } from "@/lib/edit/clinical-trials-report";
 import type { TrialHit, TrialMatchField } from "@/lib/api/search-trials";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const TRIAL_STATUS_LABEL: Record<string, string> = {
-  recruiting: "Recruiting",
-  not_yet_recruiting: "Not yet recruiting",
-  enrolling_by_invitation: "Enrolling by invitation",
-  active_not_recruiting: "Active, not recruiting",
-  completed: "Completed",
-  terminated: "Terminated",
-};
+
 const STATUS_TONE: Record<string, string> = {
   recruiting: "bg-[#eaf0f5] text-[var(--color-accent-slate)]",
   enrolling_by_invitation: "bg-[#eaf0f5] text-[var(--color-accent-slate)]",

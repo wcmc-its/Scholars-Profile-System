@@ -9,7 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isReopenedFromDecision } from "@/etl/reporter-grants/attribution-plan";
+import { isReopenedFromDecision } from "@/lib/edit/grant-attribution-queue";
 
 const h = vi.hoisted(() => ({
   readEditRequest: vi.fn(),

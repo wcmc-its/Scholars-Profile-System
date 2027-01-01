@@ -14,15 +14,17 @@ export const GRANT_REC_FEEDBACK_STATUSES = ["saved", "not_relevant"] as const;
 export type GrantRecFeedbackStatus = (typeof GRANT_REC_FEEDBACK_STATUSES)[number];
 
 /** Optional "why" on Not relevant. One per matcher axis a miss can come from
- *  (topic, eligibility, career stage) plus a catch-all, so the labels can be
- *  read straight back against the axis weights they are meant to calibrate. */
-export const NOT_RELEVANT_REASONS = ["off_topic", "not_eligible", "wrong_stage", "other"] as const;
+ *  (topic, eligibility, career stage), plus a wrong written reason, a grant they
+ *  already have, and a catch-all. The column holds 24 characters. */
+export const NOT_RELEVANT_REASONS = ["off_topic", "not_eligible", "wrong_stage", "bad_reason", "already_have", "other"] as const;
 export type NotRelevantReason = (typeof NOT_RELEVANT_REASONS)[number];
 
 export const NOT_RELEVANT_REASON_LABELS: Record<NotRelevantReason, string> = {
   off_topic: "Not my research area",
   not_eligible: "I'm not eligible",
   wrong_stage: "Wrong career stage",
+  bad_reason: "The reason shown is wrong",
+  already_have: "I already have it or applied",
   other: "Other",
 };
 

@@ -29,7 +29,7 @@ import {
   type Position,
   type WhoParams,
 } from "@/lib/edit/policy-citations-report";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 import { cn } from "@/lib/utils";
 
 export const SELECT =

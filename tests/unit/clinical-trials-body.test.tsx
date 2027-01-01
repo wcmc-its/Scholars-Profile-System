@@ -31,7 +31,7 @@ import {
   summarizeMembers,
   type ClinicalTrialsParams,
 } from "@/lib/edit/clinical-trials-report";
-import type { UnitReportProps } from "@/lib/edit/report-registry";
+import type { UnitReportProps } from "@/components/edit/reports/report-registry";
 
 afterEach(cleanup);
 

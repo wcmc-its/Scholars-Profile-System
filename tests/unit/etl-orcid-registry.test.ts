@@ -32,7 +32,7 @@ import {
   type SourceRow,
   type WorksEvidence,
 } from "@/etl/orcid-registry/index";
-import type { ExpandedResult } from "@/etl/orcid-registry/orcid-api";
+import type { ExpandedResult } from "@/lib/orcid/api-types";
 
 const ORCID = "0000-0002-1825-0097";
 const ORCID_2 = "0000-0002-1825-009X";
@@ -398,7 +398,7 @@ describe("the registry mirror's delete pass", () => {
 describe("surnameGatedQueries", () => {
   it("asks the gated affiliations for each folded surname once, batched", async () => {
     const { surnameGatedQueries, SURNAME_GATED_AFFILIATIONS, SURNAMES_PER_QUERY } = await import(
-      "@/etl/orcid-registry/pure"
+      "@/lib/orcid/registry-rules"
     );
     const qs = surnameGatedQueries([
       { fullName: "Zev Rosenwaks", preferredName: "Zev Rosenwaks" },
@@ -418,7 +418,7 @@ describe("surnameGatedQueries", () => {
   });
 
   it("Cornell Ithaca rows ask only the bare word Cornell and Cornell's ROR id", async () => {
-    const { surnameGatedQueries, CORNELL_AFFILIATIONS } = await import("@/etl/orcid-registry/pure");
+    const { surnameGatedQueries, CORNELL_AFFILIATIONS } = await import("@/lib/orcid/registry-rules");
     expect(surnameGatedQueries([{ fullName: "Ann Lee", preferredName: "Ann Lee" }], CORNELL_AFFILIATIONS)).toEqual([
       'family-name:("lee") AND (affiliation-org-name:Cornell OR ror-org-id:"https://ror.org/05bnh6r87")',
     ]);

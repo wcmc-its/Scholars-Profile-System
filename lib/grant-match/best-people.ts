@@ -3,8 +3,8 @@
  *
  * 🔴 AI opinions about named faculty. Only app/api/edit/grant-matcha/people may return them.
  */
-import { EligibilitySchema } from "@/etl/grant-readings/reading";
-import { AREAS_SINCE, LEAD_ROLE, rankAreas } from "@/etl/grant-roster-read/roster";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
+import { AREAS_SINCE, LEAD_ROLE, rankAreas } from "@/lib/grant-match/person-facts";
 import { loadPublicationSuppressions } from "@/lib/api/manual-layer";
 import { getScholarFullProfileBySlug, type ProfilePayload } from "@/lib/api/profile";
 import { db } from "@/lib/db";

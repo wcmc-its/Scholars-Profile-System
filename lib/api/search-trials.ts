@@ -12,7 +12,7 @@ import type { MeshResolution } from "@/lib/api/search-taxonomy";
 import type { Scope } from "@/lib/api/search-flags";
 import type { TrialDoc } from "@/lib/search-trial-evidence";
 import type { EvidenceTrial } from "@/lib/api/result-evidence";
-import { TRIAL_STATUS_LABEL } from "@/components/search/trial-result-row";
+import { TRIAL_STATUS_LABEL } from "@/lib/clinical-trial-status";
 
 const PAGE_SIZE = 20;
 

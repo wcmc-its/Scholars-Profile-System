@@ -18,7 +18,7 @@ import {
   primaryFromRedirect,
   type ExpandedResult,
   type RecordResponse,
-} from "@/etl/orcid-registry/orcid-api";
+} from "@/lib/orcid/api-types";
 
 const PUB = "https://pub.orcid.org/v3.0";
 export const ORCID_TIMEOUT_MS = 8_000;

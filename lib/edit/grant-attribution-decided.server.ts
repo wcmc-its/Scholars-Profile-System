@@ -6,7 +6,7 @@
  * Only the page's rows are hydrated (scholar, degree, decider, co-PI papers).
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { isWcmOrg } from "@/etl/reporter-grants/transform";
+import { isWcmOrg } from "@/lib/edit/reporter-grants";
 import { doctoralDegree } from "@/lib/edit/honor-queue";
 import { formatPublishedName } from "@/lib/postnominal";
 

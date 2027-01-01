@@ -25,7 +25,8 @@ import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match
 import { type Budget, openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { bedrockClient, BEDROCK_CACHE_POINT } from "@/lib/llm/client";
 import { DEFAULT_GENERATE_MODEL as MODEL_ID } from "@/lib/llm/models";
-import { EligibilitySchema, grantText, textHash } from "../grant-readings/reading";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
+import { grantText, textHash } from "../grant-readings/reading";
 import { HEAD, type Mark, parseMarks, question } from "./prompt";
 import { loadRosterFacts } from "./load";
 import { profileHash, type RosterBlock, rosterBlocks, type RosterFacts } from "./roster";

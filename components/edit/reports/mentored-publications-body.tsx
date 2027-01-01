@@ -66,8 +66,8 @@ import {
   ReportDownload,
   ReportLayout,
   ReportStats,
-  type FilterChip,
 } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import {
@@ -100,7 +100,7 @@ import {
   type MentorshipTypeKey,
 } from "@/lib/edit/mentorship-type";
 import { resolveMentoredPubsAccess } from "@/lib/edit/report-access";
-import type { PersonReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { PersonReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
 const FORM_ID = "mentored-pubs-filters";

@@ -10,7 +10,7 @@
  * point in the chosen window (`isFundingActiveAsOf`, `lib/funding-active.ts`).
  *
  * The body of what was `app/edit/reports/4/page.tsx`, moved verbatim into the
- * registry shape (`lib/edit/report-registry.ts`): the session / gate / shell /
+ * registry shape (`components/edit/reports/report-registry.ts`): the session / gate / shell /
  * header frame is the dynamic page's; this owns only the report. Unit-gated,
  * center-only (`REPORT_NUMBERS_BY_KIND`). The static subtitle `<p>` is
  * returned as `subtitle` (the header's children).
@@ -28,7 +28,7 @@ import {
 } from "@/lib/edit/cancer-center-grants-report";
 import { ReportDownload } from "@/components/edit/reports/report-ui";
 import { toSearchParams } from "@/lib/edit/core-report-common";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { fundingRoleLabel } from "@/lib/funding-roles";
 import { extractLastNameSort } from "@/lib/name-sort";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";

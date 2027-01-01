@@ -43,7 +43,7 @@
  * rather than false-alarmed.
  */
 import { db } from "@/lib/db";
-import { freshnessAnchor } from "@/etl/freshness/anchor";
+import { freshnessAnchor } from "@/lib/etl/freshness-anchor";
 import { UNREGISTERED_WINDOW_DAYS, findUnregistered } from "@/lib/api/etl-status";
 import {
   type SourceStatus,

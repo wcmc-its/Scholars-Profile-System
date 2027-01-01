@@ -60,7 +60,7 @@ import {
   yearRangeLabel,
   type HighImpactParams,
 } from "@/lib/edit/high-impact-pubs-report";
-import type { PersonReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { PersonReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translational-stage";
 
 const SELECT =

@@ -4,8 +4,15 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { parseMarks, question } from "@/etl/grant-roster-read/prompt";
 import { grantList } from "@/etl/grant-person-read/prompt";
-import { cut, profileHash, rosterBlocks, type RosterFacts, rosterLine, withoutName } from "@/etl/grant-roster-read/roster";
-import type { Eligibility } from "@/etl/grant-readings/reading";
+import {
+  cut,
+  profileHash,
+  rosterBlocks,
+  type RosterFacts,
+  rosterLine,
+} from "@/etl/grant-roster-read/roster";
+import { withoutName } from "@/lib/grant-match/person-facts";
+import type { Eligibility } from "@/lib/grant-match/eligibility";
 import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
 import { Budget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { billedCostUsd } from "@/lib/llm/pricing";

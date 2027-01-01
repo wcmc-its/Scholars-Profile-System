@@ -50,7 +50,7 @@ import type {
   DepartmentFacultyHit,
   DepartmentTopicArea,
 } from "@/lib/api/departments";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 import type { DeptPublicationCard } from "@/lib/api/dept-highlights";
 import type {
   PubSort,

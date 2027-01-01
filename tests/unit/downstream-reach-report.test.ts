@@ -167,7 +167,7 @@ import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
 import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
-import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
+import { REPORTS, reportLandingHref } from "@/components/edit/reports/report-registry";
 import { parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
 import { Prisma } from "@/lib/generated/prisma/client";
 

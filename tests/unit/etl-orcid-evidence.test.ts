@@ -62,7 +62,7 @@ import {
 } from "@/etl/orcid-evidence/title-match";
 import { indexScholarWorks } from "@/etl/orcid-registry/index";
 import { isNameOnly } from "@/lib/edit/orcid-queue";
-import type { ExternalId, RecordResponse } from "@/etl/orcid-registry/orcid-api";
+import type { ExternalId, RecordResponse } from "@/lib/orcid/api-types";
 
 const ORCID = "0000-0002-1825-0097";
 const ORCID_2 = "0000-0002-1825-009X";

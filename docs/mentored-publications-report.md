@@ -15,7 +15,7 @@ with Journal Impact Factor and NIH iCite citations, plus per-learner counts. The
 in-page, and the full three-sheet workbook (Summary / Raw Data / Query & Assumptions) behind
 "Download .xlsx" (`/api/edit/reports/mentored-publications`, same query string, same filters).
 
-Code: `app/edit/reports/[report]/page.tsx` (the shared report page) + `lib/edit/report-registry.ts` entry `"7"` +
+Code: `app/edit/reports/[report]/page.tsx` (the shared report page) + `components/edit/reports/report-registry.ts` entry `"7"` +
 `components/edit/reports/mentored-publications-body.tsx` (the report body), `lib/edit/mentored-publications-report.ts` (loader),
 `lib/edit/mentorship-type.ts` (the type vocabulary, labels, hover text),
 `lib/edit/mentored-publications-params.ts` (query contract), `lib/edit/mentored-publications-xlsx.ts`

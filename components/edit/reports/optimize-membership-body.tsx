@@ -14,14 +14,14 @@
  * stays in the card: its link follows the thresholds, which are client state.
  *
  * Unit-gated, center-only (`REPORT_NUMBERS_BY_KIND`); the frame is the
- * dynamic page's (`lib/edit/report-registry.ts`).
+ * dynamic page's (`components/edit/reports/report-registry.ts`).
  */
 import { CancerCenterCollabReportCard } from "@/components/edit/cancer-center-collab-report-card";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { loadCollabReportRows } from "@/lib/center-collaboration/collab-report-rows";
 import { db } from "@/lib/db";
 import { formatRefreshed, parseOptimizeParams } from "@/lib/edit/optimize-membership-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 
 function toSearchParams(sp: UnitReportProps["searchParams"]): URLSearchParams {
   const out = new URLSearchParams();

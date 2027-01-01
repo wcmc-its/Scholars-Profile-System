@@ -16,6 +16,8 @@ const person = (n: number, over: object = {}) => ({
   areas: ["Heart Failure"], mark: 3, why: null, note: null, ...over,
 });
 const asked: string[] = [];
+/** Whom the viewer may answer about, and their answers. */
+let access: object;
 function serve(people: object | "fail") {
   asked.length = 0;
   vi.stubGlobal("fetch", async (url: string) => {
@@ -24,12 +26,15 @@ function serve(people: object | "fail") {
       ? { title: "Heart grant", synopsis: "Hearts.", eligibilityFlags: ["faculty_eligible"], eligibility: {} }
       : url.includes("&evidence=")
         ? { evidence: { c1: [{ kind: "Leads grant", title: "Heart study" }] } }
+        : url.startsWith("/api/edit/funding-insights/feedback")
+        ? access
         : people;
     return { ok: body !== "fail", status: 500, json: async () => body };
   });
 }
 beforeEach(() => {
   nav.search = "opp=g1";
+  access = { saved: [], viewAs: false, cwids: [] };
 });
 
 describe("GrantMatchaPanel tabs", () => {
@@ -88,6 +93,24 @@ describe("GrantMatchaPanel tabs", () => {
     expect(asked.some((u) => u.includes("&evidence="))).toBe(false);
     fireEvent.change(screen.getByLabelText("Department"), { target: { value: "Medicine" } });
     expect(screen.queryByText("Person 2")).toBeNull();
+  });
+
+  it("has the answer buttons only for people the viewer may answer about, with their own answers", async () => {
+    const two = { state: "read", who: "", people: [person(1, { why: "x" }), person(2, { why: "y" })] };
+    serve(two);
+    const first = render(<GrantMatchaPanel />);
+    await screen.findByText("Person 1");
+    expect(screen.queryByRole("group", { name: /a match/ })).toBeNull();
+    first.unmount();
+    access = {
+      saved: [{ opp: "g1", cwid: "c1", answer: "bad", reason: "wrong_topic", note: null }],
+      viewAs: false,
+      cwids: ["c1"],
+    };
+    render(<GrantMatchaPanel />);
+    await screen.findByRole("group", { name: "Is Person 1 a match?" });
+    expect(screen.getByRole("button", { name: "Wrong topic" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("group", { name: "Is Person 2 a match?" })).toBeNull();
   });
 
   it.each([

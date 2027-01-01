@@ -31,7 +31,7 @@ import ExcelJS from "exceljs";
 
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
-import type { FilterChip } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { db } from "@/lib/db";
 import {
   chunk,

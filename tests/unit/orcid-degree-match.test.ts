@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { degreeDetailOf, degreeLevels, earlyWorksOf } from "@/etl/orcid-evidence/degree-match";
-import { historyMatches, type OrcidAffiliation } from "@/etl/orcid-evidence/institution-match";
+import { historyMatches, type OrcidAffiliation } from "@/lib/orcid/institution-match";
 import { assembleEvidence, isDegreeStrong } from "@/etl/orcid-evidence/index";
 
 const edu = (name: string, title: string | null, end: number | null): OrcidAffiliation => ({

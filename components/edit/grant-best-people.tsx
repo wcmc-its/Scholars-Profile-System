@@ -9,7 +9,14 @@
  */
 import { useEffect, useState } from "react";
 
+import {
+  MatchAnswerButtons,
+  type MatchFeedback,
+  MatchFollowUp,
+  useMatchFeedback,
+} from "@/components/edit/grant-match-feedback";
 import type { Evidence, GrantPeople, GrantPerson } from "@/lib/grant-match/best-people";
+import type { FeedbackAccess } from "@/lib/grant-match/feedback";
 import { profilePath } from "@/lib/profile-url";
 
 export const GRANT_PEOPLE_PATH = "/api/edit/grant-matcha/people";
@@ -45,8 +52,62 @@ export function useGrantPeople(id: string | null): GrantPeople | "failed" | null
   return loaded && loaded.id === id ? loaded.result : null;
 }
 
-function PersonRow({ person, evidence }: { person: GrantPerson; evidence: Evidence[] | undefined }) {
+/** Whom the viewer may answer about (null = anyone), with their own answers. */
+type Access = FeedbackAccess & { cwids: string[] | null };
+/** The controls for one grant, and who has them. */
+type Answers = { fb: MatchFeedback; opp: string; about: (cwid: string) => boolean };
+
+/** Undefined while loading, or when it failed: the list then shows without the controls. */
+function useAccess(opp: string): Access | undefined {
+  const [loaded, setLoaded] = useState<{ opp: string; access: Access }>();
+  useEffect(() => {
+    let gone = false;
+    fetch(`/api/edit/funding-insights/feedback?opp=${encodeURIComponent(opp)}`, { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const access = (await r.json()) as Access;
+        if (!gone) setLoaded({ opp, access });
+      })
+      .catch((err) => console.warn("Your answers didn't load", err));
+    return () => {
+      gone = true;
+    };
+  }, [opp]);
+  return loaded?.opp === opp ? loaded.access : undefined;
+}
+
+const NO_ACCESS: Access = { saved: [], viewAs: false, cwids: [] };
+
+function PeopleWithAnswers({ opp, people }: { opp: string; people: GrantPerson[] }) {
+  const access = useAccess(opp) ?? NO_ACCESS;
+  const fb = useMatchFeedback(access);
+  const mine = access.cwids && new Set(access.cwids);
+  const about = (cwid: string) => !mine || mine.has(cwid);
+  return (
+    <>
+      {people.some((p) => about(p.cwid)) ? (
+        <p className="text-muted-foreground mt-1 text-[13px]">
+          {access.viewAs
+            ? "Answers are off while you view as someone else: nothing would be saved."
+            : "Tell us if a match is right: it is optional, and only you and the Scholars team see your answers."}
+        </p>
+      ) : null}
+      <PeopleList opportunityId={opp} people={people} answers={{ fb, opp, about }} />
+    </>
+  );
+}
+
+function PersonRow({
+  person,
+  evidence,
+  answers,
+}: {
+  person: GrantPerson;
+  evidence: Evidence[] | undefined;
+  answers: Answers;
+}) {
   const { name, slug, title, department, areas, why, note } = person;
+  const row = answers.about(person.cwid) ? { fb: answers.fb, opp: answers.opp, cwid: person.cwid, name } : null;
   return (
     <li className="border-apollo-border border-t py-3 first:border-t-0">
       <div className="flex items-baseline justify-between gap-3.5">
@@ -89,6 +150,12 @@ function PersonRow({ person, evidence }: { person: GrantPerson; evidence: Eviden
           ))}
         </ul>
       ) : null}
+      {row ? (
+        <div className="mt-2">
+          <MatchAnswerButtons {...row} />
+          <MatchFollowUp {...row} />
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -102,6 +169,7 @@ function Section({
   showAll,
   onShowAll,
   evidence,
+  answers,
 }: {
   heading: string;
   hint: string;
@@ -111,6 +179,7 @@ function Section({
   showAll: boolean;
   onShowAll: () => void;
   evidence: Record<string, Evidence[]>;
+  answers: Answers;
 }) {
   return (
     <section className="mt-6" aria-label={heading}>
@@ -124,7 +193,7 @@ function Section({
       {people.length ? (
         <ul>
           {(showAll ? people : people.slice(0, first)).map((p) => (
-            <PersonRow key={p.cwid} person={p} evidence={evidence[p.cwid]} />
+            <PersonRow key={p.cwid} person={p} evidence={evidence[p.cwid]} answers={answers} />
           ))}
         </ul>
       ) : (
@@ -143,7 +212,15 @@ function Section({
   );
 }
 
-function PeopleList({ opportunityId, people }: { opportunityId: string; people: GrantPerson[] }) {
+function PeopleList({
+  opportunityId,
+  people,
+  answers,
+}: {
+  opportunityId: string;
+  people: GrantPerson[];
+  answers: Answers;
+}) {
   const [department, setDepartment] = useState("");
   const [open, setOpen] = useState({ strong: false, look: false });
   const [evidence, setEvidence] = useState<Record<string, Evidence[]>>({});
@@ -209,6 +286,7 @@ function PeopleList({ opportunityId, people }: { opportunityId: string; people: 
         heading="Strong fit"
         hint="matches work they do now"
         people={strong}
+        answers={answers}
         first={STRONG_FIRST}
         showAll={open.strong}
         onShowAll={() => setOpen((o) => ({ ...o, strong: true }))}
@@ -221,6 +299,7 @@ function PeopleList({ opportunityId, people }: { opportunityId: string; people: 
           look.some((p) => !p.why) ? "Most come from a quick first read, so expect some misses." : undefined
         }
         people={look}
+        answers={answers}
         first={LOOK_FIRST}
         showAll={open.look}
         onShowAll={() => setOpen((o) => ({ ...o, look: true }))}
@@ -259,7 +338,7 @@ export function GrantBestPeople({
         Full-time faculty, matched by AI from their papers, grants and trials.
       </p>
       {result.people.length ? (
-        <PeopleList opportunityId={opportunityId} people={result.people} />
+        <PeopleWithAnswers opp={opportunityId} people={result.people} />
       ) : (
         <p className="mt-4 text-sm">No one here.</p>
       )}
