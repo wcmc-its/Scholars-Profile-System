@@ -2,7 +2,7 @@
 
 /** The results rail's filters: what is ticked, the options and counts each group offers, the chips,
  *  and the one predicate the list and the counts share. Ranking, the year cutoff and the rows
- *  themselves stay in the panel. */
+ *  themselves are `use-results.ts`. */
 import { useCallback, useMemo, useState } from "react";
 
 import { toggled } from "@/components/edit/matcha/shared";
