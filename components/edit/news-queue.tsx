@@ -78,9 +78,9 @@ function formatDate(iso: string | null): string {
  * ask (#2578 follow-up). Every class is an EXISTING house token, none invented
  * here:
  *
- *   HIGH   apollo-green*  — the same pairing matcha-panel.tsx's `strong` fit
+ *   HIGH   apollo-green*  — the same pairing matcha/shared.tsx's `strong` fit
  *                           tier and `GRANT_TIER_CLASS` already use.
- *   MEDIUM apollo-amber*  — likewise matcha-panel.tsx's `good` fit tier. Amber's
+ *   MEDIUM apollo-amber*  — likewise matcha/shared.tsx's `good` fit tier. Amber's
  *                           "confidence/tier classification" meaning is one of
  *                           its FOUR settled uses (app/globals.css, the Apollo
  *                           colour-language block) — this is that meaning, not
