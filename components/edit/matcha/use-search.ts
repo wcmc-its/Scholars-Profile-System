@@ -2,7 +2,7 @@
 
 /** One search: the request sent to `/api/edit/matcha` and everything its answer holds. What a new
  *  search clears elsewhere on the page (filters, ticks, title, briefs) stays in the panel, which is
- *  told through the callbacks. Ranking the candidates stays there too. */
+ *  told through the callbacks. Ranking the candidates is `useRanking`. */
 import { useMemo, useState } from "react";
 
 import {
