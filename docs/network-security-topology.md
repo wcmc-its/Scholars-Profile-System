@@ -234,10 +234,12 @@ dependency (#1936, not built).
 
 **Rehearsed on staging 2026-10-07** (VIP -> ALB -> VIP), following the steps above. The backout `cdk diff` matched the expectation exactly (origin only: SSM ALB DNS, `http-only`, :80). With the origin on the ALB, uncached `/api/health` and `/api/search` returned 200 and `/edit` its 302 SSO redirect, with no 502s. The roll-forward from a clean `origin/master` restored `https-only` to the VIP, and the same checks passed. Not yet rehearsed in prod. Plan on 30-60 minutes for a real backout: config edit, diff, deploy, then CloudFront propagation.
 
-**Open questions for the WCM network team (unanswered, record the answers here):**
+**Is the VIP highly available?** Yes. WCM networking confirmed on 2026-10-05 that it is an
+active/passive pair across two availability zones with automatic failover (#1936). Losing one
+appliance does not take the site down; losing the whole path still needs the backout above.
 
-- Is the VIP highly available (two appliances behind one address) or a single node? That
-  decides whether the missing failover is accepted risk or an open gap.
+**Open question for the WCM network team (unanswered, record the answer here):**
+
 - What is the NetScaler's idle/read timeout on this vserver? CloudFront's
   `OriginReadTimeout` is the 30s default (`edge-stack.ts` sets none). The NetScaler
   timeout must be at least as long. **Do not raise `OriginReadTimeout`** (for example, for
@@ -270,8 +272,9 @@ is SAML + RBAC, see [`access-control-rbac.md`](./access-control-rbac.md)), secre
   team; resolver associations are codified but routing is external.
 - **NetScaler VIP is a single dynamic origin with no failover** (#1936). Both envs route
   every dynamic request through it (staging 2026-07-21, prod 2026-07-24; see § Edge & WAF).
-  Recovery is the manual [origin backout](#origin-backout-netscaler-vip-to-alb-1936), which
-  has not been rehearsed. Whether the VIP is HA is an open question to the network team.
+  Recovery is the manual [origin backout](#origin-backout-netscaler-vip-to-alb-1936), whose
+  Edge switch was rehearsed on staging 2026-10-07; the App step added since has not been.
+  The VIP itself is an active/passive pair with automatic failover.
   The #461 WCM-only gate stays until the NetScaler enforces equivalent filtering.
 - **`cdk diff` is the only drift detector** — there is no continuous config-drift scanner;
   console changes are caught at the next diff, not in real time.
