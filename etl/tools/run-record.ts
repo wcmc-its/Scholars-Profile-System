@@ -15,7 +15,7 @@
  * derived but never written is this repo's single most common latent bug, and
  * "the comment says it happens" is not evidence that it does.
  */
-import { parseManifestGeneratedAt } from "../freshness/anchor";
+import { parseManifestGeneratedAt } from "@/lib/etl/freshness-anchor";
 
 /** Only the manifest fields this row reads. Structural, so callers keep their own type. */
 export type ToolsRunManifest = {

@@ -5,7 +5,7 @@
  * that would make that anchor lie (fail-open).
  */
 import { describe, it, expect } from "vitest";
-import { freshnessAnchor, parseManifestGeneratedAt } from "@/etl/freshness/anchor";
+import { freshnessAnchor, parseManifestGeneratedAt } from "@/lib/etl/freshness-anchor";
 
 describe("freshnessAnchor", () => {
   const fresh = new Date("2026-07-17T06:00:00Z"); // completedAt of a short-circuit run

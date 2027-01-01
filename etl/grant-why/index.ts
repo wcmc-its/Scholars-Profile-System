@@ -21,7 +21,8 @@ import { liveGrantWhere } from "@/lib/grant-match/live-grants";
 import { loadPersonRecord } from "@/lib/grant-match/person-record";
 import { openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { readWhy, WHY_GRANTS, WHY_MODEL } from "@/lib/grant-match/why";
-import { EligibilitySchema, grantText } from "../grant-readings/reading";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
+import { grantText } from "../grant-readings/reading";
 
 // Sections the profile loader leaves out in the ETL task. See etl/grant-roster-read/load.ts.
 process.env.CLINICAL_TRIALS_SECTION = "on";

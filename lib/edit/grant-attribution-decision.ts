@@ -11,7 +11,7 @@
  * award's entity id and the suppressions it touched, which the caller reflects
  * after commit (profile pages, and the OpenSearch fast path).
  */
-import { isReopenedFromDecision } from "@/etl/reporter-grants/attribution-plan";
+import { isReopenedFromDecision } from "@/lib/edit/grant-attribution-queue";
 import type { GrantAttributionReview, Prisma } from "@/lib/generated/prisma/client";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { NOT_THIS_PERSON_REASON_PREFIX } from "@/lib/edit/grant-attribution-queue";

@@ -26,7 +26,7 @@
  */
 import ExcelJS from "exceljs";
 
-import { parsePatentId, type PatentDetails } from "@/etl/patent-citations/shape";
+import { parsePatentId, type PatentDetails } from "@/lib/citations/patent-id";
 import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import {

@@ -13,10 +13,9 @@ import {
   type GroupedProject,
 } from "@/etl/reporter-grants/transform";
 import type { ReporterGrantProject } from "@/etl/nih-profile/fetcher";
+import { SYSTEM_RESCORED, isReopenedFromDecision } from "@/lib/edit/grant-attribution-queue";
 import {
-  SYSTEM_RESCORED,
   attributionGate,
-  isReopenedFromDecision,
   orphanedPendingReviews,
   planAward,
 } from "@/etl/reporter-grants/attribution-plan";

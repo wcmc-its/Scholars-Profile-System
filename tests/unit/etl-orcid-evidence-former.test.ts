@@ -13,11 +13,10 @@ import {
   bestWcmLine,
   namesakesOf,
   settledTies,
-  type PersonPaper,
   type Stint,
-  type WcmLine,
 } from "@/etl/orcid-evidence/former";
-import type { OrcidAffiliation } from "@/etl/orcid-evidence/institution-match";
+import { type PersonPaper, type WcmLine } from "@/lib/edit/orcid-not-in-scholars";
+import type { OrcidAffiliation } from "@/lib/orcid/institution-match";
 
 const ID_A = "0000-0002-1825-0097";
 const ID_B = "0000-0001-5109-3700";

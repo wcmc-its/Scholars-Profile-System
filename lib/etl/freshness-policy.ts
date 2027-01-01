@@ -699,7 +699,7 @@ export function isTrackedInEnv(spec: TrackedSpec, env: string | undefined): bool
 /**
  * Grade one source from its freshness anchor. Pure: the caller does the read and
  * resolves the anchor (`manifestGeneratedAt ?? completedAt`, via
- * `etl/freshness/anchor.ts`), this decides stale/acknowledged/expired.
+ * `lib/etl/freshness-anchor.ts`), this decides stale/acknowledged/expired.
  *
  * An ack suppresses the FAILURE, never the staleness itself: `stale` is computed
  * untouched so every report still tells the truth.

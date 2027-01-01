@@ -24,7 +24,8 @@ import { closedToFaculty, withNihCodes } from "@/lib/grant-match/eligibility";
 import { loadPersonRecord } from "@/lib/grant-match/person-record";
 import { openBudget, OverLimitError, parseLimit } from "@/lib/grant-match/spend";
 import { meshMatchTier } from "@/lib/search";
-import { EligibilitySchema, grantText, textHash } from "../grant-readings/reading";
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
+import { grantText, textHash } from "../grant-readings/reading";
 
 // Sections the profile loader leaves out in the ETL task. See etl/grant-roster-read/index.ts.
 process.env.CLINICAL_TRIALS_SECTION = "on";

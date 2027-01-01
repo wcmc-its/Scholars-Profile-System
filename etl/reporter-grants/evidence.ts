@@ -4,7 +4,8 @@
  * replay probe both call it, so a replay measures exactly what the ETL scores.
  */
 import { parseNihAward } from "@/lib/award-number";
-import { namesMatch, reporterPiName } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
+import { reporterPiName } from "@/etl/nih-profile/resolver";
 import {
   PROFILE_PROVEN_MIN_LINKED,
   authorKey,

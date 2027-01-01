@@ -15,10 +15,10 @@ import {
   type ExtractHeader,
   type LinkRow,
   type MapRow,
-  type PatentDetails,
   type PatentEvidence,
   type TieRow,
 } from "./shape";
+import { type PatentDetails } from "@/lib/citations/patent-id";
 
 const INSERT_BATCH = 2000;
 const UPDATE_BATCH = 100;

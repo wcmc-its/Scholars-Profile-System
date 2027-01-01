@@ -988,7 +988,7 @@ model CitingDocument {
   /// Trials only: `{ phase, sponsor, sponsorClass, status, studyType, startDate }`
   /// as ClinicalTrials.gov gives them, refreshed each run. Patents: `{ kind,
   /// grantDate, publicationDate, filingDate, familyKey, familySize, assignees,
-  /// inventors, metadataRelease }` (etl/patent-citations/shape.ts). NULL otherwise.
+  /// inventors, metadataRelease }` (lib/citations/patent-id.ts). NULL otherwise.
   details     Json?
 
   publications PublicationCitingDocument[]
@@ -1181,7 +1181,7 @@ model OpportunityReading {
   terms         Json
   /// Open to nearly any field, so it is never matched to people by topic.
   anyField      Boolean   @map("any_field")
-  /// Who can lead it, `Eligibility` in etl/grant-readings/reading.ts. The AI's own answers:
+  /// Who can lead it, `Eligibility` in lib/grant-match/eligibility.ts. The AI's own answers:
   /// the rules for NIH codes and for WCM are applied when a list is shown.
   eligibility   Json
   model         String    @db.VarChar(128)

@@ -17,6 +17,21 @@
  */
 import { nihReporterProjectUrl } from "@/lib/nih-reporter";
 
+/** `suppression.revoked_by` for a revoke the ETL made because the scorer now
+ *  says show. Distinct from any person's cwid, so a human revoke is never
+ *  mistaken for it. */
+export const SYSTEM_RESCORED = "system-rescored";
+
+/** A pending review whose decision fields still name a person: the ETL
+ *  reopened a curator's decision. A withdrawn review the ETL re-queues carries
+ *  `SYSTEM_RESCORED` (or nothing) there instead. */
+export function isReopenedFromDecision(row: {
+  status: string;
+  decidedByCwid: string | null;
+}): boolean {
+  return row.status === "pending" && row.decidedByCwid !== null && row.decidedByCwid !== SYSTEM_RESCORED;
+}
+
 export function isGrantAttributionQueueEnabled(): boolean {
   return process.env.GRANT_ATTRIBUTION_QUEUE === "on";
 }

@@ -2,25 +2,7 @@
 import { createHash } from "node:crypto";
 
 import { z } from "zod";
-
-const Answer = z.enum(["yes", "no", "?"]);
-
-/** Every field is required: Sonnet 5.5 leaves optional ones out of its reply. */
-export const EligibilitySchema = z.object({
-  school: Answer,
-  trainee: Answer,
-  aimed: Answer,
-  staff: Answer,
-  early: Answer,
-  senior: Answer,
-  phd: Answer,
-  md: Answer,
-  part: Answer,
-  member: z.string(),
-  window: z.string(),
-  quote: z.string(),
-});
-export type Eligibility = z.infer<typeof EligibilitySchema>;
+import { EligibilitySchema } from "@/lib/grant-match/eligibility";
 
 export const ReadingSchema = z.object({
   about: z.string(),

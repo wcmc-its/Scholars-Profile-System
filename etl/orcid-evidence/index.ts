@@ -134,13 +134,8 @@ import {
   sharedPapers,
   type ScholarWorkIndex,
 } from "@/etl/orcid-registry/index";
-import {
-  fetchRecord,
-  initOrcidAuth,
-  nameCount,
-  OrcidDeprecatedError,
-  OrcidHttpError,
-} from "@/etl/orcid-registry/orcid-api";
+import { fetchRecord, initOrcidAuth, nameCount } from "@/etl/orcid-registry/orcid-api";
+import { OrcidDeprecatedError, OrcidHttpError } from "@/lib/orcid/api-types";
 import {
   bylineBandPapers,
   isAuthorshipBylineOnly,
@@ -168,7 +163,7 @@ import { loadIdentityInstitutions } from "./identity-institutions";
 import {
   historyMatches,
   type HistoryInstitution,
-} from "./institution-match";
+} from "@/lib/orcid/institution-match";
 import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
 import { degreeDetailOf, earlyWorksOf, type OwnDegree } from "./degree-match";
@@ -192,7 +187,7 @@ import {
   type NewWork,
   type RecordFacts,
   type WorkFact,
-} from "./pure";
+} from "@/lib/orcid/evidence-rules";
 
 const BATCH = 500;
 const MIRROR_BATCH = 100;
@@ -241,7 +236,7 @@ export {
   type BandInput,
   type NewWork,
   type RecordFacts,
-} from "./pure";
+} from "@/lib/orcid/evidence-rules";
 
 /** ReCiter's assertion on a (scholar, PMID), as `person_article` holds it. */
 export type ReciterAssertion = "ACCEPTED" | "REJECTED" | "PENDING";

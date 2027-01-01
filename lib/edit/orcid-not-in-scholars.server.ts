@@ -27,7 +27,7 @@
  * profile the queue itself rates Strong for the same iD (`orcid_candidate_evidence`).
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import type { PersonEvidenceDetail } from "@/etl/orcid-evidence/former";
+import type { PersonEvidenceDetail } from "@/lib/edit/orcid-not-in-scholars";
 import { formatPublishedName } from "@/lib/postnominal";
 
 import type {

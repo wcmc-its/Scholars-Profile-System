@@ -3,7 +3,7 @@
  * `/edit/funding-insights` and its routes may return any of it, and only about the viewer's own
  * people (`loadFundingScope`).
  */
-import { type Eligibility, EligibilitySchema } from "@/etl/grant-readings/reading";
+import { type Eligibility, EligibilitySchema } from "@/lib/grant-match/eligibility";
 import { db } from "@/lib/db";
 import { resolvePersonNames } from "@/lib/edit/person-names";
 import { loadFundingList } from "@/lib/funding/list";

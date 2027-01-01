@@ -74,7 +74,7 @@ import { NextRequest } from "next/server";
 import { GET as personRoute } from "@/app/api/edit/orcid-queue/lookup/person/route";
 import { GET as lookupRoute } from "@/app/api/edit/orcid-queue/lookup/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
-import { MIN_SHARED } from "@/etl/orcid-evidence/pure";
+import { MIN_SHARED } from "@/lib/orcid/evidence-rules";
 import {
   canConfirm,
   canQueue,

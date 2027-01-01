@@ -10,7 +10,8 @@
  * candidate grouping by profile_id, the write-outcome decision, the
  * idempotency reconcile, and the card-summary build. Spec §4.
  */
-import { namesMatch, reporterPiName } from "../nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
+import { reporterPiName } from "../nih-profile/resolver";
 import type { ReporterProject } from "../nih-profile/fetcher";
 import {
   dedupeAgainstInfoEd,

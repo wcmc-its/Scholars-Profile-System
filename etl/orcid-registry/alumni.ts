@@ -35,9 +35,9 @@
 import { db } from "../../lib/db";
 import { lastNameKey } from "@/lib/last-name-key";
 import { RECENT_SINCE } from "@/lib/wcm-appointments";
-import { namesMatch } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
 import { candidateNames, fold, givenNamesAgree, type SourceRow } from "./index";
-import type { ExpandedResult } from "./orcid-api";
+import type { ExpandedResult } from "@/lib/orcid/api-types";
 
 const BATCH = 500;
 const NAME_MAX = 255;

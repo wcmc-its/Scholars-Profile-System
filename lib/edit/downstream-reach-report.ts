@@ -73,7 +73,7 @@
  */
 import ExcelJS from "exceljs";
 
-import { parsePatentId } from "@/etl/patent-citations/shape";
+import { parsePatentId } from "@/lib/citations/patent-id";
 import { loadPublicationSuppressions, resolveDarkPmids } from "@/lib/api/manual-layer";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import type { EditSession } from "@/lib/auth/superuser";

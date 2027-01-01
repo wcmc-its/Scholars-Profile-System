@@ -16,7 +16,7 @@ import {
   wantsNameCount,
   weillLineOf,
 } from "@/etl/orcid-evidence/index";
-import { instMatchFacts, isWeillCornellOrg } from "@/etl/orcid-evidence/pure";
+import { instMatchFacts, isWeillCornellOrg } from "@/lib/orcid/evidence-rules";
 import { ithacaUnitMatchOf, unitMatchOf } from "@/etl/orcid-evidence/title-match";
 import type { OrcidEvidenceDetail, OrcidInstitutionPair } from "@/lib/edit/orcid-queue";
 

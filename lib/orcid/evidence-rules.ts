@@ -5,7 +5,7 @@
  * scores with the same functions the weekly run does. `./index` re-exports
  * every name here; its header documents the rules.
  */
-import { nameTokens } from "@/etl/nih-profile/resolver";
+import { nameTokens } from "@/lib/names/name-tokens";
 import {
   candidateNames,
   extractWorkIds,
@@ -13,8 +13,8 @@ import {
   givenNamesAgree,
   INSTITUTIONS,
   WCM_FORMER_NAMES,
-} from "@/etl/orcid-registry/pure";
-import type { AffiliationSource, RecordResponse } from "@/etl/orcid-registry/orcid-api";
+} from "@/lib/orcid/registry-rules";
+import type { AffiliationSource, RecordResponse } from "@/lib/orcid/api-types";
 import type {
   OrcidInstitutionPair,
   OrcidRecordAffiliations,
@@ -22,9 +22,11 @@ import type {
   ReciterWorkStatus,
 } from "@/lib/edit/orcid-queue";
 
-import { MIN_BYLINE_STRONG } from "./byline";
-import type { OrcidAffiliation } from "./institution-match";
-import { filterPublicationWorks } from "./work-filter";
+import type { OrcidAffiliation } from "@/lib/orcid/institution-match";
+import { filterPublicationWorks } from "@/lib/orcid/work-filter";
+
+/** Accepted byline papers that make a match Strong on their own. */
+export const MIN_BYLINE_STRONG = 2;
 
 export const MIN_SHARED = 3;
 

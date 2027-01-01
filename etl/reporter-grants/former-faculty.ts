@@ -14,7 +14,8 @@ import {
   fetchGrantProjectsByCoreProjectNums,
   type ReporterGrantProject,
 } from "../nih-profile/fetcher";
-import { namesMatch, reporterPiName } from "../nih-profile/resolver";
+import { namesMatch } from "@/lib/names/name-tokens";
+import { reporterPiName } from "../nih-profile/resolver";
 import { writeNihAwardYears } from "./award-years";
 
 export type FormerLead = { cwid: string; name: string; core: string };

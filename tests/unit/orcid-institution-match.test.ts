@@ -1,5 +1,5 @@
 /**
- * `etl/orcid-evidence/institution-match` — history_match (ORCID queue v2 spec,
+ * `lib/orcid/institution-match` — history_match (ORCID queue v2 spec,
  * item 1): normalization (case, punctuation, diacritics, "The", "University of
  * X" vs "X University", abbreviations), the prefix rules, and that generic
  * words alone never match. Plus the ReCiter Identity `institutions` reader.
@@ -10,7 +10,7 @@ import {
   historyMatches,
   institutionsMatch,
   institutionTokens,
-} from "@/etl/orcid-evidence/institution-match";
+} from "@/lib/orcid/institution-match";
 import {
   IDENTITY_INSTITUTIONS_SCAN,
   institutionsFromIdentityItem,

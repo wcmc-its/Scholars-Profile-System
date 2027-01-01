@@ -1213,7 +1213,7 @@ export const ORCID_BULK_ROUTE_LABEL: Record<OrcidBulkRoute, string> = {
 };
 
 /** The record route's shared works, and the byline route's accepted papers
- *  (etl/orcid-evidence's MIN_BYLINE_STRONG). */
+ *  (lib/orcid/evidence-rules's MIN_BYLINE_STRONG). */
 export const ORCID_BULK_MIN_SHARED = 3;
 export const ORCID_BULK_MIN_BYLINE = 2;
 

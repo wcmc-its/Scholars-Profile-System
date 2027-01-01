@@ -20,7 +20,7 @@ import {
   splitProposals,
   toProposals,
 } from "@/etl/orcid-candidates/rpm-proposal";
-import type { RecordResponse } from "@/etl/orcid-registry/orcid-api";
+import type { RecordResponse } from "@/lib/orcid/api-types";
 import { orcidEvidenceLine } from "@/lib/edit/orcid";
 import { ORCID_SOURCE_LABEL } from "@/lib/edit/orcid-queue";
 
