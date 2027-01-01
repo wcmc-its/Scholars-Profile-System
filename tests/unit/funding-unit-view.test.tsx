@@ -41,7 +41,7 @@ const ANSWERS = {
 const item = (o: Partial<FundingListItem>) =>
   ({
     id: "g1", title: "A grant", sponsor: "Example Foundation", url: "https://example.org", status: "open",
-    due: "2027-03-01", dueKind: "application", federal: false, grantsGov: false, limited: false, area: null, amount: null,
+    due: "2027-03-01", dueKind: "application", dueStep: null, dueTime: null, dueRequired: null, subject: null, federal: false, grantsGov: false, limited: false, area: null, amount: null,
     wcmLimit: null, wcmDeadline: null, ...o,
   }) as FundingListItem;
 const reading = (id: string, o: object = {}) => ({
@@ -148,6 +148,7 @@ describe("stageNote", () => {
 
 const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   id: o.title ?? "g", title: "A grant", sponsor: "Example Foundation", url: null, due: "2027-03-01", dueKind: null,
+  dueStep: null, dueTime: null, dueRequired: null, subject: null,
   forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null, wcmDeadline: null, area: null,
   amount: null, about: "", who: "", checkWho: false, broad: false, also: [],
   strong: [{ cwid: "ann", opp: "g", why: "Runs an asthma cohort", flag: null }], look: [], ...o,
@@ -466,7 +467,7 @@ describe("the page", () => {
 
   /** The page's requests: who is signed in, related work, and Send. */
   const server = (reply: (cwids: string[]) => object, canSend = false) => {
-    const posts: { opportunityIds: string[]; cwids: string[]; message?: { subject: string; body: string } }[] = [];
+    const posts: { opportunityIds: string[]; cwids: string[]; message?: { subject: string; before: string; after: string } }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -504,7 +505,7 @@ describe("the page", () => {
     const ann = within(dialog).getByRole("region", { name: "Message to Ann Abel" });
     expect(await within(ann).findByText("Dear Dr. Abel,")).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "Send from Scholars" })).toBeNull();
-    // What the page says about her is not repeated to her.
+    // A reason written about her is not repeated to her.
     expect(ann.textContent).toContain("Why I thought of you:Your grant “Asthma work by ann”");
     expect(ann.textContent).not.toContain("Runs an asthma cohort");
     expect(ann.textContent).toContain("Best regards,Ada AdminExample Dept, Weill Cornell Medicine");
@@ -538,15 +539,19 @@ describe("the page", () => {
     show([both]);
     fireEvent.click(screen.getByRole("button", { name: "Send A grant" }));
     const ann = screen.getByRole("region", { name: "Message to Ann Abel" });
-    await within(ann).findByText("Dear Dr. Abel,");
+    const frame = (await within(ann).findByTitle("The email")) as HTMLIFrameElement;
+    expect(frame.srcdoc).toContain("Dear Dr. Abel,");
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-scripts");
+    fireEvent.click(within(ann).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(ann).getByRole("textbox", { name: "Before the grant" }), { target: { value: "Hello Ann," } });
     expect(within(ann).getByText(/the email goes to you, not to Ann Abel/)).toBeTruthy();
     const button = within(ann).getByRole("button", { name: "Send from Scholars" }) as HTMLButtonElement;
     fireEvent.click(button);
     expect(await within(ann).findByText("✓ Sent to you, not to Ann Abel.")).toBeTruthy();
     expect(button.disabled).toBe(true);
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ cwids: ["ann"], message: { subject: "Funding opportunity: A grant" } });
-    expect(posts[0].message!.body).toMatch(/^Dear Dr. Abel,/);
+    expect(posts[0]).toMatchObject({ cwids: ["ann"], message: { subject: expect.stringContaining("A grant"), before: "Hello Ann," } });
+    expect(posts[0].message!.after).toContain("Best regards,");
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
     expect(await screen.findByText(/✓ Sent to Ann Abel/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));
@@ -566,10 +571,10 @@ describe("the page", () => {
     expect(group.textContent).not.toMatch(/Why I thought of you|Abel|Zeal/);
     expect(within(dialog).queryByRole("region", { name: "Message to Ann Abel" })).toBeNull();
     fireEvent.click(within(group).getByRole("button", { name: "Edit" }));
-    fireEvent.change(within(group).getByRole("textbox"), { target: { value: "My own words" } });
+    fireEvent.change(within(group).getByLabelText("After the grant"), { target: { value: "My own words" } });
     fireEvent.click(within(group).getByRole("button", { name: "Open in my email" }));
     expect(await within(group).findByText(/no email address for Bob Zeal/)).toBeTruthy();
-    expect((within(group).getByRole("textbox") as HTMLTextAreaElement).value).toBe("My own words");
+    expect((within(group).getByLabelText("After the grant") as HTMLTextAreaElement).value).toBe("My own words");
     expect(posts).toEqual([{ opportunityIds: ["g"], cwids: ["ann", "bob"] }]);
   });
 

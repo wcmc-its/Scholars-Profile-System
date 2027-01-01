@@ -42,6 +42,7 @@ function shortDate(dueDate: string, from = today()): string {
 
 const DUE_KIND: Record<string, string> = {
   "letter of intent": "Letter of intent",
+  "pre-proposal": "Pre-proposal",
   application: "Application",
   nomination: "Nomination",
   closing: "Listing closes",

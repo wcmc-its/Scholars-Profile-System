@@ -35,7 +35,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { GET } from "@/app/api/edit/grant-matcha/people/route";
-import { evidenceFor, shownMark } from "@/lib/grant-match/best-people";
+import { evidenceFor, shownMark, workBehind } from "@/lib/grant-match/best-people";
 import { closedToFaculty, openToAnyField, withNihCodes } from "@/lib/grant-match/eligibility";
 
 const eligibility = {
@@ -191,6 +191,27 @@ describe("evidence", () => {
   const empty = { grants: [], clinicalTrials: [], publications: [] };
   const p = (over: object) => ({ ...empty, ...over }) as unknown as Parameters<typeof evidenceFor>[1];
 
+  it("finds the work each part of a reason came from, the grant's subject first", () => {
+    const mine = p({
+      grants: [
+        { title: "Narcolepsy Replication Center", role: "PI", endDate: "2099-01-01" },
+        { title: "A patient preference framework", role: "Co-I", endDate: "2099-01-01" },
+      ],
+      publications: [
+        { title: "Fair survival time prediction" },
+        { title: "Correction to: Reinforcement learning assisted oxygen therapy" },
+        { title: "Reinforcement learning assisted oxygen therapy" },
+        { title: "Personalized risk predictions with deep learning methods" },
+      ],
+    });
+    const why = "Reinforcement-learning oxygen therapy prescription, personalized risk prediction, and preference-based trial design for matching patients to interventions.";
+    expect(workBehind(why, "narcolepsy", mine)).toEqual([
+      { kind: "Leads grant", title: "Narcolepsy Replication Center" },
+      { kind: "Paper", title: "Reinforcement learning assisted oxygen therapy" },
+      { kind: "Paper", title: "Personalized risk predictions with deep learning methods" },
+    ]);
+    expect(workBehind("Survival in melanoma", null, mine)).toEqual([]);
+  });
   it("picks what shares the most words, and says whether it is current", () => {
     const g = (title: string, role: string, endDate: string) => ({ title, role, endDate });
     const found = evidenceFor(

@@ -23,13 +23,23 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { buildEml, buildMailto, MAILTO_SOFT_LIMIT, salutationSurname } from "@/lib/edit/matcha-email";
 import { daysBetween } from "@/lib/funding/insights";
-import { dateLine, grantEmail, type EmailSender } from "@/lib/funding/unit-email";
+import {
+  dateLine,
+  emailBody,
+  grantEmail,
+  grantEmailParts,
+  grantText,
+  type EmailSender,
+  type EmailWords,
+} from "@/lib/funding/unit-email";
 import {
   byMonth,
   forPeople,
   groupsOf,
+  isFirstStep,
   isUrgent,
   SOON_DAYS,
+  stepName,
   timeLeft,
   titleParts,
   type SentRow,
@@ -101,7 +111,7 @@ type Draft = {
   /** Due too soon to be in a person's list. */
   leftOut?: number;
   /** `opp` = the grant to look up related work for. A list has none: it gives no reasons. */
-  to: { cwid: string; opp?: string; on: boolean; label: string }[];
+  to: { cwid: string; opp?: string; why?: string | null; on: boolean; label: string }[];
 };
 
 export function FundingUnitView({
@@ -197,8 +207,8 @@ export function FundingUnitView({
       title: "Send this grant",
       grants: [g],
       to: [
-        ...g.strong.map((m) => ({ cwid: m.cwid, opp: m.opp, on: g.strong.length <= TICKED, label: "strong fit" })),
-        ...g.look.map((m) => ({ cwid: m.cwid, opp: m.opp, on: false, label: "worth a look" })),
+        ...g.strong.map((m) => ({ cwid: m.cwid, opp: m.opp, why: m.why, on: g.strong.length <= TICKED, label: "strong fit" })),
+        ...g.look.map((m) => ({ cwid: m.cwid, opp: m.opp, why: m.why, on: false, label: "worth a look" })),
       ],
     });
   const sendList = (cwid: string, grants: UnitGrant[], leftOut: number) =>
@@ -509,7 +519,7 @@ function Deadline({ g, today }: { g: UnitGrant; today: string }) {
       <b className={big}>
         {new Date(`${g.due}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
       </b>
-      {g.dueKind === "letter of intent" ? <span className={small}>Letter of intent</span> : null}
+      {isFirstStep(g) ? <span className={small}>{stepName(g)}</span> : null}
       {g.dueKind === "closing" ? (
         // The day the listing closes may not be the deadline, so no days are counted.
         <span className="text-apollo-amber block text-xs leading-4">Confirm date</span>
@@ -537,7 +547,7 @@ function useSeen(): [React.RefObject<HTMLLIElement | null>, boolean] {
 }
 
 /** Related work for the people on screen, a few at a time. */
-function useEvidence(matches: UnitMatch[], seen: boolean): Record<string, Evidence[]> {
+function useEvidence(matches: UnitMatch[], seen: boolean, query = ""): Record<string, Evidence[]> {
   const [evidence, setEvidence] = useState<Record<string, Evidence[]>>({});
   const waiting = seen ? matches.filter((m) => !m.why && !evidence[m.cwid]) : [];
   const opp = waiting[0]?.opp ?? "";
@@ -554,7 +564,7 @@ function useEvidence(matches: UnitMatch[], seen: boolean): Record<string, Eviden
     const save = (found: Record<string, Evidence[]>) =>
       gone ||
       setEvidence((had) => ({ ...had, ...Object.fromEntries(batch.split(",").map((c) => [c, found[c] ?? []])) }));
-    fetch(`/api/edit/funding-insights/evidence?opp=${encodeURIComponent(opp)}&cwids=${batch}`, { cache: "no-store" })
+    fetch(`/api/edit/funding-insights/evidence?opp=${encodeURIComponent(opp)}&cwids=${batch}${query}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         save(((await r.json()) as { evidence: Record<string, Evidence[]> }).evidence);
@@ -566,7 +576,7 @@ function useEvidence(matches: UnitMatch[], seen: boolean): Record<string, Eviden
     return () => {
       gone = true;
     };
-  }, [batch, opp]);
+  }, [batch, opp, query]);
   return evidence;
 }
 
@@ -903,12 +913,44 @@ type SendReply = {
   sent: Omit<SentRow, "title">[];
 };
 
+const Words = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+  <textarea
+    aria-label={label}
+    value={value}
+    onChange={(e) => onChange(e.target.value)}
+    className="border-apollo-border-strong text-foreground block h-40 w-full rounded-md border p-2.5 text-sm"
+  />
+);
+
+/** The email as Scholars sends it, in a frame so neither page's styles reach the other. */
+function EmailFrame({ html, subject }: { html: string; subject: string }) {
+  const [height, setHeight] = useState(600);
+  return (
+    <>
+      <p className="text-sm">
+        <span className={MUTED}>Subject:</span> {subject}
+      </p>
+      <iframe
+        title="The email"
+        // No scripts. Links open in a new tab.
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        srcDoc={html.replace("<head>", '<head><base target="_blank">')}
+        // 0 when it loads out of sight.
+        onLoad={(e) => setHeight(e.currentTarget.contentDocument?.documentElement.scrollHeight || 600)}
+        style={{ height }}
+        className="border-apollo-border w-full rounded-md border"
+      />
+    </>
+  );
+}
+
 /** One message: to one person, or to a group who don't see each other's names. */
 function Message({
   name,
   cwids,
   grants,
   email,
+  senderName,
   ready,
   canSend,
   onSent,
@@ -918,18 +960,21 @@ function Message({
   name: string | null;
   cwids: string[];
   grants: UnitGrant[];
-  email: { subject: string; body: string };
+  email: EmailWords;
+  /** For the foot of an email from Scholars. */
+  senderName: string;
   ready: boolean;
   /** This person may try sending from Scholars. It goes to them, as a test. */
   canSend: boolean;
   onSent: (rows: SentRow[]) => void;
   onOpened: () => void;
 }) {
-  const [edited, setEdited] = useState<string | null>(null);
+  const [edited, setEdited] = useState<Partial<EmailWords>>({});
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "opened" | "downloaded" | "copied" | "sent" | "failed">("idle");
   const [recorded, setRecorded] = useState<{ key: string; reply: SendReply } | null>(null);
-  const body = edited ?? email.body;
+  const words = { ...email, ...edited };
+  const body = emailBody(words, grants);
   const key = [...cwids].sort().join();
   const reply = recorded?.key === key ? recorded.reply : null;
   // Mail apps cut long links short, so a long message is copied instead. A group's addresses
@@ -939,7 +984,7 @@ function Message({
 
   /** Records who it is for and gets the addresses, once for the same people. With `message`,
    *  Scholars sends it too. */
-  async function record(message?: { subject: string; body: string }): Promise<SendReply> {
+  async function record(message?: EmailWords): Promise<SendReply> {
     if (reply && !message) return reply;
     const r = await fetch(SEND, {
       method: "POST",
@@ -959,7 +1004,7 @@ function Message({
     try {
       // Before the request: the browser allows a copy only right after the click.
       if (done === "copied" || (done === "opened" && tooLong)) await copyMessage(body);
-      const { contacts, missing, sender } = await record(done === "sent" ? { subject: email.subject, body } : undefined);
+      const { contacts, missing, sender } = await record(done === "sent" ? words : undefined);
       const emails = contacts.map((c) => c.email);
       if (emails.length > 0 && done === "opened")
         window.location.href = buildMailto({
@@ -994,12 +1039,13 @@ function Message({
         </p>
       ) : null}
       {editing ? (
-        <textarea
-          aria-label="Message"
-          value={body}
-          onChange={(e) => setEdited(e.target.value)}
-          className="border-apollo-border-strong text-foreground block h-72 w-full rounded-md border p-2.5 text-sm"
-        />
+        <>
+          <Words label="Before the grant" value={words.before} onChange={(before) => setEdited({ ...edited, before })} />
+          <MessagePreview body={grantText(grants)} />
+          <Words label="After the grant" value={words.after} onChange={(after) => setEdited({ ...edited, after })} />
+        </>
+      ) : ready && canSend ? (
+        <EmailFrame html={grantEmailParts(words, grants, senderName).html} subject={words.subject} />
       ) : ready ? (
         <MessagePreview body={body} />
       ) : (
@@ -1101,12 +1147,13 @@ function SendDialog({
 
   const tooMany = to.size > 50;
   const asGroup = group && to.size > 1;
-  // Our written reason is about them, not to them, so the message names their work instead.
+  // The message names their work under our written reason, so it is loaded for everyone.
   const evidence = useEvidence(
     draft.to.flatMap((t) => (t.opp && to.has(t.cwid) ? [{ cwid: t.cwid, opp: t.opp, why: null, flag: null }] : [])),
     !asGroup && !tooMany,
+    "&for=email",
   );
-  const shared = { grants, onSent };
+  const shared = { grants, onSent, senderName: sender?.name ?? "" };
 
   return (
     <Dialog open onOpenChange={(o) => (o ? null : onClose())}>
@@ -1168,7 +1215,7 @@ function SendDialog({
               {...shared}
               name={people[t.cwid].name}
               cwids={[t.cwid]}
-              email={grantEmail({ grants, person: people[t.cwid].name, work: evidence[t.cwid], sender: sender ?? null })}
+              email={grantEmail({ grants, person: people[t.cwid].name, why: t.why, work: evidence[t.cwid], sender: sender ?? null })}
               canSend={canSend}
               ready={sender !== undefined && (!t.opp || evidence[t.cwid] !== undefined)}
               onOpened={() => to.size === 1 && onClose()}

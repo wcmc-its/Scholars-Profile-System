@@ -34,6 +34,10 @@ export type UnitGrant = {
   due: string | null;
   /** "closing" = the day the listing closes, not a confirmed deadline. */
   dueKind: string | null;
+  dueStep: string | null;
+  dueTime: string | null;
+  dueRequired: boolean | null;
+  subject: string | null;
   forecast: boolean;
   allYear: boolean;
   federal: boolean;
@@ -80,6 +84,23 @@ export type UnitView = {
 };
 
 export const SOON_DAYS = 14;
+
+const STEPS: Record<string, string> = {
+  "letter of intent": "Letter of intent",
+  "pre-proposal": "Pre-proposal",
+  application: "Application",
+  nomination: "Nomination",
+};
+
+/** What is due, in the funder's words when we have them ("Solution summary"). Null when not known. */
+export function stepName(g: Pick<UnitGrant, "dueKind" | "dueStep">): string | null {
+  const name = g.dueStep?.replace(/\b[A-Z][a-z]+\b/g, (w) => w.toLowerCase());
+  return name ? name[0].toUpperCase() + name.slice(1) : (STEPS[g.dueKind ?? ""] ?? null);
+}
+
+/** Something shorter is due before the application. */
+export const isFirstStep = (g: Pick<UnitGrant, "dueKind">): boolean =>
+  g.dueKind === "letter of intent" || g.dueKind === "pre-proposal";
 
 /** Our own deadline counts when it comes first. */
 export const effectiveDue = (g: Pick<UnitGrant, "due" | "wcmDeadline">): string | null =>

@@ -1,6 +1,7 @@
 /**
  * GET /api/edit/funding-insights/evidence?opp=<id>&cwids=<cwid>,<cwid> — the related grants, trials
  * and papers of at most `EVIDENCE_PEOPLE` people matched to one grant, for the unit view.
+ * `&for=email`: where we wrote a reason for the match, the work that reason came from.
  *
  * 🔴 AI opinions about named faculty: only people in the viewer's own units, and never cached.
  */
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return editError(403, "forbidden");
     }
     return NextResponse.json(
-      { evidence: await loadEvidence(opp, cwids) },
+      { evidence: await loadEvidence(opp, cwids, params.get("for") === "email") },
       { headers: { "cache-control": "private, no-store" } },
     );
   } catch (err) {

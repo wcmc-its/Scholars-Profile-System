@@ -53,7 +53,7 @@ describe("Opportunity model — codegen", () => {
       wcmSponsorDeadline: null,
       wcmApplicationLimit: "1 application",
       wcmSharedWithIthaca: false,
-      dueDateKind: "application",
+      dueDateKind: "application", dueStepName: null, dueTime: null, dueStepRequired: null, subject: null,
       lastConfirmed: new Date("2026-07-01"),
       isBiomedicalRelevant: true,
       firstSeen: null,

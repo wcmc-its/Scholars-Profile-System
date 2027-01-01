@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   session: vi.fn(), scope: vi.fn(), evidence: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(), scholars: vi.fn(), count: vi.fn(),
-  mail: vi.fn(), superuser: vi.fn(), updateMany: vi.fn(),
+  mail: vi.fn(), superuser: vi.fn(), updateMany: vi.fn(), grants: vi.fn(),
 }));
 vi.mock("@/lib/edit/mailer", () => ({ sendMail: m.mail }));
 vi.mock("@/lib/auth/superuser", async (o) => ({ ...(await o<object>()), isSuperuser: m.superuser }));
@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/effective-identity", () => ({
 vi.mock("@/lib/auth/session-server", () => ({ getSession: async () => ({ cwid: "adm1" }) }));
 vi.mock("@/lib/auth/session", () => ({ nowSeconds: () => 1_000 }));
 vi.mock("@/lib/funding/unit-scope", () => ({ loadFundingScope: m.scope }));
+vi.mock("@/lib/funding/unit-view.server", () => ({ loadEmailGrants: m.grants }));
 vi.mock("@/lib/grant-match/best-people", () => ({ EVIDENCE_PEOPLE: 5, loadEvidence: m.evidence }));
 vi.mock("@/lib/api/matcha-report", () => ({
   loadOfficerContact: async () => ({ name: "Ada Admin", email: "ada@example.org", dept: null }),
@@ -66,6 +67,9 @@ beforeEach(() => {
     ].filter((p) => where.cwid.in.includes(p.cwid)),
   );
   m.deleteMany.mockResolvedValue({ count: 1 });
+  m.grants.mockImplementation(async (ids: string[]) =>
+    ids.map(() => ({ title: "A grant", sponsor: "Example Foundation", url: "https://example.org/call", due: null, about: "", who: "" })),
+  );
   m.mail.mockResolvedValue({ messageId: "ses-1" });
   m.superuser.mockResolvedValue(true);
   vi.stubEnv("SPS_ENV", "staging");
@@ -132,7 +136,7 @@ describe("send", () => {
 });
 
 describe("sending from Scholars", () => {
-  const message = { subject: "Funding opportunity: A grant", body: "Dear Dr. Lee,\n\nSee https://example.org/call" };
+  const message = { subject: "Funding opportunity: A grant", before: "Dear Dr. Lee,", after: "Best regards,\nAda" };
   const send = (cwid: string, o: object = {}) => post({ opportunityIds: ["g:1"], cwids: [cwid], message, ...o });
 
   it("emails the signed-in person, never the faculty member, and records the message", async () => {
@@ -146,8 +150,8 @@ describe("sending from Scholars", () => {
       subject: "[Test, for Ann Lee] Funding opportunity: A grant",
     });
     expect(JSON.stringify(mail)).not.toContain("ann@example.org");
-    expect(mail.text).toContain("Sent from WCM Scholars for Ada Admin.");
-    expect(mail.html).toContain('<a href="https://example.org/call">');
+    expect(mail.text).toMatch(/^Dear Dr. Lee,\n\nA grant\nExample Foundation[^]*Best regards,\nAda\n[^]*Replies go to Ada Admin\.$/);
+    expect(mail.html).toContain('<a href="https://example.org/call"');
     expect(m.updateMany).toHaveBeenCalledWith({ where: { id: { in: [1n] } }, data: { messageId: "ses-1" } });
   });
 
@@ -168,9 +172,15 @@ describe("sending from Scholars", () => {
   it("refuses other units' people, a group, and an empty message", async () => {
     expect((await send("eve")).status).toBe(403);
     expect((await send("ann", { cwids: ["ann", "bob"] })).status).toBe(400);
-    expect((await send("ann", { message: { subject: "x", body: " " } })).status).toBe(400);
+    expect((await send("ann", { message: { subject: "x", before: " ", after: "" } })).status).toBe(400);
     expect((await send("ann", { message: null })).status).toBe(400);
     expect(m.mail).not.toHaveBeenCalled();
+  });
+
+  it("refuses a grant we no longer list", async () => {
+    m.grants.mockResolvedValue([]);
+    expect((await send("ann")).status).toBe(400);
+    expect(m.createMany).not.toHaveBeenCalled();
   });
 
   it("sends nothing for someone with no address", async () => {

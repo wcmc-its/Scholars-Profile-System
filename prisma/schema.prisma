@@ -1145,8 +1145,16 @@ model Opportunity {
   wcmSponsorDeadline  DateTime? @map("wcm_sponsor_deadline") @db.Date
   wcmApplicationLimit String?   @map("wcm_application_limit") @db.Text
   wcmSharedWithIthaca Boolean?  @map("wcm_shared_with_ithaca")
-  /// What `dueDate` is: `letter of intent` | `application` | `nomination`. Null = unknown.
+  /// What `dueDate` is: `letter of intent` | `pre-proposal` | `application` | `nomination`. Null = unknown.
   dueDateKind          String?   @map("due_date_kind") @db.VarChar(32)
+  /// What the funder calls that step, such as "Solution Summary". Null = not known.
+  dueStepName          String?   @map("due_step_name") @db.VarChar(40)
+  /// The time it is due, as the funder gives it: "3:00 PM ET".
+  dueTime              String?   @map("due_time") @db.VarChar(20)
+  /// The step must be sent in to go on to a full application. Null = the page doesn't say.
+  dueStepRequired      Boolean?  @map("due_step_required")
+  /// What it pays to study, in a few words for a headline: "autism". Null = any field, or not read yet.
+  subject              String?   @db.VarChar(60)
   /// Day the funder's own page last confirmed this grant. Null = never rechecked.
   /// Grants.gov rows have none: their `ingestedAt` is renewed every night instead.
   lastConfirmed        DateTime? @map("last_confirmed") @db.Date

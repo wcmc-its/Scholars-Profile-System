@@ -21,6 +21,12 @@ export type FundingListItem = {
   /** YYYY-MM-DD; null when open all year or not given. */
   due: string | null;
   dueKind: string | null;
+  /** What the funder calls what is due, such as "Solution Summary", and the time it gives. */
+  dueStep: string | null;
+  dueTime: string | null;
+  dueRequired: boolean | null;
+  /** What it pays to study, for a headline: "autism". Null = any field, or not read yet. */
+  subject: string | null;
   /** A federal agency, wherever we found the grant. */
   federal: boolean;
   /** From Grants.gov, which gives a posting date and is read again every night. */
@@ -121,6 +127,10 @@ export async function loadFundingList(
         openDate: true,
         dueDate: true,
         dueDateKind: true,
+        dueStepName: true,
+        dueTime: true,
+        dueStepRequired: true,
+        subject: true,
         isHonorific: true,
         isBiomedicalRelevant: true,
         awardCeiling: true,
@@ -154,6 +164,10 @@ export async function loadFundingList(
       status: r.status,
       due: r.status === "continuous" || (r.dueDate && r.dueDate > placeholder) ? null : day(r.dueDate),
       dueKind: dueKindOf(r),
+      dueStep: r.dueStepName,
+      dueTime: r.dueTime,
+      dueRequired: r.dueStepRequired,
+      subject: r.subject,
       federal: isFederal(r),
       grantsGov,
       // Unlabelled rows are nearly all prizes (see `app/api/opportunities/route.ts`).

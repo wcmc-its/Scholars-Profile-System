@@ -28,7 +28,7 @@ import type { UnitGrant, UnitMatch, UnitView } from "@/lib/funding/unit-view";
 const match = (cwid: string, why: string | null, flag: string | null = null): UnitMatch => ({ cwid, opp: "g1", why, flag });
 const grant = (o: Partial<UnitGrant>): UnitGrant => ({
   id: "g1", title: "A grant", sponsor: "Example Foundation", url: "https://example.org/call", due: "2027-03-01",
-  dueKind: "application", forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null,
+  dueKind: "application", dueStep: null, dueTime: null, dueRequired: null, subject: null, forecast: false, allYear: false, federal: false, limited: false, wcmLimit: null,
   wcmDeadline: null, area: null, amount: 50_000, about: "Asthma research.", who: "", checkWho: false, broad: false,
   also: [], strong: [], look: [], ...o,
 });

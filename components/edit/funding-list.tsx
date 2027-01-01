@@ -22,6 +22,7 @@ const CHIP = "rounded-md border px-1.5 py-px text-xs";
 
 const DUE_LABEL: Record<string, string> = {
   "letter of intent": "Letter of intent due",
+  "pre-proposal": "Pre-proposal due",
   application: "Application due",
   nomination: "Nomination due",
   closing: "Listing closes",

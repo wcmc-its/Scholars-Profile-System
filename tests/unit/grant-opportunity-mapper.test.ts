@@ -98,6 +98,23 @@ describe("buildOpportunityWrites", () => {
     expect(kindOf({ due_date_kind: "application" })).toBeNull();
     expect(kindOf({})).toBeNull();
   });
+  it("takes the first step and the subject read from the grant's own page", () => {
+    const of = (o: object) => {
+      const { dueDateKind, dueStepName, dueTime, dueStepRequired, subject } = buildOpportunityWrites([grantItem(o)]).writes[0];
+      return [dueDateKind, dueStepName, dueTime, dueStepRequired, subject];
+    };
+    const due = "2026-09-01";
+    const first_step = { date: due, kind: "pre-proposal", name: "Solution Summary", time: "3:00 PM ET", required: "yes" };
+    const due_date_kind = { date: due, kind: "application" };
+    expect(of({ due_date: due, due_date_kind, first_step, subject: "narcolepsy" })).toEqual([
+      "pre-proposal", "Solution Summary", "3:00 PM ET", true, "narcolepsy",
+    ]);
+    // Read, and the page doesn't say: what we knew before stands.
+    const unknown = { date: due, kind: "unknown", name: "", time: "", required: "unknown" };
+    expect(of({ due_date: due, due_date_kind, first_step: unknown, subject: "" })).toEqual(["application", null, null, null, null]);
+    // The date moved since, so none of it applies.
+    expect(of({ due_date: "2027-01-15", first_step })).toEqual([null, null, null, null, null]);
+  });
 
   it("maps the last confirmed day and the biomedical verdict, null when absent", () => {
     const [w] = buildOpportunityWrites([

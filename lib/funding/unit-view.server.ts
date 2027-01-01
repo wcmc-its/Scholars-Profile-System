@@ -6,7 +6,8 @@
 import { type Eligibility, EligibilitySchema } from "@/lib/grant-match/eligibility";
 import { db } from "@/lib/db";
 import { resolvePersonNames } from "@/lib/edit/person-names";
-import { loadFundingList } from "@/lib/funding/list";
+import { type FundingListItem, loadFundingList } from "@/lib/funding/list";
+import type { EmailGrant } from "@/lib/funding/unit-email";
 import type { FundingScope } from "@/lib/funding/unit-scope";
 import type { SentRow, UnitGrant, UnitMatch, UnitPerson, UnitView } from "@/lib/funding/unit-view";
 import { shownMark } from "@/lib/grant-match/best-people";
@@ -53,6 +54,38 @@ export function stageNote(e: Eligibility, title: string, appointments: Appointme
 /** "… (R01 Clinical Trial Optional)" → the part in brackets, or the whole title. */
 const version = (title: string) => title.match(/\(([^()]*)\)\s*$/)?.[1] ?? title;
 const withoutVersion = (title: string) => title.replace(/\s*\([^()]*\)\s*$/, "").toLowerCase();
+
+/** The part of a row that comes straight from the grant. */
+const facts = (g: FundingListItem) => ({
+  title: g.title,
+  sponsor: g.sponsor,
+  url: g.url,
+  due: g.due,
+  dueKind: g.dueKind,
+  dueStep: g.dueStep,
+  dueTime: g.dueTime,
+  dueRequired: g.dueRequired,
+  subject: g.subject,
+  forecast: g.status === "forecasted",
+  allYear: g.status === "continuous",
+  amount: g.amount,
+  wcmLimit: g.wcmLimit,
+  wcmDeadline: g.wcmDeadline,
+});
+
+/** These grants as an email shows them, in the order asked. Shorter when we don't list one. */
+export async function loadEmailGrants(ids: string[]): Promise<EmailGrant[]> {
+  const where = { opportunityId: { in: ids } };
+  const [list, readings] = await Promise.all([
+    loadFundingList(new Date(), where),
+    db.read.opportunity.findMany({ where, select: { opportunityId: true, reading: { select: { about: true, who: true } } } }),
+  ]);
+  const reading = new Map(readings.map((r) => [r.opportunityId, r.reading]));
+  return ids.flatMap((id) => {
+    const g = list.find((x) => x.id === id);
+    return g ? [{ ...facts(g), about: reading.get(id)?.about ?? "", who: reading.get(id)?.who ?? "" }] : [];
+  });
+}
 
 /** What was sent to these people. Grants no longer on our list keep their row. */
 export async function loadSent(cwids: string[]): Promise<SentRow[]> {
@@ -179,19 +212,10 @@ export async function loadUnitView(scope: FundingScope, now = new Date()): Promi
       const { g } = first;
       return {
         id: g.id,
-        title: g.title,
-        sponsor: g.sponsor,
-        url: g.url,
-        due: g.due,
-        dueKind: g.dueKind,
-        forecast: g.status === "forecasted",
-        allYear: g.status === "continuous",
+        ...facts(g),
         federal: g.federal,
         limited: g.limited,
-        wcmLimit: g.wcmLimit,
-        wcmDeadline: g.wcmDeadline,
         area: g.area,
-        amount: g.amount,
         about: first.about,
         who: first.who,
         checkWho: first.check,
