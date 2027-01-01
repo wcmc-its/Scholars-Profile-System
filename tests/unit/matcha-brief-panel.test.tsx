@@ -567,6 +567,16 @@ describe("Matcha brief UI", () => {
     expect(within(section).queryByText(/Chi-square/)).toBeNull();
   });
 
+  it("closes the rename box when another search runs", async () => {
+    stub({ candidates: pool(3), post: { titleSummary: "cell therapy" } });
+    await search();
+    fireEvent.click(await screen.findByRole("button", { name: "Rename this search" }));
+    screen.getByLabelText("Search title");
+    fireEvent.click(screen.getByRole("button", { name: "Re-run match" }));
+    await waitFor(() => expect(screen.queryByLabelText("Search title")).toBeNull());
+    await screen.findByRole("button", { name: "Rename this search" });
+  });
+
   it("flag off: no brief request, no brief chrome", async () => {
     const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
     await search(false);
@@ -1037,6 +1047,19 @@ describe("Donor interest", () => {
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     await screen.findByText("Plain summary for p2.");
     screen.getAllByText("What they do, in plain language");
+  });
+
+  it("closes the report prompt, which lists the last style's missing briefs", async () => {
+    stub({ candidates: pool(3), facts: FACTS, saved: [brief("p1")] });
+    render(<MatchaPanel matchaBrief purposes={ALL} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    fireEvent.click(screen.getByLabelText("Select Person 02"));
+    fireEvent.click(await screen.findByRole("button", { name: "Report (PDF)" }));
+    await screen.findByText("1 of 1 shortlisted researcher has no brief yet.");
+    fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "donor" } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("drops a draft that lands after a switch to another style", async () => {
