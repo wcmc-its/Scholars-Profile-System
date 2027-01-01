@@ -55,3 +55,41 @@ export function accessSummary<R>(props: AccessSummaryInput<R>): {
   const othersLabel = others > 0 ? `+ ${others} other${others === 1 ? "" : "s"}` : null;
   return { audience, rule, rows, others, othersLabel, text: othersLabel ? `${audience} ${othersLabel}` : audience };
 }
+
+/** One grant row as the server hands it across the boundary — the
+ *  `ReportAccessRow` shape with `grantedAt` as an ISO string. */
+export type ReportAccessPopoverRow = {
+  reportKey: string;
+  scopeKey: string;
+  cwid: string;
+  /** The directory name captured at grant time; null on pre-column rows. */
+  granteeName: string | null;
+  /** Resolved display name: `preferredName ?? granteeName ?? cwid`. */
+  name: string;
+  grantedBy: string;
+  /** ISO string — plain-serializable across the server/client boundary. */
+  grantedAt: string;
+};
+
+/** Row-gated report: the grant list, and the manage controls when the
+ *  viewer may change it. */
+export type ReportAccessPopoverPersonProps = {
+  mode: "person";
+  reportKey: string;
+  initialRows: ReadonlyArray<ReportAccessPopoverRow>;
+  /** `[scopeKey, label]` pairs the sheet's add form offers, `"*"` included;
+   *  the badge labels each row's program from them. */
+  scopeOptions: ReadonlyArray<readonly [string, string]>;
+  /** `canManageReportAccess(session)` — the badge's "Manage access" (and the
+   *  sheet's Add / Remove) render only when true. The route enforces the same
+   *  gate; this only hides controls that would 403. */
+  canManage: boolean;
+  /** Who else can always run it — defaults to superusers and comms stewards. */
+  note?: string;
+  /** The badge's default-audience label ("All unit administrators" for
+   *  report 8); defaults to {@link PERSON_AUDIENCE}. */
+  audience?: string;
+  /** ITHACA_LOGIN on and a partner-grantable report: the add form offers a
+   *  Cornell (Ithaca) NetID, granted as `netid@cornell.edu`. */
+  cornellGrantable?: boolean;
+};

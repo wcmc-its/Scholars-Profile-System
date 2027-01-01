@@ -19,7 +19,8 @@ import {
   getAllMentorCoPublications,
   type MenteeCoPubEntry,
 } from "@/lib/api/mentoring";
-import { AuthorChipRow, type AuthorChip } from "@/components/publication/author-chip-row";
+import { AuthorChipRow } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 import { PublicationMeta } from "@/components/publication/publication-meta";
 import { pubTitleProps } from "@/components/publication/pub-html";
 import { sanitizePubTitle } from "@/lib/utils";

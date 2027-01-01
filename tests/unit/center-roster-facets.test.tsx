@@ -12,7 +12,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 
 // 10 options so options.length (10) > collapseAfter (8) → search input appears
 // and the collapse cap is active.

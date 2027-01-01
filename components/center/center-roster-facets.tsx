@@ -4,8 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-
-export type FacetOption = { value: string; label: string; count: number };
+import type { FacetOption } from "@/lib/facet-option";
 
 /**
  * One facet group in the center-roster sidebar (#552 follow-on). Multi-select

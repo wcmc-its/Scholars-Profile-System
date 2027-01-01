@@ -131,7 +131,7 @@
  * so the export caption no longer needs its old "ignores filters" caveat.
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { resolveDatasetUrl } from "@/components/profile/datasets-section";
+import { resolveDatasetUrl } from "@/lib/dataset-url";
 import { loadContributorSuppressions } from "@/lib/api/manual-layer";
 import { toCsv, type CsvCell } from "@/lib/csv";
 import { effectiveTierOf } from "@/lib/repository-tier";

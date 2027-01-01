@@ -53,7 +53,7 @@ import {
 } from "@/lib/funding-projection";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { loadProjectSiblingRows } from "@/lib/api/project-siblings";
-import type { AuthorChip } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 import type { DeptGrantCard } from "@/lib/api/dept-highlights";
 import type { Prisma } from "@/lib/generated/prisma/client";
 

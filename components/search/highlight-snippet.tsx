@@ -9,25 +9,7 @@
 // Extracted from people-result-card.tsx (#824 Phase 1) so the new
 // <ResultEvidence> component renders name/bio/affiliation highlights identically.
 import { MARK_CLASS } from "@/lib/search/highlight-title";
-
-export function stripHtmlTags(s: string): string {
-  return s.replace(/<(?!\/?mark\b)[^>]*>/gi, "");
-}
-
-export function decodeEntities(s: string): string {
-  const named: Record<string, string> = {
-    nbsp: " ",
-    amp: "&",
-    lt: "<",
-    gt: ">",
-    quot: '"',
-    apos: "'",
-  };
-  return s
-    .replace(/&(nbsp|amp|lt|gt|quot|apos);/gi, (_, n) => named[n.toLowerCase()] ?? "")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
-}
+import { decodeEntities, stripHtmlTags } from "@/lib/text/highlight-html";
 
 export function HighlightedSnippet({ html }: { html: string }) {
   const cleaned = decodeEntities(stripHtmlTags(html));

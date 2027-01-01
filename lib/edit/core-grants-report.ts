@@ -27,7 +27,7 @@
  */
 import ExcelJS from "exceljs";
 
-import type { FilterChip } from "@/components/edit/reports/report-ui";
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { db } from "@/lib/db";
 import { chunk, coreCriteriaHead, type CriteriaCore } from "@/lib/edit/core-report-common";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";

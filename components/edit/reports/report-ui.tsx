@@ -15,6 +15,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Download, Info, X } from "lucide-react";
 
+import type { FilterChip } from "@/lib/edit/report-filter-chip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Caret } from "@/components/ui/caret";
@@ -111,16 +112,6 @@ export function RailSection({
  *  full bleed on the right, set in from the group's title on the left, so
  *  the sections read as its parts. */
 export const RAIL_GROUP_BODY = "-mr-[18px] -mb-4 -ml-1.5";
-
-export type FilterChip = {
-  group: string;
-  value: string;
-  /** The URL without this filter; null → a chip with no remove button
-   *  (e.g. the year range, which always has a value). */
-  removeHref: string | null;
-  /** A CWID shown after the value, in monospace. */
-  mono?: string;
-};
 
 /** The active filters as removable pills, above the tabs. */
 export function FilterChips({ chips, testId = "report-chips" }: { chips: ReadonlyArray<FilterChip>; testId?: string }) {

@@ -2,7 +2,8 @@
 
 import * as React from "react";
 
-import { RosterFacet, type FacetOption } from "@/components/center/center-roster-facets";
+import { RosterFacet } from "@/components/center/center-roster-facets";
+import type { FacetOption } from "@/lib/facet-option";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { PubAbstract, PubTitle } from "@/components/publication/pub-html";
 import { StageBadge } from "@/components/publication/stage-badge";

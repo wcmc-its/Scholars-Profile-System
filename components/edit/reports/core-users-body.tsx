@@ -14,7 +14,7 @@
  * recipients, the reason there is none. Only the COUNT is rendered here; the
  * addresses are fetched on click (`lib/edit/core-users-contact.ts`).
  * Unit-gated, core-only (`REPORT_NUMBERS_BY_KIND`); the frame is the dynamic
- * page's (`lib/edit/report-registry.ts`).
+ * page's (`components/edit/reports/report-registry.ts`).
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -69,7 +69,7 @@ import {
   type CoreUsersParams,
   type CoreUsersResult,
 } from "@/lib/edit/core-users-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 import { formatRoleCategory } from "@/lib/role-display";
 
 function activeYears(first: number | null, last: number | null): string {

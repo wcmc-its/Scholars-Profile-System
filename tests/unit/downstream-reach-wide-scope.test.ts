@@ -76,7 +76,7 @@ import {
   type ReachView,
 } from "@/lib/edit/downstream-reach-report";
 import { policyScopeSql } from "@/lib/edit/policy-citations-report";
-import type { AdminReportProps } from "@/lib/edit/report-registry";
+import type { AdminReportProps } from "@/components/edit/reports/report-registry";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 const SUPER = { cwid: "sup0001", isSuperuser: true, isCommsSteward: false };

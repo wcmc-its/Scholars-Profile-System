@@ -5,7 +5,7 @@
  * why. Nothing about staff leaves here. 🔴 The WCM limits do, so never serve this from a public
  * route. Server only (`db`); the client component imports the type alone.
  */
-import { decodeEntities, stripHtmlTags } from "@/components/search/highlight-snippet";
+import { decodeEntities, stripHtmlTags } from "@/lib/text/highlight-html";
 import { liveOpportunityWhere } from "@/lib/api/match-opportunities";
 import { db } from "@/lib/db";
 import { careerStagesOf } from "@/lib/funding/screening";

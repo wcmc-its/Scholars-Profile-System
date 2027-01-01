@@ -53,7 +53,7 @@ import {
   type CoreOutputResult,
   type OutputBasis,
 } from "@/lib/edit/core-output-report";
-import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, UnitReportProps } from "@/components/edit/reports/report-registry";
 
 const LONG_DATE = new Intl.DateTimeFormat("en-US", {
   month: "long",

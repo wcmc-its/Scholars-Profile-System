@@ -40,7 +40,11 @@ import { Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { accessSummary } from "@/lib/edit/report-access-summary";
+import {
+  accessSummary,
+  type ReportAccessPopoverPersonProps,
+  type ReportAccessPopoverRow,
+} from "@/lib/edit/report-access-summary";
 
 export {
   accessSummary,
@@ -49,48 +53,10 @@ export {
   UNIT_AUDIENCE,
 } from "@/lib/edit/report-access-summary";
 
-/** One grant row as the server hands it across the boundary — the
- *  `ReportAccessRow` shape with `grantedAt` as an ISO string. */
-export type ReportAccessPopoverRow = {
-  reportKey: string;
-  scopeKey: string;
-  cwid: string;
-  /** The directory name captured at grant time; null on pre-column rows. */
-  granteeName: string | null;
-  /** Resolved display name: `preferredName ?? granteeName ?? cwid`. */
-  name: string;
-  grantedBy: string;
-  /** ISO string — plain-serializable across the server/client boundary. */
-  grantedAt: string;
-};
-
 /** Unit-gated report: static rule + a link to the administrators page.
  *  `audience` / `rule` override the defaults for a narrower gate (the
  *  all-cores roll-up: "Superusers"). */
 export type ReportAccessPopoverUnitProps = { mode: "unit"; audience?: string; rule?: string };
-
-/** Row-gated report: the grant list, and the manage controls when the
- *  viewer may change it. */
-export type ReportAccessPopoverPersonProps = {
-  mode: "person";
-  reportKey: string;
-  initialRows: ReadonlyArray<ReportAccessPopoverRow>;
-  /** `[scopeKey, label]` pairs the sheet's add form offers, `"*"` included;
-   *  the badge labels each row's program from them. */
-  scopeOptions: ReadonlyArray<readonly [string, string]>;
-  /** `canManageReportAccess(session)` — the badge's "Manage access" (and the
-   *  sheet's Add / Remove) render only when true. The route enforces the same
-   *  gate; this only hides controls that would 403. */
-  canManage: boolean;
-  /** Who else can always run it — defaults to superusers and comms stewards. */
-  note?: string;
-  /** The badge's default-audience label ("All unit administrators" for
-   *  report 8); defaults to {@link PERSON_AUDIENCE}. */
-  audience?: string;
-  /** ITHACA_LOGIN on and a partner-grantable report: the add form offers a
-   *  Cornell (Ithaca) NetID, granted as `netid@cornell.edu`. */
-  cornellGrantable?: boolean;
-};
 
 /** Administrator-gated report (report 8): static rule, any unit administrator. */
 export type ReportAccessPopoverAdminProps = { mode: "admin" };

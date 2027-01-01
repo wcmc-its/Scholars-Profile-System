@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import {
   AuthorChipRow,
-  type AuthorChip,
 } from "@/components/publication/author-chip-row";
+import type { AuthorChip } from "@/lib/author-chip";
 
 const baseChip = (over: Partial<AuthorChip>): AuthorChip => ({
   name: "Test Author",

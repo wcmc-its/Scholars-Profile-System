@@ -12,7 +12,7 @@ journal publications) counts and exports**. Report 7's own sources and rules are
 
 ## Who can open which report
 
-Every report is one entry in `lib/edit/report-registry.ts`, rendered by the single dynamic page
+Every report is one entry in `components/edit/reports/report-registry.ts`, rendered by the single dynamic page
 `app/edit/reports/[report]/page.tsx`. The entry's `gate` decides access before any report data is read:
 
 | Report | Gate | Who passes |
@@ -271,7 +271,7 @@ narrower filters; the headline numbers still show.
 
 ## Adding a person-granted report
 
-The checklist lives in the module comment of `lib/edit/report-registry.ts` ("Adding a report —
+The checklist lives in the module comment of `components/edit/reports/report-registry.ts` ("Adding a report —
 checklist"). For a report granted per person, in addition:
 
 1. Add its key constant and scope options to `REPORT_ACCESS_SCOPE_OPTIONS` in

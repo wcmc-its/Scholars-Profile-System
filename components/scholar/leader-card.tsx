@@ -8,25 +8,9 @@
  */
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { AbbrTooltip } from "@/components/ui/abbr-tooltip";
-import { formatLeadershipTitle } from "@/lib/org-unit-roles";
+import { formatLeadershipTitle, type LeaderRole } from "@/lib/org-unit-roles";
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
-
-export type LeaderRole =
-  | "Chair"
-  | "Chief"
-  | "Director"
-  // #1105 — center program leader (and its interim qualifier). The card renders
-  // the role string verbatim in the eyebrow.
-  | "Leader"
-  | "Interim Leader"
-  // #1570 — Community Outreach & Engagement liaison for a Meyer Cancer Center
-  // program (rendered as a separate card after the Leaders).
-  | "COE Liaison"
-  // #2542 Phase B — center-vocabulary labels ("Co-Director", "Associate
-  // Director", …) are curator-editable data, not a closed set. The literals
-  // above stay for autocomplete/docs; any string is accepted.
-  | (string & {});
 
 export type Leader = {
   cwid: string;

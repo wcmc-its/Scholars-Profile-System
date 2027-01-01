@@ -27,7 +27,7 @@ import {
   parseIdentityLinkParams,
   type IdentityLinkRow,
 } from "@/lib/edit/identity-links-report";
-import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
+import type { ReportRender, SuperuserReportProps } from "@/components/edit/reports/report-registry";
 
 const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
 const RADIO_INPUT = "accent-apollo-maroon size-4";

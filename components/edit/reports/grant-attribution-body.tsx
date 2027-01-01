@@ -33,7 +33,7 @@ import {
   loadGrantAttributionReport,
   parseGrantAttributionParams,
 } from "@/lib/edit/grant-attribution-report";
-import type { PersonReportProps, ReportRender } from "@/lib/edit/report-registry";
+import type { PersonReportProps, ReportRender } from "@/components/edit/reports/report-registry";
 
 const SELECT =
   "border-apollo-border-strong bg-apollo-surface h-[34px] rounded-lg border px-2 text-[13px]";

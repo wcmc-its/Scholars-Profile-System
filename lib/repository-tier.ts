@@ -120,8 +120,8 @@ export function effectiveTierOf(row: { repository: string; accessModel?: string 
 
 /** Repository homepage, keyed identically to `REPO_TIER` (same 36 canonical
  *  names, same source row in `catalog.py`). This is the repository's own
- *  homepage — NOT a per-accession deep link; `components/profile/
- *  datasets-section.tsx`'s `ACCESSION_RESOLVERS` already covers per-accession
+ *  homepage — NOT a per-accession deep link; `lib/dataset-url.ts`'s
+ *  `ACCESSION_RESOLVERS` already covers per-accession
  *  URLs for the subset of repositories that need one, and stays separate
  *  from this table on purpose. */
 export const REPO_URL: Record<string, string> = {
