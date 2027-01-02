@@ -4,7 +4,7 @@ Scholars Profile System · Weill Cornell Medicine · scholars.weill.cornell.edu
 
 | | | | |
 |---|---|---|---|
-| **Last updated** | **2026-12-23** | **Version** | 2.4 |
+| **Last updated** | **2027-01-01** | **Version** | 2.5 |
 | **Owner** | Paul Albert, SPS service owner (paa2013@med.cornell.edu) | **Next review** | 2027-02-09 (quarterly) |
 | **Audience** | Anyone responding to an SPS issue: ITS Operations, on-call staff, SPS engineers | **Checked against** | Repo commit `bca752e` (2026-11-09): `cdk/lib/*`, `docs/SLOs.md`, `docs/oncall.md`, `docs/cloudfront-cache-spec.md` |
 
@@ -1109,7 +1109,7 @@ SPS only receives data: no other WCM system depends on it. That is why an upstre
 
 ![WCM source systems feed the Step Functions ETL, which writes to Aurora (canonical) and OpenSearch (search); the Next.js app serves public profiles and the SAML-protected /edit area.](./architecture/system-context.svg)
 
-System context: source systems, ETL, data stores, app, audiences. Generated from the repo's infrastructure code; reflects the deployed shape as of 2026-05-30.
+System context: source systems, ETL, data stores, app, audiences. Generated from the repo's infrastructure code; reflects the deployed shape as of 2026-10-02.
 
 ### Architecture diagrams
 
@@ -1416,6 +1416,7 @@ Master index: [DOCUMENTATION-REGISTRY.md](./DOCUMENTATION-REGISTRY.md), organize
 
 | Version | Date | Changes |
 |---|---|---|
+| 2.5 | 2027-01-01 | Playbook 2: the origin backout deploys App before Edge. EdgeStack deploys need only `-c env` and `--exclusively`. Prod app size corrected to 4 tasks, up to 8. Open items reviewed: 9, 11 and 16 removed; 7, 8 and 10 updated. System context diagram date corrected. |
 | 2.4 | 2026-12-23 | Patching: only critical image findings in prod alert to Teams; high findings are handled in the weekly patch review. |
 | 2.3 | 2026-11-11 | Added a note that the Word copy must be updated whenever the Markdown changes, and brought the Word copy up to date with 2.1 and 2.2. |
 | 2.2 | 2026-11-10 | Patching: Dependabot security, digest and patch-only PRs merge automatically; new fixable critical or high image findings in prod alert to Teams. |
